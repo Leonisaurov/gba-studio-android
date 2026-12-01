@@ -28,6 +28,8 @@ Abre la carpeta raíz del repositorio. El proyecto usa Java 17, Android Gradle P
 
 APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 
+La aplicación consulta al abrir los tags semánticos y releases públicos de GitHub. Si encuentra una versión más nueva, muestra un aviso con un enlace a sus notas y archivos. Al subir un tag `vMAJOR.MINOR.PATCH`, el workflow de GitHub Actions compila y publica el APK de esa versión.
+
 ## Ejecutar los arneses Java
 
 Los arneses compilan el núcleo sin Android ni emulador:
@@ -36,7 +38,7 @@ Los arneses compilan el núcleo sin Android ni emulador:
 ./harnesses/run-harnesses.sh
 ```
 
-Comprueban el formato JSON, los proyectos vacíos y las plantillas, el movimiento y los eventos, las tablas personalizadas, el combate por turnos, la validación y la estructura del encabezado GBA.
+Comprueban el formato JSON, los proyectos vacíos y las plantillas, el movimiento y los eventos, las tablas personalizadas, el combate por turnos, la comparación de versiones, la validación y la estructura del encabezado GBA.
 
 ## Flujo de creación
 

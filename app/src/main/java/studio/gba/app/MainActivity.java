@@ -73,6 +73,7 @@ public final class MainActivity extends Activity {
         project = loadProject();
         currentSceneId = project.getStartScene() == null ? "" : project.getStartScene().getId();
         showDashboard();
+        UpdateChecker.check(this, BuildConfig.VERSION_NAME);
     }
 
     @Override public void onBackPressed() {

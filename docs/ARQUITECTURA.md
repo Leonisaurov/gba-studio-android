@@ -8,6 +8,8 @@
 
 `app` presenta el editor Android nativo. Los proyectos nuevos comienzan vacíos; los kits opcionales de RPG de criaturas, plataformas y puzzle solo preparan escenas, objetos y tablas iniciales que se pueden editar o borrar. El editor permite crear tablas y campos para otras mecánicas. Los cambios se guardan automáticamente en preferencias privadas; al importar o exportar, la persona elige un archivo con el selector del sistema Android.
 
+`UpdateChecker` consulta en un hilo de fondo el API público de GitHub para buscar releases y tags estables en formato semántico. Si detecta una versión mayor que la instalada, muestra un diálogo y abre la página de esa release. El workflow `android-release.yml` compila el APK para cada tag `vMAJOR.MINOR.PATCH` y lo adjunta a la release.
+
 ## Estilo visual
 
 La aplicación usa una paleta de verde oliva, negro y dorado, bordes rectos, texto monoespaciado y un lienzo de baja resolución sin suavizado. La vista del juego conserva la resolución lógica GBA de 240 × 160.
