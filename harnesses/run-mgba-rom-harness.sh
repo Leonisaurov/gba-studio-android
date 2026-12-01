@@ -26,6 +26,7 @@ java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" 
 "$CMAKE_BIN" -S "$SOURCE_DIR" -B "$HOST_BUILD" \
     -DLIBMGBA_ONLY=ON -DDISABLE_DEPS=ON -DM_CORE_GBA=ON -DM_CORE_GB=OFF \
     -DBUILD_STATIC=ON -DBUILD_SHARED=OFF -DMINIMAL_CORE=OFF -DENABLE_EXTRA=ON \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DBINARY_NAME=mgba_core -DCMAKE_BUILD_TYPE=Release
 "$CMAKE_BIN" --build "$HOST_BUILD" --target mgba_core -j2
 cc -O2 -I"$SOURCE_DIR/include" -I"$HOST_BUILD/include" \
