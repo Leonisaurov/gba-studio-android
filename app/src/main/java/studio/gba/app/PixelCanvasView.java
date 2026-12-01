@@ -4,10 +4,13 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewParent;
 
 import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
 import studio.gba.core.GameScene;
+import studio.gba.core.PixelGrid;
 
 /** Vista pixelada que conserva la proporción de la pantalla GBA. */
 public final class PixelCanvasView extends View {
@@ -21,15 +24,21 @@ public final class PixelCanvasView extends View {
     private GameScene scene;
     private String selectedId;
     private Listener listener;
-    private float downX;
-    private float downY;
+    private final float touchSlop;
+    private float downViewX;
+    private float downViewY;
+    private float downPixelX;
+    private float downPixelY;
+    private float draggedStartX;
+    private float draggedStartY;
     private GameObject dragged;
-    private boolean didMove;
+    private boolean dragging;
 
     public PixelCanvasView(Context context) {
         super(context);
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         setFocusable(true);
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
     }
 
     void setScene(GameScene scene, String selectedId, Listener listener) {
@@ -149,26 +158,64 @@ public final class PixelCanvasView extends View {
         if (scene == null || listener == null) return false;
         float pixelX = event.getX() * GameProject.SCREEN_WIDTH / Math.max(1f, getWidth());
         float pixelY = event.getY() * GameProject.SCREEN_HEIGHT / Math.max(1f, getHeight());
-        if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-            downX = pixelX;
-            downY = pixelY;
+        int action = event.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_DOWN) {
+            downViewX = event.getX();
+            downViewY = event.getY();
+            downPixelX = pixelX;
+            downPixelY = pixelY;
             dragged = findTopObject((int) pixelX, (int) pixelY);
-            didMove = false;
+            dragging = false;
+            if (dragged != null) {
+                draggedStartX = dragged.getX();
+                draggedStartY = dragged.getY();
+                requestParentToKeepTouch();
+            }
             return true;
         }
-        if (event.getAction() == android.view.MotionEvent.ACTION_MOVE && dragged != null) {
-            if (Math.abs(pixelX - downX) + Math.abs(pixelY - downY) > 2) didMove = true;
-            if (didMove) listener.onMove(dragged,
-                    snap(pixelX - downX + dragged.getX(), GameProject.SCREEN_WIDTH - dragged.getWidth()),
-                    snap(pixelY - downY + dragged.getY(), GameProject.SCREEN_HEIGHT - dragged.getHeight()));
+        if (action == android.view.MotionEvent.ACTION_MOVE && dragged != null) {
+            if (!dragging && PixelGrid.movedPastTouchSlop(
+                    downViewX, downViewY, event.getX(), event.getY(), touchSlop)) {
+                dragging = true;
+                requestParentToKeepTouch();
+            }
+            if (dragging) {
+                listener.onMove(dragged,
+                        PixelGrid.dragPosition(draggedStartX, pixelX - downPixelX,
+                                dragged.getWidth(), GameProject.SCREEN_WIDTH),
+                        PixelGrid.dragPosition(draggedStartY, pixelY - downPixelY,
+                                dragged.getHeight(), GameProject.SCREEN_HEIGHT));
+            }
             return true;
         }
-        if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
-            if (dragged == null) listener.onPlace(snap(pixelX, GameProject.SCREEN_WIDTH), snap(pixelY, GameProject.SCREEN_HEIGHT));
-            else listener.onSelect(dragged);
+        if (action == android.view.MotionEvent.ACTION_UP) {
+            GameObject touched = dragged;
+            finishTouch();
+            if (touched == null) {
+                listener.onPlace(PixelGrid.snapToGrid(pixelX, GameProject.SCREEN_WIDTH),
+                        PixelGrid.snapToGrid(pixelY, GameProject.SCREEN_HEIGHT));
+            } else {
+                listener.onSelect(touched);
+            }
+            return true;
+        }
+        if (action == android.view.MotionEvent.ACTION_CANCEL) {
+            finishTouch();
             return true;
         }
         return true;
+    }
+
+    private void requestParentToKeepTouch() {
+        ViewParent parent = getParent();
+        if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+    }
+
+    private void finishTouch() {
+        ViewParent parent = getParent();
+        if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
+        dragged = null;
+        dragging = false;
     }
 
     private GameObject findTopObject(int x, int y) {
@@ -179,7 +226,6 @@ public final class PixelCanvasView extends View {
         return null;
     }
 
-    private static int snap(float value, int max) { return Math.max(0, Math.min(max, Math.round(value / 8f) * 8)); }
     static int color(String value) {
         try { return android.graphics.Color.parseColor(value); }
         catch (RuntimeException ignored) { return android.graphics.Color.MAGENTA; }

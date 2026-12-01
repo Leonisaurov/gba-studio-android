@@ -16,6 +16,8 @@ El workflow de release firma intencionalmente con la clave debug versionada en `
 
 La app arranca sin un proyecto cargado. «Crear juego vacío» entra directamente a una escena sin objetos ni datos; «Ver plantillas de género» abre una galería con tarjetas seleccionables. Para abrir el último trabajo guardado, la persona pulsa «Continuar último proyecto».
 
+En el editor, las cinco pestañas permanecen visibles sin desplazamiento horizontal. La pantalla de escenas no usa un contenedor de scroll: el selector de escena, el lienzo, la paleta de objetos y las herramientas caben juntos. Las secciones con contenido variable (objetos, datos, eventos y ROM) desplazan su panel bajo las pestañas fijas. El lienzo bloquea la intercepción táctil al empezar sobre una pieza y calcula el arrastre desde su posición inicial, evitando que el scroll padre robe el gesto o acumule desplazamiento.
+
 La interfaz usa la fuente pixel art Press Start 2P, una paleta índigo, turquesa y ámbar, marcos rectangulares de borde grueso y un icono con silueta de consola portátil. El lienzo de baja resolución dibuja sprites cuadrados, cuadrícula de tiles de 8 × 8 y líneas de trama. La vista del juego conserva la resolución lógica GBA de 240 × 160.
 
 ## Exportador actual

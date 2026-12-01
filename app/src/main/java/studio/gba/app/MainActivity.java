@@ -8,12 +8,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.Editable;
-import android.text.TextWatcher;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -243,92 +241,113 @@ public final class MainActivity extends Activity {
         root.addView(top, new LinearLayout.LayoutParams(-1, dp(50)));
 
         root.addView(sectionTabs(), spaced(0, 6, 0, 10));
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
         LinearLayout body = column();
-        body.setPadding(0, 0, 0, dp(18));
         if (section == 0) buildSceneSection(body);
         else if (section == 1) buildObjectsSection(body);
         else if (section == 2) buildDataSection(body);
         else if (section == 3) buildLogicSection(body);
         else buildExportSection(body);
-        scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (section == 0) {
+            root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+            body.post(() -> enableSceneScrollOnlyIfNeeded(body));
+        } else {
+            body.setPadding(0, 0, 0, dp(18));
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.setNestedScrollingEnabled(false);
+            scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+            scroll.addView(body);
+            root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        }
         setContentView(root);
         persistProject();
     }
 
+    private void enableSceneScrollOnlyIfNeeded(LinearLayout body) {
+        if (section != 0 || body.getParent() != root || body.getChildCount() == 0 || body.getHeight() == 0) return;
+        int availableHeight = body.getHeight();
+        int availableWidth = body.getWidth();
+        body.measure(View.MeasureSpec.makeMeasureSpec(availableWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int requiredHeight = body.getMeasuredHeight();
+        if (requiredHeight <= availableHeight) {
+            body.requestLayout();
+            root.requestLayout();
+            return;
+        }
+
+        root.removeView(body);
+        ScrollView compactScreenFallback = new ScrollView(this);
+        compactScreenFallback.setFillViewport(true);
+        compactScreenFallback.setNestedScrollingEnabled(false);
+        compactScreenFallback.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        compactScreenFallback.addView(body);
+        root.addView(compactScreenFallback, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
     private View sectionTabs() {
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tabs = row();
         String[] labels = {"Escenas", "Objetos", "Datos", "Eventos", "ROM"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
-            TextView tab = pixelText(labels[i], 7, i == section ? INK : MUTED);
+            TextView tab = pixelText(labels[i], 6, i == section ? INK : MUTED);
             tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(12), dp(11), dp(12), dp(11));
+            tab.setSingleLine(true);
+            tab.setEllipsize(TextUtils.TruncateAt.END);
+            tab.setPadding(dp(2), dp(10), dp(2), dp(10));
             tab.setBackground(drawable(i == section ? ACCENT : Color.TRANSPARENT, 1));
             tab.setOnClickListener(v -> showEditor(index));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(42));
-            params.rightMargin = dp(6);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(42), 1);
+            if (i > 0) params.leftMargin = dp(4);
             tabs.addView(tab, params);
         }
-        scroll.addView(tabs);
-        return scroll;
+        return tabs;
     }
 
     private void buildSceneSection(LinearLayout body) {
         GameScene scene = currentScene();
         if (scene == null) return;
 
-        LinearLayout scenesCard = card();
-        LinearLayout sceneHead = row();
-        sceneHead.addView(text("Escenas", 16, WHITE, true), new LinearLayout.LayoutParams(0, dp(34), 1));
-        TextView startScene = actionButton(scene.getId().equals(project.getStartSceneId()) ? "★ Inicio" : "Hacer inicio", false);
-        startScene.setTextSize(10);
-        startScene.setOnClickListener(v -> { project.setStartSceneId(scene.getId()); persistProject(); showEditor(0); });
-        sceneHead.addView(startScene, new LinearLayout.LayoutParams(-2, dp(36)));
-        TextView deleteScene = actionButton("−", false);
-        deleteScene.setTextColor(0xFFFFA0A0);
-        deleteScene.setOnClickListener(v -> confirmDeleteScene(scene));
-        LinearLayout.LayoutParams deleteSceneParams = new LinearLayout.LayoutParams(dp(36), dp(36));
-        deleteSceneParams.leftMargin = dp(6);
-        sceneHead.addView(deleteScene, deleteSceneParams);
-        TextView addScene = actionButton("＋", false);
-        LinearLayout.LayoutParams addSceneParams = new LinearLayout.LayoutParams(dp(40), dp(36));
-        addSceneParams.leftMargin = dp(6);
-        addScene.setOnClickListener(v -> addScene());
-        sceneHead.addView(addScene, addSceneParams);
-        scenesCard.addView(sceneHead);
-        HorizontalScrollView pickerScroll = new HorizontalScrollView(this);
-        pickerScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout picker = row();
-        for (GameScene item : project.getScenes()) {
-            TextView chip = text(item.getName(), 12, item.getId().equals(currentSceneId) ? WHITE : MUTED, item.getId().equals(currentSceneId));
-            chip.setPadding(dp(12), dp(9), dp(12), dp(9));
-            chip.setBackground(drawable(item.getId().equals(currentSceneId) ? ACCENT : 0xFF292047, 1));
-            chip.setOnClickListener(v -> { currentSceneId = item.getId(); selectedObjectId = null; refreshEditor(); });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(36));
-            params.rightMargin = dp(8);
-            picker.addView(chip, params);
+        LinearLayout sceneControls = row();
+        TextView chooseScene = actionButton(scenePickerLabel(scene), false);
+        chooseScene.setTextSize(7);
+        chooseScene.setSingleLine(true);
+        chooseScene.setEllipsize(TextUtils.TruncateAt.END);
+        chooseScene.setContentDescription("Cambiar escena: " + scene.getName());
+        chooseScene.setOnClickListener(v -> showScenePicker());
+        sceneControls.addView(chooseScene, new LinearLayout.LayoutParams(0, dp(40), 1));
+
+        TextView rename = sceneIconButton("✎", "Renombrar escena", this::renameScene);
+        TextView start = sceneIconButton("★", scene.getId().equals(project.getStartSceneId()) ? "Escena inicial" : "Hacer escena inicial", () -> {
+            project.setStartSceneId(scene.getId());
+            persistProject();
+            refreshEditor();
+        });
+        start.setBackground(drawable(scene.getId().equals(project.getStartSceneId()) ? ACCENT : PANEL_LIGHT, 1));
+        start.setTextColor(scene.getId().equals(project.getStartSceneId()) ? INK : WHITE);
+        TextView add = sceneIconButton("＋", "Añadir escena", this::addScene);
+        TextView delete = sceneIconButton("−", "Eliminar escena", () -> confirmDeleteScene(scene));
+        delete.setTextColor(0xFFFFA0A0);
+        for (TextView control : new TextView[]{rename, start, add, delete}) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(36), dp(40));
+            params.leftMargin = dp(4);
+            sceneControls.addView(control, params);
         }
-        pickerScroll.addView(picker);
-        scenesCard.addView(pickerScroll, spaced(0, 4, 0, 12));
-        EditText sceneName = editText(scene.getName(), "Nombre de escena");
-        sceneName.setSingleLine(true);
-        sceneName.addTextChangedListener(watcher(value -> { scene.setName(value); persistProject(); }));
-        scenesCard.addView(sceneName, spaced(0, 0, 0, 12));
+        body.addView(sceneControls, new LinearLayout.LayoutParams(-1, dp(40)));
+
         sceneCanvas = new PixelCanvasView(this);
         sceneCanvas.setBackground(drawable(0xFF110D22, 1));
+        sceneCanvas.setContentDescription("Lienzo de " + scene.getName() + ". Arrastra un elemento para moverlo.");
         sceneCanvas.setScene(scene, selectedObjectId, new PixelCanvasView.Listener() {
             @Override public void onPlace(int x, int y) {
                 if (pendingPlacementKind == null) {
-                    Toast.makeText(MainActivity.this, "Elige primero un elemento para colocarlo.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, "Elige un tipo de elemento abajo y luego toca el lienzo.", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 GameObject created = GameObject.create(pendingPlacementKind, x, y);
                 scene.getObjects().add(created);
+                created.setX(Math.min(GameProject.SCREEN_WIDTH - created.getWidth(), x));
+                created.setY(Math.min(GameProject.SCREEN_HEIGHT - created.getHeight(), y));
                 selectedObjectId = created.getId();
                 pendingPlacementKind = null;
                 persistProject();
@@ -345,62 +364,176 @@ public final class MainActivity extends Activity {
                 if (sceneCanvas != null) sceneCanvas.invalidate();
             }
         });
-        scenesCard.addView(sceneCanvas, new LinearLayout.LayoutParams(-1, -2));
-        TextView hint = text(pendingPlacementKind == null ? "Toca un objeto para seleccionarlo · arrástralo para moverlo" : "Toca el lienzo para colocar: " + kindLabel(pendingPlacementKind), 11, MUTED, false);
-        scenesCard.addView(hint, spaced(0, 9, 0, 0));
-        body.addView(scenesCard, spaced(0, 0, 0, 12));
-
-        LinearLayout quick = card();
-        quick.addView(text("Añade a tu mundo", 14, WHITE, true), spaced(0, 0, 0, 10));
-        quick.addView(objectButtonRow(GameObject.Kind.HERO, GameObject.Kind.ENEMY));
-        quick.addView(objectButtonRow(GameObject.Kind.ITEM, GameObject.Kind.PLATFORM), spaced(0, 8, 0, 0));
-        quick.addView(objectButtonRow(GameObject.Kind.DECORATION, GameObject.Kind.PORTAL), spaced(0, 8, 0, 0));
-        body.addView(quick, spaced(0, 0, 0, 12));
-
-        LinearLayout palette = card();
-        palette.addView(text("Color del fondo", 14, WHITE, true), spaced(0, 0, 0, 10));
-        LinearLayout swatches = row();
-        String[] colors = {"#17122A", "#306B52", "#335D89", "#4B3167", "#856A3E", "#A34E6F"};
-        for (String color : colors) {
-            View swatch = new View(this);
-            swatch.setBackground(drawable(PixelCanvasView.color(color), 1));
-            swatch.setOnClickListener(v -> { scene.setBackgroundColor(color); sceneCanvas.invalidate(); persistProject(); });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(34), dp(34));
-            p.rightMargin = dp(9);
-            swatches.addView(swatch, p);
-        }
-        palette.addView(swatches);
-        body.addView(palette, spaced(0, 0, 0, 12));
+        body.addView(sceneCanvas, spaced(0, 6, 0, 0));
 
         GameObject selected = selectedObject();
-        if (selected != null) {
-            LinearLayout props = card();
-            LinearLayout propertyRow = row();
-            LinearLayout propertyInfo = column();
-            EditText objectName = editText(selected.getName(), "Nombre del elemento");
-            objectName.setSingleLine(true);
-            objectName.addTextChangedListener(watcher(value -> { selected.setName(value); persistProject(); }));
-            propertyInfo.addView(objectName);
-            propertyInfo.addView(text(kindLabel(selected.getKind()) + "  ·  x:" + selected.getX() + "  y:" + selected.getY(), 11, MUTED, false), spaced(0, 4, 0, 0));
-            propertyRow.addView(propertyInfo, new LinearLayout.LayoutParams(0, -2, 1));
-            TextView remove = actionButton("Eliminar", false);
-            remove.setTextColor(0xFFFFA0A0);
-            remove.setOnClickListener(v -> removeSelected());
-            propertyRow.addView(remove, wrap());
-            props.addView(propertyRow);
-            props.addView(text("Color del elemento", 12, MUTED, true), spaced(0, 10, 0, 7));
-            LinearLayout objectColors = row();
-            String[] swatchColors = {"#52DAC7", "#F26868", "#FFBE4A", "#9B69D0", "#62AEDD", "#4C9C60", "#FAF2E0"};
-            for (String color : swatchColors) {
-                View swatch = new View(this);
-                swatch.setBackground(drawable(PixelCanvasView.color(color), 1));
-                swatch.setOnClickListener(v -> { selected.setColor(color); sceneCanvas.invalidate(); persistProject(); });
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(30), dp(30));
-                p.rightMargin = dp(8);
-                objectColors.addView(swatch, p);
+        String hintText = pendingPlacementKind != null
+                ? "Toca el lienzo para colocar: " + quickKindLabel(pendingPlacementKind)
+                : selected == null
+                    ? "Toca una pieza para elegirla; mantén y arrastra para moverla."
+                    : "Seleccionado: " + selected.getName() + " · " + selected.getX() + ", " + selected.getY();
+        TextView hint = text(hintText, 10, MUTED, false);
+        hint.setSingleLine(true);
+        hint.setEllipsize(TextUtils.TruncateAt.END);
+        body.addView(hint, spaced(0, 5, 0, 6));
+
+        body.addView(pixelText("AÑADIR ELEMENTO", 6, ACCENT), spaced(0, 1, 0, 3));
+        GameObject.Kind[] kinds = {
+                GameObject.Kind.HERO, GameObject.Kind.ENEMY, GameObject.Kind.ITEM,
+                GameObject.Kind.PLATFORM, GameObject.Kind.DECORATION, GameObject.Kind.PORTAL
+        };
+        for (int line = 0; line < 2; line++) {
+            LinearLayout quick = row();
+            for (int column = 0; column < 3; column++) {
+                GameObject.Kind kind = kinds[line * 3 + column];
+                TextView button = actionButton("＋ " + quickKindLabel(kind), false);
+                button.setTextSize(7);
+                button.setPadding(dp(3), dp(7), dp(3), dp(7));
+                button.setSingleLine(true);
+                button.setEllipsize(TextUtils.TruncateAt.END);
+                button.setContentDescription("Añadir " + kindLabel(kind));
+                button.setOnClickListener(v -> preparePlacement(kind));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(38), 1);
+                if (column > 0) params.leftMargin = dp(5);
+                quick.addView(button, params);
             }
-            props.addView(objectColors);
-            body.addView(props, spaced(0, 0, 0, 12));
+            body.addView(quick, spaced(0, 3, 0, 0));
+        }
+
+        LinearLayout palette = row();
+        palette.addView(pixelText("FONDO", 6, MUTED), new LinearLayout.LayoutParams(-2, dp(32)));
+        String[] colors = {"#17122A", "#306B52", "#335D89", "#4B3167", "#856A3E", "#A34E6F"};
+        for (String color : colors) {
+            boolean isSelected = color.equalsIgnoreCase(scene.getBackgroundColor());
+            View swatch = colorSwatch("Fondo " + color, color, isSelected,
+                    () -> { scene.setBackgroundColor(color); persistProject(); refreshEditor(); });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(27), dp(27));
+            params.leftMargin = dp(6);
+            palette.addView(swatch, params);
+        }
+        body.addView(palette, spaced(0, 8, 0, 5));
+
+        TextView editObject = actionButton(selected == null ? "Selecciona una pieza para editar" : "Editar: " + selected.getName(), selected != null);
+        editObject.setTextSize(7);
+        editObject.setSingleLine(true);
+        editObject.setEllipsize(TextUtils.TruncateAt.END);
+        editObject.setEnabled(selected != null);
+        if (selected == null) editObject.setAlpha(0.55f);
+        editObject.setOnClickListener(v -> editSelectedObject());
+        body.addView(editObject, new LinearLayout.LayoutParams(-1, dp(40)));
+    }
+
+    private String scenePickerLabel(GameScene scene) {
+        int index = project.getScenes().indexOf(scene) + 1;
+        return "ESCENA " + index + "/" + project.getScenes().size() + " · " + scene.getName() + "  ▼";
+    }
+
+    private TextView sceneIconButton(String icon, String description, Runnable action) {
+        TextView button = actionButton(icon, false);
+        button.setTextSize(17);
+        button.setPadding(dp(2), dp(4), dp(2), dp(4));
+        button.setContentDescription(description);
+        button.setOnClickListener(v -> action.run());
+        return button;
+    }
+
+    private void showScenePicker() {
+        List<GameScene> scenes = project.getScenes();
+        String[] labels = new String[scenes.size()];
+        for (int i = 0; i < scenes.size(); i++) {
+            GameScene scene = scenes.get(i);
+            String startMark = scene.getId().equals(project.getStartSceneId()) ? "★ " : "";
+            labels[i] = startMark + (i + 1) + ". " + scene.getName();
+        }
+        new AlertDialog.Builder(this).setTitle("Cambiar escena")
+                .setItems(labels, (dialog, which) -> {
+                    currentSceneId = scenes.get(which).getId();
+                    selectedObjectId = null;
+                    pendingPlacementKind = null;
+                    refreshEditor();
+                }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void renameScene() {
+        GameScene scene = currentScene();
+        if (scene == null) return;
+        EditText name = editText(scene.getName(), "Nombre de escena");
+        name.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("Renombrar escena").setView(name)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar", (dialog, which) -> {
+                    String value = name.getText().toString().trim();
+                    scene.setName(value.isEmpty() ? "Escena" : value);
+                    persistProject();
+                    refreshEditor();
+                }).show();
+    }
+
+    private void editSelectedObject() {
+        GameObject selected = selectedObject();
+        if (selected == null) return;
+        LinearLayout form = column();
+        EditText name = editText(selected.getName(), "Nombre del elemento");
+        name.setSingleLine(true);
+        form.addView(name, spaced(0, 4, 0, 8));
+        form.addView(text(kindLabel(selected.getKind()) + " · x: " + selected.getX() + " · y: " + selected.getY(), 12, MUTED, false), spaced(0, 0, 0, 10));
+        form.addView(text("COLOR", 9, ACCENT, true), spaced(0, 0, 0, 7));
+        LinearLayout colors = row();
+        String[] swatchColors = {"#52DAC7", "#F26868", "#FFBE4A", "#9B69D0", "#62AEDD", "#4C9C60", "#FAF2E0"};
+        List<View> colorOptions = new ArrayList<>();
+        for (String color : swatchColors) {
+            boolean isSelected = color.equalsIgnoreCase(selected.getColor());
+            View swatch = colorSwatch("Color " + color, color, isSelected, () -> {
+                selected.setColor(color);
+                persistProject();
+                if (sceneCanvas != null) sceneCanvas.invalidate();
+                for (int i = 0; i < colorOptions.size(); i++) {
+                    updateColorSwatch(colorOptions.get(i), swatchColors[i], swatchColors[i].equalsIgnoreCase(color));
+                }
+            });
+            colorOptions.add(swatch);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(30), dp(30));
+            params.rightMargin = dp(7);
+            colors.addView(swatch, params);
+        }
+        form.addView(colors);
+        new AlertDialog.Builder(this).setTitle("Editar elemento")
+                .setView(form)
+                .setNegativeButton("Cerrar", null)
+                .setNeutralButton("Eliminar", (dialog, which) -> confirmDeleteObject(selected))
+                .setPositiveButton("Guardar", (dialog, which) -> {
+                    String value = name.getText().toString().trim();
+                    selected.setName(value.isEmpty() ? "Objeto" : value);
+                    persistProject();
+                    refreshEditor();
+                }).show();
+    }
+
+    private View colorSwatch(String description, String color, boolean selected, Runnable action) {
+        View swatch = new View(this);
+        updateColorSwatch(swatch, color, selected);
+        swatch.setContentDescription(description);
+        swatch.setFocusable(true);
+        swatch.setOnClickListener(v -> action.run());
+        return swatch;
+    }
+
+    private void updateColorSwatch(View swatch, String color, boolean selected) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(PixelCanvasView.color(color));
+        background.setCornerRadius(0);
+        background.setStroke(dp(selected ? 3 : 1), selected ? ACCENT : 0xFF7865A8);
+        swatch.setBackground(background);
+    }
+
+    private String quickKindLabel(GameObject.Kind kind) {
+        switch (kind) {
+            case HERO: return "HÉROE";
+            case ENEMY: return "ENEMIGO";
+            case ITEM: return "OBJETO";
+            case PLATFORM: return "PLATAFORMA";
+            case PORTAL: return "PORTAL";
+            default: return "DECORACIÓN";
         }
     }
 
@@ -1025,15 +1158,19 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
-    private void removeSelected() {
+    private void confirmDeleteObject(GameObject object) {
         GameScene scene = currentScene();
-        GameObject object = selectedObject();
         if (scene == null || object == null) return;
-        scene.getObjects().remove(object);
-        scene.getEvents().removeIf(event -> object.getId().equals(event.getTargetId()));
-        selectedObjectId = null;
-        persistProject();
-        showEditor(0);
+        new AlertDialog.Builder(this).setTitle("Eliminar elemento")
+                .setMessage("¿Quieres quitar «" + object.getName() + "» de esta escena?")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Eliminar", (dialog, which) -> {
+                    scene.getObjects().remove(object);
+                    scene.getEvents().removeIf(event -> object.getId().equals(event.getTargetId()));
+                    selectedObjectId = null;
+                    persistProject();
+                    showEditor(0);
+                }).show();
     }
 
     private void createProject() {
@@ -1269,14 +1406,6 @@ public final class MainActivity extends Activity {
         input.setBackground(drawable(0xFF120E25, 1));
         input.setSelectAllOnFocus(false);
         return input;
-    }
-
-    private TextWatcher watcher(java.util.function.Consumer<String> onText) {
-        return new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { onText.accept(s.toString()); }
-            @Override public void afterTextChanged(Editable editable) { }
-        };
     }
 
     private TextView text(String value, int size, int color, boolean bold) {

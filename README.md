@@ -46,9 +46,9 @@ Comprueban el formato JSON, los proyectos vacíos y las plantillas, el movimient
 
 1. Pulsa **Crear juego vacío** para entrar directamente a una escena vacía; no hace falta seleccionar nada.
 2. Si quieres una base de género, vuelve al inicio y abre **Ver plantillas de género**. La galería presenta tarjetas seleccionables para RPG de criaturas, plataformas y puzzle.
-3. En **Escenas**, crea pantallas y coloca elementos en el lienzo.
+3. En **Escenas**, cambia de pantalla desde el selector superior y coloca elementos con un toque. Mantén un elemento y arrástralo para moverlo; el lienzo queda fuera del scroll para que el gesto no se pierda.
 4. En **Objetos**, edita los elementos de cada escena.
-5. En **Datos**, define tablas, campos y registros propios para las mecánicas de tu juego.
+5. En **Datos**, define tablas, campos y registros propios para las mecánicas de tu juego. Las secciones con listas largas conservan scroll dentro del panel; las pestañas y controles principales permanecen fijos.
 6. En **Eventos**, combina disparadores y acciones; pulsa **Probar** para interactuar con el juego.
 7. En **ROM**, guarda el proyecto editable o genera la ROM de escena experimental.
 
