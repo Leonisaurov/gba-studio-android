@@ -1,6 +1,7 @@
 package studio.gba.harness;
 
 import studio.gba.core.GameProject;
+import studio.gba.core.GameEvent;
 import studio.gba.core.GameDataTable;
 import studio.gba.core.GameScene;
 import studio.gba.core.ProjectCodec;
@@ -14,6 +15,7 @@ public final class ProjectHarness {
         ember.put("Tipo", "Fuego");
         ember.put("PS", "38");
         ember.put("Ataque", "12");
+        original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_VARIABLE, "A", "2", "", "puntos"));
         ProjectCodec codec = new ProjectCodec();
         String json = codec.encode(original);
         GameProject restored = codec.decode(json);
@@ -26,9 +28,14 @@ public final class ProjectHarness {
         check(restored.getDataTables().size() == 4, "Deben conservarse las tablas de criaturas, movimientos, objetos y efectividad.");
         GameDataTable.Record restoredCreature = restored.getDataTables().get(0).getRecords().get(0);
         check("Brasa".equals(restoredCreature.get("Nombre")) && "12".equals(restoredCreature.get("Ataque")), "Los campos personalizados deben conservarse.");
+        check(restored.getStartScene().getEvents().get(0).getAction() == GameEvent.Action.ADD_VARIABLE, "Las acciones nuevas deben conservarse en el archivo del proyecto.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getStartScene() != null && blank.getStartScene().getObjects().isEmpty(), "Un proyecto en blanco debe iniciar sin objetos precargados.");
         check(blank.getDataTables().isEmpty(), "Un proyecto en blanco debe iniciar sin datos precargados.");
+        GameProject platformer = GameProject.create("Plataformas", GameProject.Template.PLATFORMER);
+        GameProject puzzle = GameProject.create("Puzzle", GameProject.Template.PUZZLE);
+        check(platformer.getStartScene().getObjects().size() == 2 && !platformer.getDataTables().isEmpty(), "El kit de plataformas prepara jugador, suelo y datos de nivel.");
+        check(puzzle.getStartScene().getObjects().isEmpty() && puzzle.getDataTables().get(0).getName().equals("Piezas"), "El kit puzzle propone datos editables sin imponer personajes.");
         System.out.println("ProjectHarness: OK — plantilla, tablas y registros JSON.");
     }
 
