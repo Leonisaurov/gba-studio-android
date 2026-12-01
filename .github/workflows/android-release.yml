@@ -29,14 +29,32 @@ jobs:
       - name: Install Android 36 platform
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Build APK
-        run: ./gradlew assembleDebug
+      - name: Prepare persistent release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "Missing Actions secret ANDROID_SIGNING_KEYSTORE_BASE64" >&2; exit 1; }
+          test -n "$STORE_PASSWORD" || { echo "Missing Actions secret ANDROID_SIGNING_STORE_PASSWORD" >&2; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "Missing Actions secret ANDROID_SIGNING_KEY_ALIAS" >&2; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "Missing Actions secret ANDROID_SIGNING_KEY_PASSWORD" >&2; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/gba-studio-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/gba-studio-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed APK
+        run: ./gradlew assembleRelease
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
 
       - name: Name APK for this version
-        run: cp app/build/outputs/apk/debug/app-debug.apk "GBA-Studio-${GITHUB_REF_NAME}-debug.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "GBA-Studio-${GITHUB_REF_NAME}.apk"
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: GBA-Studio-${{ github.ref_name }}-debug.apk
+          files: GBA-Studio-${{ github.ref_name }}.apk

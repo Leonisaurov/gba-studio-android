@@ -84,6 +84,8 @@ public final class MainActivity extends Activity {
             showEditor(section);
         } else if (root != null && root.getTag() != null && "editor".equals(root.getTag())) {
             showDashboard();
+        } else if (root != null && root.getTag() != null && "templates".equals(root.getTag())) {
+            showDashboard();
         } else {
             super.onBackPressed();
         }
@@ -119,6 +121,7 @@ public final class MainActivity extends Activity {
         selectedObjectId = null;
         previewMode = false;
         root = baseRoot();
+        root.setTag("dashboard");
         root.setPadding(dp(18), dp(12), dp(18), dp(18));
         root.addView(brandHeader(), new LinearLayout.LayoutParams(-1, dp(54)));
 
@@ -139,9 +142,12 @@ public final class MainActivity extends Activity {
         emptyCard.addView(text("El espacio está vacío. Crea un juego desde cero o elige una plantilla cuando tú quieras.", 13, MUTED, false), spaced(0, 14, 0, 0));
         content.addView(emptyCard, spaced(0, 0, 0, 14));
 
-        TextView create = actionButton("＋  Crear juego", true);
+        TextView create = actionButton("＋  Crear juego vacío", true);
         create.setOnClickListener(v -> createProject());
         content.addView(create, spaced(0, 0, 0, 8));
+        TextView templates = actionButton("Ver plantillas de género", false);
+        templates.setOnClickListener(v -> showTemplateGallery());
+        content.addView(templates, spaced(0, 0, 0, 8));
         TextView importProject = actionButton("Abrir archivo de proyecto", false);
         importProject.setOnClickListener(v -> startImport());
         content.addView(importProject, spaced(0, 0, 0, 18));
@@ -161,13 +167,52 @@ public final class MainActivity extends Activity {
 
         LinearLayout note = card();
         note.setBackground(drawable(PANEL_LIGHT, 1));
-        note.addView(pixelText("PLANTILLAS OPCIONALES", 7, ACCENT));
-        note.addView(text("RPG de criaturas, plataformas y puzzle se eligen al crear un proyecto. Ninguna se carga por defecto.", 12, MUTED, false), spaced(0, 8, 0, 0));
+        note.addView(pixelText("PROYECTO VACÍO", 7, ACCENT));
+        note.addView(text("Empieza con una escena sin personajes, objetos ni datos. Puedes abrir la galería de plantillas cuando quieras.", 12, MUTED, false), spaced(0, 8, 0, 0));
         content.addView(note);
 
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
+    }
+
+    private void showTemplateGallery() {
+        project = null;
+        root = baseRoot();
+        root.setTag("templates");
+        root.setPadding(dp(16), dp(10), dp(16), dp(16));
+
+        LinearLayout top = row();
+        TextView back = actionButton("‹", false);
+        back.setTextSize(24);
+        back.setOnClickListener(v -> showDashboard());
+        top.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams galleryTitle = new LinearLayout.LayoutParams(-2, dp(44));
+        galleryTitle.leftMargin = dp(12);
+        top.addView(pixelText("GALERÍA", 8, WHITE), galleryTitle);
+        root.addView(top, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = column();
+        body.setPadding(0, dp(10), 0, dp(16));
+        body.addView(pixelText("ELIGE UN GÉNERO", 11, ACCENT), spaced(0, 0, 0, 12));
+        body.addView(text("Las plantillas son puntos de partida opcionales. Cada elemento y tabla se puede editar o borrar.", 12, MUTED, false), spaced(0, 0, 0, 14));
+        addTemplateCard(body, "RPG DE CRIATURAS", "Mundo, combate, equipo, tipos, movimientos y tablas editables.", GameProject.Template.CREATURE_RPG);
+        addTemplateCard(body, "PLATAFORMAS", "Un jugador, suelo inicial y tablas para niveles y enemigos.", GameProject.Template.PLATFORMER);
+        addTemplateCard(body, "PUZZLE", "Tablero vacío con tablas para piezas, niveles y reglas.", GameProject.Template.PUZZLE);
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+    }
+
+    private void addTemplateCard(LinearLayout body, String title, String description, GameProject.Template template) {
+        LinearLayout option = card();
+        option.addView(pixelText(title, 8, ACCENT));
+        option.addView(text(description, 12, MUTED, false), spaced(0, 10, 0, 10));
+        TextView choose = actionButton("Usar plantilla", true);
+        choose.setOnClickListener(v -> promptProjectName(template));
+        option.addView(choose);
+        body.addView(option, spaced(0, 0, 0, 10));
     }
 
     private void showEditor(int requestedSection) {
@@ -992,26 +1037,19 @@ public final class MainActivity extends Activity {
     }
 
     private void createProject() {
-        String[] options = {
-                "Proyecto vacío  ·  desde cero",
-                "RPG de criaturas  ·  equipo, tipos y combates",
-                "Plataformas  ·  saltos y niveles",
-                "Puzzle  ·  piezas y reglas"
-        };
-        new AlertDialog.Builder(this).setTitle("Elige una plantilla opcional")
-                .setMessage("El proyecto vacío no incluye personajes ni contenido. Las plantillas solo preparan una estructura inicial que puedes cambiar.")
-                .setItems(options, (dialog, selected) -> {
-                    GameProject.Template[] templates = GameProject.Template.values();
-                    promptProjectName(templates[selected]);
-                }).setNegativeButton("Cancelar", null).show();
+        project = GameProject.blank("Mi juego");
+        currentSceneId = project.getStartScene().getId();
+        selectedObjectId = null;
+        persistProject();
+        showEditor(0);
     }
 
     private void promptProjectName(GameProject.Template template) {
         EditText name = editText("", "Nombre de tu juego");
         name.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle("Ponle nombre a tu juego")
+        new AlertDialog.Builder(this).setTitle("Nombre del proyecto de plantilla")
                 .setMessage("Pantalla GBA: 240 × 160 píxeles.")
-                .setView(name).setNegativeButton("Volver", (dialog, which) -> createProject())
+                .setView(name).setNegativeButton("Cancelar", null)
                 .setPositiveButton("Crear juego", (dialog, which) -> {
                     String value = name.getText().toString().trim();
                     project = GameProject.create(value.isEmpty() ? "Mi juego" : value, template);

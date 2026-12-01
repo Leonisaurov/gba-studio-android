@@ -30,7 +30,8 @@ public final class ProjectHarness {
         check("Brasa".equals(restoredCreature.get("Nombre")) && "12".equals(restoredCreature.get("Ataque")), "Los campos personalizados deben conservarse.");
         check(restored.getStartScene().getEvents().get(0).getAction() == GameEvent.Action.ADD_VARIABLE, "Las acciones nuevas deben conservarse en el archivo del proyecto.");
         GameProject blank = GameProject.blank("Juego nuevo");
-        check(blank.getStartScene() != null && blank.getStartScene().getObjects().isEmpty(), "Un proyecto en blanco debe iniciar sin objetos precargados.");
+        check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
+        check(blank.getStartScene() != null && blank.getScenes().size() == 1 && blank.getStartScene().getObjects().isEmpty() && blank.getStartScene().getEvents().isEmpty(), "Un proyecto en blanco debe abrir una escena sin objetos ni eventos precargados.");
         check(blank.getDataTables().isEmpty(), "Un proyecto en blanco debe iniciar sin datos precargados.");
         GameProject platformer = GameProject.create("Plataformas", GameProject.Template.PLATFORMER);
         GameProject puzzle = GameProject.create("Puzzle", GameProject.Template.PUZZLE);

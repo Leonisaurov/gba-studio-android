@@ -10,9 +10,11 @@
 
 `UpdateChecker` consulta en un hilo de fondo el API público de GitHub para buscar releases y tags estables en formato semántico. Si detecta una versión mayor que la instalada, muestra un diálogo y abre la página de esa release. El workflow `android-release.yml` compila el APK para cada tag `vMAJOR.MINOR.PATCH` y lo adjunta a la release.
 
+Las releases se firman con una clave persistente guardada como secreto de Actions. Las APK de `v0.2.0` y `v0.3.0` salieron con certificados debug efímeros distintos; Android no permite actualizarlas encima de otra firma. La primera release estable requiere reinstalación y, a partir de esa clave, futuras versiones conservan la identidad.
+
 ## Estilo visual
 
-La app arranca sin un proyecto cargado. Para abrir el último trabajo, la persona pulsa «Continuar último proyecto»; los juegos de género aparecen únicamente como plantillas opcionales al crear uno.
+La app arranca sin un proyecto cargado. «Crear juego vacío» entra directamente a una escena sin objetos ni datos; «Ver plantillas de género» abre una galería con tarjetas seleccionables. Para abrir el último trabajo guardado, la persona pulsa «Continuar último proyecto».
 
 La interfaz usa la fuente pixel art Press Start 2P, una paleta índigo, turquesa y ámbar, marcos rectangulares de borde grueso y un icono con silueta de consola portátil. El lienzo de baja resolución dibuja sprites cuadrados, cuadrícula de tiles de 8 × 8 y líneas de trama. La vista del juego conserva la resolución lógica GBA de 240 × 160.
 

@@ -30,6 +30,8 @@ APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 
 La aplicación consulta al abrir los tags semánticos y releases públicos de GitHub. Si encuentra una versión más nueva, muestra un aviso con un enlace a sus notas y archivos. Al subir un tag `vMAJOR.MINOR.PATCH`, el workflow de GitHub Actions compila y publica el APK de esa versión.
 
+Las releases se firman con una clave Android persistente. El workflow requiere `ANDROID_SIGNING_KEYSTORE_BASE64`, `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` y `ANDROID_SIGNING_KEY_PASSWORD` en **Settings → Secrets and variables → Actions** del repositorio. Las releases anteriores `v0.2.0` y `v0.3.0` usaron claves temporales diferentes; para pasar a la primera release con clave persistente hay que exportar los proyectos, desinstalar la versión anterior e instalar la nueva. Después, las versiones podrán actualizarse normalmente.
+
 ## Ejecutar los arneses Java
 
 Los arneses compilan el núcleo sin Android ni emulador:
@@ -42,12 +44,13 @@ Comprueban el formato JSON, los proyectos vacíos y las plantillas, el movimient
 
 ## Flujo de creación
 
-1. Pulsa **Crear juego** y elige en blanco o un kit de género.
-2. En **Escenas**, crea pantallas y coloca elementos en el lienzo.
-3. En **Objetos**, edita los elementos de cada escena.
-4. En **Datos**, define tablas, campos y registros propios para las mecánicas de tu juego.
-5. En **Eventos**, combina disparadores y acciones; pulsa **Probar** para interactuar con el juego.
-6. En **ROM**, guarda el proyecto editable o genera la ROM de escena experimental.
+1. Pulsa **Crear juego vacío** para entrar directamente a una escena vacía; no hace falta seleccionar nada.
+2. Si quieres una base de género, vuelve al inicio y abre **Ver plantillas de género**. La galería presenta tarjetas seleccionables para RPG de criaturas, plataformas y puzzle.
+3. En **Escenas**, crea pantallas y coloca elementos en el lienzo.
+4. En **Objetos**, edita los elementos de cada escena.
+5. En **Datos**, define tablas, campos y registros propios para las mecánicas de tu juego.
+6. En **Eventos**, combina disparadores y acciones; pulsa **Probar** para interactuar con el juego.
+7. En **ROM**, guarda el proyecto editable o genera la ROM de escena experimental.
 
 Los cambios se guardan automáticamente en el almacenamiento privado de la app. Usa **Guardar proyecto** para exportar una copia que puedas compartir.
 
