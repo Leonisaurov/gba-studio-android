@@ -60,6 +60,7 @@ public final class GameProject {
         } else if (chosen == Template.PLATFORMER) {
             GameObject player = GameObject.create(GameObject.Kind.HERO, 24, 112);
             player.setName("Jugador");
+            player.setPlatformPhysics(true);
             first.getObjects().add(player);
             first.getObjects().add(GameObject.create(GameObject.Kind.PLATFORM, 0, 144));
             project.getDataTables().add(table("Enemigos", "Nombre", "PS", "Velocidad", "Patrón"));

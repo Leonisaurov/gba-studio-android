@@ -8,7 +8,7 @@
 
 `app` presenta el editor Android. **Probar** compila el proyecto en memoria y ejecuta esa ROM con el núcleo mGBA fijado como submódulo, igual que la exportación `.gba`. `GbaEmulatorView` mueve el núcleo en un hilo de fondo, muestra los cuadros a 240 × 160, transmite botones y entrega el audio emulado a `AudioTrack`.
 
-El editor guarda un atlas de hasta 64 tiles 8×8 y un mapa de 30×20 celdas por escena. El runtime dibuja los tiles antes que los objetos y usa su bandera sólida para detener el movimiento del primer héroe; las plataformas también bloquean el paso. Eventos actuales: diálogos, cambiar de escena, mover objetos y almacenar banderas/variables volátiles; no hay aún ramas condicionales ni lectura persistente de ese estado. Gravedad avanzada, animaciones, audio, guardado, combate, inventario y tablas siguen pendientes. `getExportWarnings` presenta las funciones que se omitirán. El proyecto conserva todos los bloques en `.gba-project`.
+El editor guarda un atlas de hasta 64 tiles 8×8 y un mapa de 30×20 celdas por escena. El runtime dibuja los tiles antes que los objetos y usa su bandera sólida para detener el movimiento del primer héroe. Los proyectos conservan el control cenital; el Héroe puede activar gravedad, salto, aceleración y frenado de plataformas, con plataformas de un solo sentido. Cada objeto admite dos sprites extra para el ciclo de caminata. Eventos actuales: diálogos, cambiar de escena, mover objetos y almacenar banderas/variables volátiles; no hay aún ramas condicionales ni lectura persistente de ese estado. Física y animación avanzadas, audio, guardado, combate, inventario y tablas siguen pendientes. `getExportWarnings` presenta las funciones que se omitirán. El proyecto conserva todos los bloques en `.gba-project`.
 
 `UpdateChecker` consulta los releases y tags públicos de GitHub. El workflow `android-release.yml` compila y publica un APK para cada tag `vMAJOR.MINOR.PATCH`; obtiene el submódulo de mGBA y compila el runtime GBA con NDK LLVM.
 
@@ -22,6 +22,6 @@ La interfaz usa Press Start 2P, una paleta índigo, turquesa y ámbar y marcos d
 
 ## Verificación sin Android
 
-`RomHarness` comprueba el encabezado, logo, runtime, atlas, mapas, escenas, transiciones y eventos compilados. `MgbaRomHarness.c` ejecuta esa ROM en el núcleo mGBA de escritorio, comprueba sprites, tiles, movimiento, colisión, diálogos de inicio e interacción, una acción de botón y un cambio de escena. `harnesses/run-mgba-rom-harness.sh` ejecuta ambas partes.
+`RomHarness` comprueba el encabezado, logo, runtime, atlas, mapas, escenas, transiciones, eventos y fotogramas compilados. `MgbaRomHarness.c` valida diálogos, movimiento, colisión y transiciones. `MgbaPhysicsHarness.c` ejecuta otra ROM en mGBA para verificar caída, aterrizaje, salto y animación caminando. `harnesses/run-mgba-rom-harness.sh` ejecuta ambos escenarios.
 
 La app no incorpora BIOS ni ROM comercial. El arranque omite la BIOS y mGBA ejecuta el código de la ROM con su implementación de hardware GBA.

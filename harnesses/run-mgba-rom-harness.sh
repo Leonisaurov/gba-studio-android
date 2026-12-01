@@ -6,6 +6,7 @@ BUILD_DIR="$ROOT_DIR/build/mgba-rom-harness"
 SOURCE_DIR="$ROOT_DIR/app/src/main/cpp/mgba"
 HOST_BUILD="$BUILD_DIR/mgba-core"
 ROM_FILE="$BUILD_DIR/two-scenes.gba"
+PHYSICS_ROM_FILE="$BUILD_DIR/platformer-physics.gba"
 CMAKE_BIN=${CMAKE_BIN:-cmake}
 
 if ! command -v "$CMAKE_BIN" >/dev/null 2>&1; then
@@ -21,7 +22,7 @@ fi
 mkdir -p "$BUILD_DIR"
 "$ROOT_DIR/harnesses/run-harnesses.sh" >/dev/null
 java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" \
-    studio.gba.harness.RomHarness "$ROM_FILE"
+    studio.gba.harness.RomHarness "$ROM_FILE" "$PHYSICS_ROM_FILE"
 
 "$CMAKE_BIN" -S "$SOURCE_DIR" -B "$HOST_BUILD" \
     -DLIBMGBA_ONLY=ON -DDISABLE_DEPS=ON -DM_CORE_GBA=ON -DM_CORE_GB=OFF \
@@ -33,3 +34,7 @@ cc -O2 -I"$SOURCE_DIR/include" -I"$HOST_BUILD/include" \
     "$ROOT_DIR/harnesses/MgbaRomHarness.c" "$HOST_BUILD/libmgba_core.a" \
     -lm -lpthread -ldl -o "$BUILD_DIR/mgba-rom-harness"
 "$BUILD_DIR/mgba-rom-harness" "$ROM_FILE"
+cc -O2 -I"$SOURCE_DIR/include" -I"$HOST_BUILD/include" \
+    "$ROOT_DIR/harnesses/MgbaPhysicsHarness.c" "$HOST_BUILD/libmgba_core.a" \
+    -lm -lpthread -ldl -o "$BUILD_DIR/mgba-physics-harness"
+"$BUILD_DIR/mgba-physics-harness" "$PHYSICS_ROM_FILE"

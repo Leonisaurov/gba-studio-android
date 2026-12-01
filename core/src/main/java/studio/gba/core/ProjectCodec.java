@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 4;
+    private static final int FORMAT_VERSION = 5;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -49,6 +49,11 @@ public final class ProjectCodec {
                 objectJson.put("color", object.getColor());
                 objectJson.put("speed", object.getSpeed());
                 objectJson.put("spritePixels", object.getSpritePixels());
+                objectJson.put("walkFrames", new ArrayList<>(object.getWalkFrames()));
+                objectJson.put("platformPhysics", object.isPlatformPhysics());
+                objectJson.put("gravity", object.getGravity());
+                objectJson.put("jumpStrength", object.getJumpStrength());
+                objectJson.put("acceleration", object.getAcceleration());
                 objects.add(objectJson);
             }
             sceneJson.put("objects", objects);
@@ -125,6 +130,15 @@ public final class ProjectCodec {
                 if (objectJson.get("spritePixels") instanceof String) {
                     object.setSpritePixels((String) objectJson.get("spritePixels"));
                 }
+                for (Object rawFrame : array(objectJson.get("walkFrames"))) {
+                    if (rawFrame instanceof String && object.getWalkFrames().size() < GameObject.MAX_WALK_FRAMES) {
+                        object.addWalkFrame((String) rawFrame);
+                    }
+                }
+                object.setPlatformPhysics(bool(objectJson.get("platformPhysics"), false));
+                object.setGravity(integer(objectJson.get("gravity"), 1));
+                object.setJumpStrength(integer(objectJson.get("jumpStrength"), 6));
+                object.setAcceleration(integer(objectJson.get("acceleration"), 1));
                 scene.getObjects().add(object);
             }
             for (Object rawEvent : array(sceneJson.get("events"))) {

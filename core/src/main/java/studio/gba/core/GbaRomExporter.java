@@ -13,7 +13,7 @@ import java.util.Locale;
 /** Compila las escenas editables en una ROM GBA con runtime ARM7TDMI. */
 public final class GbaRomExporter {
     public static final int HEADER_SIZE = 0xC0;
-    public static final int MIN_ROM_SIZE = 1024 * 1024;
+    public static final int MIN_ROM_SIZE = 2 * 1024 * 1024;
     public static final int GAME_DATA_OFFSET = 0x10000;
     public static final int MAX_SCENES = 64;
     public static final int MAX_OBJECTS = 128;
@@ -21,7 +21,7 @@ public final class GbaRomExporter {
     public static final int MAX_EVENTS = 32;
     public static final int MAX_TILES = GameProject.MAX_TILES;
     private static final int SCENE_HEADER_SIZE = 8;
-    private static final int OBJECT_SIZE = 48;
+    private static final int OBJECT_SIZE = 120;
     private static final int TRANSITION_SIZE = 4;
     private static final int TILE_DATA_SIZE = 36;
     private static final int EVENT_DATA_SIZE = 80;
@@ -95,14 +95,14 @@ public final class GbaRomExporter {
             }
         }
         if (hasVolatileState) warnings.add("Las banderas y variables se guardan solo en memoria durante la partida; faltan condiciones y guardado persistente.");
-        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites, mapas, colisiones sólidas, diálogos, transiciones y un conjunto de eventos. Física avanzada, animaciones, audio, guardado, tablas de datos, combate e inventario aún no se compilan.");
+        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites, animaciones de caminata simples, mapas, colisiones sólidas y física básica de plataformas. Faltan físicas y animaciones avanzadas, audio, guardado, tablas de datos, combate e inventario.");
         return warnings;
     }
 
     public List<String> validate(byte[] rom) {
         List<String> issues = new ArrayList<>();
         if (rom == null || rom.length < MIN_ROM_SIZE) {
-            issues.add("La ROM debe medir al menos 1 MiB para incluir el runtime, mapas, atlas y eventos.");
+            issues.add("La ROM debe medir al menos 2 MiB para incluir el runtime, animaciones, mapas y eventos.");
             return issues;
         }
         if ((rom.length & (rom.length - 1)) != 0) issues.add("El tamaño ROM debe ser una potencia de dos.");
@@ -172,8 +172,15 @@ public final class GbaRomExporter {
             write16(rom, objectOffset + 10, object.getKind().ordinal());
             write16(rom, objectOffset + 12, object.getKind() == GameObject.Kind.HERO
                     ? Math.max(1, Math.min(8, object.getSpeed())) : 0);
-            write16(rom, objectOffset + 14, 0);
-            writeSprite(rom, objectOffset + 16, object.getSpritePixels());
+            write16(rom, objectOffset + 14, object.getWalkFrames().size());
+            write16(rom, objectOffset + 16, object.getGravity());
+            write16(rom, objectOffset + 18, object.getJumpStrength());
+            write16(rom, objectOffset + 20, object.getAcceleration());
+            write16(rom, objectOffset + 22, object.isPlatformPhysics() ? 1 : 0);
+            writeSprite(rom, objectOffset + 24, object.getSpritePixels());
+            for (int frame = 0; frame < object.getWalkFrames().size(); frame++) {
+                writeSprite(rom, objectOffset + 56 + frame * 32, object.getWalkFrames().get(frame));
+            }
         }
         int transitionIndex = 0;
         for (GameEvent event : scene.getEvents()) {

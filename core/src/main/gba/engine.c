@@ -12,6 +12,7 @@
 #define MAX_TRANSITIONS 64
 #define MAX_TILES 64
 #define MAX_EVENTS 32
+#define MAX_WALK_FRAMES 2
 #define TILE_MAP_W 30
 #define TILE_MAP_H 20
 #define TILE_MAP_CELLS (TILE_MAP_W * TILE_MAP_H)
@@ -43,6 +44,23 @@ enum {
     KEY_DOWN = 1u << 7
 };
 
+struct RomObject {
+    int16_t x;
+    int16_t y;
+    int16_t width;
+    int16_t height;
+    uint16_t color;
+    uint16_t kind;
+    uint16_t speed;
+    uint16_t walkFrameCount;
+    int16_t gravity;
+    int16_t jumpStrength;
+    uint16_t acceleration;
+    uint16_t platformPhysics;
+    uint8_t sprite[32];
+    uint8_t walkFrames[MAX_WALK_FRAMES][32];
+};
+
 struct SceneObject {
     int16_t x;
     int16_t y;
@@ -51,8 +69,17 @@ struct SceneObject {
     uint16_t color;
     uint16_t kind;
     uint16_t speed;
-    uint16_t reserved;
+    uint16_t walkFrameCount;
+    int16_t gravity;
+    int16_t jumpStrength;
+    uint16_t acceleration;
+    uint16_t platformPhysics;
     uint8_t sprite[32];
+    uint8_t walkFrames[MAX_WALK_FRAMES][32];
+    int16_t velocityX;
+    int16_t velocityY;
+    uint8_t animationFrame;
+    uint8_t animationTicks;
 };
 
 struct TileData {
@@ -80,7 +107,7 @@ struct SceneData {
     uint16_t objectCount;
     uint16_t transitionCount;
     uint16_t eventCount;
-    struct SceneObject objects[MAX_OBJECTS];
+    struct RomObject objects[MAX_OBJECTS];
     struct SceneTransition {
         uint16_t objectIndex;
         uint16_t sceneIndex;
@@ -97,6 +124,10 @@ struct GameData {
     struct TileData tiles[MAX_TILES];
     struct SceneData scenes[MAX_SCENES];
 };
+
+typedef char RomObjectLayoutMustBe120Bytes[(sizeof(struct RomObject) == 120) ? 1 : -1];
+typedef char SceneEventLayoutMustBe80Bytes[(sizeof(struct SceneEvent) == 80) ? 1 : -1];
+typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 18784) ? 1 : -1];
 
 struct RuntimeValue {
     uint32_t keyHash;
@@ -126,11 +157,16 @@ static const uint16_t SPRITE_PALETTE[16] = {
 
 static void drawObject(const struct SceneObject* object) {
     if (object->width <= 0 || object->height <= 0) return;
+    const uint8_t* sprite = object->sprite;
+    if (object->animationFrame > 0 && object->animationFrame <= object->walkFrameCount
+            && object->animationFrame <= MAX_WALK_FRAMES) {
+        sprite = object->walkFrames[object->animationFrame - 1u];
+    }
     for (unsigned py = 0; py < 8; ++py) {
         int top = object->y + (int) (py * (unsigned) object->height / 8u);
         int bottom = object->y + (int) ((py + 1u) * (unsigned) object->height / 8u);
         for (unsigned px = 0; px < 8; ++px) {
-            unsigned packed = object->sprite[(py * 8u + px) / 2u];
+            unsigned packed = sprite[(py * 8u + px) / 2u];
             unsigned colorIndex = (px & 1u) ? packed >> 4 : packed & 0x0Fu;
             if (colorIndex == 0) continue;
             int left = object->x + (int) (px * (unsigned) object->width / 8u);
@@ -263,7 +299,8 @@ static int intersectsAt(int x, int y, int width, int height, const struct SceneO
 
 static int collidesWithWorld(const struct GameData* game, const struct SceneData* scene,
                              const struct SceneObject* objects, unsigned count,
-                             unsigned heroIndex, int x, int y, int width, int height) {
+                             unsigned heroIndex, int x, int y, int width, int height,
+                             int platformPhysics, int movementY, int previousY) {
     int firstColumn = x / 8;
     int lastColumn = (x + width - 1) / 8;
     int firstRow = y / 8;
@@ -278,7 +315,9 @@ static int collidesWithWorld(const struct GameData* game, const struct SceneData
     }
     for (unsigned i = 0; i < count; ++i) {
         if (i == heroIndex || objects[i].kind != OBJECT_PLATFORM) continue;
-        if (intersectsAt(x, y, width, height, &objects[i])) return 1;
+        if (!intersectsAt(x, y, width, height, &objects[i])) continue;
+        if (!platformPhysics || (movementY > 0 && previousY + height <= objects[i].y
+                && y + height > objects[i].y)) return 1;
     }
     return 0;
 }
@@ -291,7 +330,7 @@ static void loadScene(const struct GameData* game, unsigned index,
     if (*count > MAX_OBJECTS) *count = MAX_OBJECTS;
     *heroIndex = MAX_OBJECTS;
     for (unsigned i = 0; i < *count; ++i) {
-        const struct SceneObject* source = &scene->objects[i];
+        const struct RomObject* source = &scene->objects[i];
         objects[i].x = source->x;
         objects[i].y = source->y;
         objects[i].width = source->width;
@@ -299,8 +338,19 @@ static void loadScene(const struct GameData* game, unsigned index,
         objects[i].color = source->color;
         objects[i].kind = source->kind;
         objects[i].speed = source->speed;
-        objects[i].reserved = source->reserved;
+        objects[i].walkFrameCount = source->walkFrameCount > MAX_WALK_FRAMES ? MAX_WALK_FRAMES : source->walkFrameCount;
+        objects[i].gravity = source->gravity;
+        objects[i].jumpStrength = source->jumpStrength;
+        objects[i].acceleration = source->acceleration;
+        objects[i].platformPhysics = source->platformPhysics;
         for (unsigned p = 0; p < sizeof(objects[i].sprite); ++p) objects[i].sprite[p] = source->sprite[p];
+        for (unsigned frame = 0; frame < MAX_WALK_FRAMES; ++frame) {
+            for (unsigned p = 0; p < 32; ++p) objects[i].walkFrames[frame][p] = source->walkFrames[frame][p];
+        }
+        objects[i].velocityX = 0;
+        objects[i].velocityY = 0;
+        objects[i].animationFrame = 0;
+        objects[i].animationTicks = 0;
         if (*heroIndex == MAX_OBJECTS && objects[i].kind == OBJECT_HERO) *heroIndex = i;
     }
 }
@@ -343,7 +393,8 @@ static int applyEvent(const struct GameData* game, unsigned* sceneIndex,
         if (y > SCREEN_H - object->height) y = SCREEN_H - object->height;
         const struct SceneData* scene = &game->scenes[*sceneIndex];
         if (object->kind == OBJECT_HERO && collidesWithWorld(game, scene, objects, *count,
-                event->objectIndex, x, y, object->width, object->height)) return 0;
+                event->objectIndex, x, y, object->width, object->height,
+                object->platformPhysics, event->valueY, object->y)) return 0;
         object->x = (int16_t) x;
         object->y = (int16_t) y;
         drawScene(game, *sceneIndex, objects, *count);
@@ -382,6 +433,107 @@ static void runStartEvents(const struct GameData* game, unsigned* sceneIndex,
     for (unsigned chained = 0; chained < MAX_SCENES; ++chained) {
         if (!runEvents(game, sceneIndex, objects, count, heroIndex, values, messageOpen,
                        EVENT_ON_START, 0, -1)) return;
+    }
+}
+
+static void updateHero(const struct GameData* game, unsigned sceneIndex,
+                       struct SceneObject* objects, unsigned count, unsigned heroIndex,
+                       uint16_t keys, uint16_t newlyPressed) {
+    if (heroIndex == MAX_OBJECTS) return;
+    const struct SceneData* scene = &game->scenes[sceneIndex];
+    struct SceneObject* hero = &objects[heroIndex];
+    int oldX = hero->x;
+    int oldY = hero->y;
+    uint8_t oldFrame = hero->animationFrame;
+    int dx = ((keys & KEY_RIGHT) != 0) - ((keys & KEY_LEFT) != 0);
+
+    if (hero->platformPhysics) {
+        int maximum = hero->speed > 0 ? hero->speed : 1;
+        int acceleration = hero->acceleration > 0 ? hero->acceleration : 1;
+        if (dx != 0) {
+            hero->velocityX += dx * acceleration;
+            if (hero->velocityX > maximum) hero->velocityX = (int16_t) maximum;
+            if (hero->velocityX < -maximum) hero->velocityX = (int16_t) -maximum;
+        } else if (hero->velocityX > 0) {
+            hero->velocityX -= acceleration;
+            if (hero->velocityX < 0) hero->velocityX = 0;
+        } else if (hero->velocityX < 0) {
+            hero->velocityX += acceleration;
+            if (hero->velocityX > 0) hero->velocityX = 0;
+        }
+
+        int grounded = hero->y + hero->height >= SCREEN_H
+                || collidesWithWorld(game, scene, objects, count, heroIndex,
+                        hero->x, hero->y + 1, hero->width, hero->height, 1, 1, hero->y);
+        if ((newlyPressed & KEY_A) != 0 && grounded) hero->velocityY = (int16_t) -hero->jumpStrength;
+        else if (grounded && hero->velocityY > 0) hero->velocityY = 0;
+        int gravity = hero->gravity;
+        if (gravity > 0) {
+            hero->velocityY += (int16_t) gravity;
+            if (hero->velocityY > 10) hero->velocityY = 10;
+        }
+
+        int xSteps = hero->velocityX < 0 ? -hero->velocityX : hero->velocityX;
+        int xDirection = (hero->velocityX > 0) - (hero->velocityX < 0);
+        for (int step = 0; step < xSteps; ++step) {
+            int nextX = hero->x + xDirection;
+            if (nextX < 0 || nextX > SCREEN_W - hero->width
+                    || collidesWithWorld(game, scene, objects, count, heroIndex,
+                            nextX, hero->y, hero->width, hero->height, 1, 0, hero->y)) {
+                hero->velocityX = 0;
+                break;
+            }
+            hero->x = (int16_t) nextX;
+        }
+
+        int ySteps = hero->velocityY < 0 ? -hero->velocityY : hero->velocityY;
+        int yDirection = (hero->velocityY > 0) - (hero->velocityY < 0);
+        for (int step = 0; step < ySteps; ++step) {
+            int nextY = hero->y + yDirection;
+            if (nextY < 0 || nextY > SCREEN_H - hero->height
+                    || collidesWithWorld(game, scene, objects, count, heroIndex,
+                            hero->x, nextY, hero->width, hero->height, 1, yDirection, hero->y)) {
+                hero->velocityY = 0;
+                break;
+            }
+            hero->y = (int16_t) nextY;
+        }
+        if (hero->y > SCREEN_H - hero->height) {
+            hero->y = (int16_t) (SCREEN_H - hero->height);
+            hero->velocityY = 0;
+        }
+    } else {
+        int dy = ((keys & KEY_DOWN) != 0) - ((keys & KEY_UP) != 0);
+        int speed = hero->speed > 0 ? hero->speed : 1;
+        int x = hero->x + dx * speed;
+        int y = hero->y + dy * speed;
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (x > SCREEN_W - hero->width) x = SCREEN_W - hero->width;
+        if (y > SCREEN_H - hero->height) y = SCREEN_H - hero->height;
+        if (collidesWithWorld(game, scene, objects, count, heroIndex, x, hero->y,
+                hero->width, hero->height, 0, 0, hero->y)) x = hero->x;
+        if (collidesWithWorld(game, scene, objects, count, heroIndex, x, y,
+                hero->width, hero->height, 0, dy, hero->y)) y = hero->y;
+        hero->x = (int16_t) x;
+        hero->y = (int16_t) y;
+    }
+
+    if (hero->walkFrameCount > 0 && dx != 0 && oldX != hero->x) {
+        if (++hero->animationTicks >= 6) {
+            hero->animationTicks = 0;
+            hero->animationFrame = hero->animationFrame >= hero->walkFrameCount
+                    ? 1 : (uint8_t) (hero->animationFrame + 1u);
+        }
+    } else {
+        hero->animationTicks = 0;
+        hero->animationFrame = 0;
+    }
+
+    if (oldX != hero->x || oldY != hero->y || oldFrame != hero->animationFrame) {
+        restoreHeroUnderlay(game, scene, objects, count, heroIndex,
+                oldX, oldY, hero->width, hero->height);
+        drawObject(hero);
     }
 }
 
@@ -485,30 +637,6 @@ void _start(void) {
             }
         }
         if (heroIndex == MAX_OBJECTS) continue;
-        struct SceneObject* hero = &objects[heroIndex];
-        int dx = ((keys & KEY_RIGHT) != 0) - ((keys & KEY_LEFT) != 0);
-        int dy = ((keys & KEY_DOWN) != 0) - ((keys & KEY_UP) != 0);
-        if (dx == 0 && dy == 0) continue;
-        unsigned speed = hero->speed ? hero->speed : 1;
-        int x = hero->x + dx * (int) speed;
-        int y = hero->y + dy * (int) speed;
-        if (x < 0) x = 0;
-        if (y < 0) y = 0;
-        if (x > SCREEN_W - hero->width) x = SCREEN_W - hero->width;
-        if (y > SCREEN_H - hero->height) y = SCREEN_H - hero->height;
-        const struct SceneData* scene = &game->scenes[sceneIndex];
-        if (collidesWithWorld(game, scene, objects, count, heroIndex, x, hero->y,
-                              hero->width, hero->height)) x = hero->x;
-        if (collidesWithWorld(game, scene, objects, count, heroIndex, x, y,
-                              hero->width, hero->height)) y = hero->y;
-        if (x != hero->x || y != hero->y) {
-            int oldX = hero->x;
-            int oldY = hero->y;
-            restoreHeroUnderlay(game, scene, objects, count, heroIndex,
-                    oldX, oldY, hero->width, hero->height);
-            hero->x = (int16_t) x;
-            hero->y = (int16_t) y;
-            drawObject(hero);
-        }
+        updateHero(game, sceneIndex, objects, count, heroIndex, keys, newlyPressed);
     }
 }

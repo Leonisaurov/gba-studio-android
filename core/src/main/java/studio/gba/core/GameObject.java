@@ -1,9 +1,12 @@
 package studio.gba.core;
 
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Entidad sencilla que se coloca en una escena GBA de 240 × 160 píxeles. */
 public final class GameObject {
+    public static final int MAX_WALK_FRAMES = 2;
     public enum Kind { HERO, ENEMY, ITEM, PLATFORM, DECORATION, PORTAL }
 
     private final String id;
@@ -16,6 +19,11 @@ public final class GameObject {
     private String color;
     private int speed;
     private String spritePixels;
+    private final List<String> walkFrames = new ArrayList<>();
+    private boolean platformPhysics;
+    private int gravity = 1;
+    private int jumpStrength = 6;
+    private int acceleration = 1;
 
     public GameObject(String id, String name, Kind kind, int x, int y, int width, int height, String color, int speed) {
         this.id = id == null || id.isEmpty() ? UUID.randomUUID().toString() : id;
@@ -65,19 +73,26 @@ public final class GameObject {
     public void setSpeed(int speed) { this.speed = speed; }
     public String getSpritePixels() { return spritePixels; }
     public void setSpritePixels(String pixels) {
-        if (pixels == null) {
-            spritePixels = "0".repeat(64);
-            return;
-        }
-        if (pixels.length() != 64) throw new IllegalArgumentException("Un sprite debe tener 64 píxeles.");
-        StringBuilder normalized = new StringBuilder(64);
-        for (int i = 0; i < pixels.length(); i++) {
-            char value = Character.toUpperCase(pixels.charAt(i));
-            if (Character.digit(value, 16) < 0) throw new IllegalArgumentException("El sprite contiene un color inválido.");
-            normalized.append(value);
-        }
-        spritePixels = normalized.toString();
+        spritePixels = normalizeSprite(pixels);
     }
+    public List<String> getWalkFrames() { return walkFrames; }
+    public void setWalkFrame(int index, String pixels) {
+        if (index < 0 || index >= walkFrames.size()) throw new IndexOutOfBoundsException("Fotograma inválido.");
+        walkFrames.set(index, normalizeSprite(pixels));
+    }
+    public void addWalkFrame(String pixels) {
+        if (walkFrames.size() >= MAX_WALK_FRAMES) throw new IllegalStateException("Se permiten dos fotogramas de caminata.");
+        walkFrames.add(normalizeSprite(pixels));
+    }
+    public void removeLastWalkFrame() { if (!walkFrames.isEmpty()) walkFrames.remove(walkFrames.size() - 1); }
+    public boolean isPlatformPhysics() { return platformPhysics; }
+    public void setPlatformPhysics(boolean enabled) { platformPhysics = enabled; }
+    public int getGravity() { return gravity; }
+    public void setGravity(int gravity) { this.gravity = gravity; }
+    public int getJumpStrength() { return jumpStrength; }
+    public void setJumpStrength(int jumpStrength) { this.jumpStrength = jumpStrength; }
+    public int getAcceleration() { return acceleration; }
+    public void setAcceleration(int acceleration) { this.acceleration = acceleration; }
 
     public boolean hasSprite() {
         for (int i = 0; i < spritePixels.length(); i++) if (spritePixels.charAt(i) != '0') return true;
@@ -113,5 +128,17 @@ public final class GameObject {
 
     public boolean contains(int px, int py) {
         return px >= x && py >= y && px < x + width && py < y + height;
+    }
+
+    private static String normalizeSprite(String pixels) {
+        if (pixels == null) return "0".repeat(64);
+        if (pixels.length() != 64) throw new IllegalArgumentException("Un sprite debe tener 64 píxeles.");
+        StringBuilder normalized = new StringBuilder(64);
+        for (int i = 0; i < pixels.length(); i++) {
+            char value = Character.toUpperCase(pixels.charAt(i));
+            if (Character.digit(value, 16) < 0) throw new IllegalArgumentException("El sprite contiene un color inválido.");
+            normalized.append(value);
+        }
+        return normalized.toString();
     }
 }

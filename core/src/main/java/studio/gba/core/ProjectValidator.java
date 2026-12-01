@@ -48,8 +48,23 @@ public final class ProjectValidator {
                 if (object.getX() < 0 || object.getY() < 0 || object.getX() >= GameProject.SCREEN_WIDTH || object.getY() >= GameProject.SCREEN_HEIGHT) {
                     issues.add(new Issue(Level.ERROR, object.getName() + " está fuera del área de juego."));
                 }
-                if (object.getKind() == GameObject.Kind.HERO && object.getSpeed() < 0) {
-                    issues.add(new Issue(Level.ERROR, "La velocidad de " + object.getName() + " no puede ser negativa."));
+                if (object.getWalkFrames().size() > GameObject.MAX_WALK_FRAMES) {
+                    issues.add(new Issue(Level.ERROR, object.getName() + " supera los dos fotogramas de caminata permitidos."));
+                }
+                if (object.isPlatformPhysics() && object.getKind() != GameObject.Kind.HERO) {
+                    issues.add(new Issue(Level.ERROR, "Solo el Héroe puede activar la física de plataformas en esta versión."));
+                }
+                if (object.getKind() == GameObject.Kind.HERO && (object.getSpeed() < 1 || object.getSpeed() > 8)) {
+                    issues.add(new Issue(Level.ERROR, "La velocidad de " + object.getName() + " debe estar entre 1 y 8 px por cuadro."));
+                }
+                if (object.getGravity() < 0 || object.getGravity() > 4) {
+                    issues.add(new Issue(Level.ERROR, "La gravedad de " + object.getName() + " debe estar entre 0 y 4."));
+                }
+                if (object.getJumpStrength() < 1 || object.getJumpStrength() > 12) {
+                    issues.add(new Issue(Level.ERROR, "La fuerza de salto de " + object.getName() + " debe estar entre 1 y 12."));
+                }
+                if (object.getAcceleration() < 1 || object.getAcceleration() > 4) {
+                    issues.add(new Issue(Level.ERROR, "La aceleración de " + object.getName() + " debe estar entre 1 y 4."));
                 }
             }
             for (GameEvent event : scene.getEvents()) {

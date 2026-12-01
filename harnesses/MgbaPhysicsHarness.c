@@ -1,0 +1,96 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <mgba/core/core.h>
+#include <mgba/gba/core.h>
+#include <mgba-util/vfs.h>
+
+#define WIDTH 240
+#define HEIGHT 160
+
+static int runFrames(struct mCore* core, int frames) {
+    for (int i = 0; i < frames; ++i) core->runFrame(core);
+    return 0;
+}
+
+static void closeCore(struct mCore* core) {
+    mCoreConfigDeinit(&core->config);
+    core->deinit(core);
+}
+
+int main(int argc, char** argv) {
+    if (argc != 2) {
+        fprintf(stderr, "Uso: MgbaPhysicsHarness archivo.gba\n");
+        return 2;
+    }
+    struct mCore* core = GBACoreCreate();
+    if (!core) return 1;
+    core->opts.useBios = false;
+    core->opts.skipBios = true;
+    core->opts.volume = 0x100;
+    core->opts.audioBuffers = 2048;
+    mCoreInitConfig(core, "gba-studio-physics-test");
+    mCoreConfigLoadDefaults(&core->config, &core->opts);
+    if (!core->init(core)) return 1;
+    mCoreLoadForeignConfig(core, &core->config);
+    uint32_t pixels[WIDTH * HEIGHT] = {0};
+    core->setVideoBuffer(core, (color_t*) pixels, WIDTH);
+    struct VFile* vf = VFileOpen(argv[1], O_RDONLY);
+    if (!vf || !core->loadROM(core, vf)) {
+        fprintf(stderr, "mGBA rechazó la ROM de física.\n");
+        closeCore(core);
+        return 1;
+    }
+    core->reset(core);
+    runFrames(core, 30);
+    uint32_t background = pixels[0];
+    uint32_t idleColor = pixels[48 * WIDTH + 40];
+    if (idleColor == background || pixels[47 * WIDTH + 40] != background) {
+        fprintf(stderr, "La gravedad no asentó al héroe sobre la plataforma (bg=%08x y47=%08x y48=%08x).\n",
+                background, pixels[47 * WIDTH + 40], idleColor);
+        closeCore(core);
+        return 1;
+    }
+
+    core->setKeys(core, 1u << 0); /* A salta */
+    runFrames(core, 8);
+    if (pixels[40 * WIDTH + 40] == background) {
+        fprintf(stderr, "El botón A no elevó al héroe desde el suelo.\n");
+        closeCore(core);
+        return 1;
+    }
+    core->setKeys(core, 0);
+    runFrames(core, 45);
+    if (pixels[48 * WIDTH + 40] == background || pixels[40 * WIDTH + 40] != background) {
+        fprintf(stderr, "El héroe no volvió a aterrizar en la plataforma después del salto.\n");
+        closeCore(core);
+        return 1;
+    }
+
+    core->setKeys(core, 1u << 4); /* caminar a la derecha */
+    int moved = 0;
+    uint32_t animationColor1 = 0;
+    uint32_t animationColor2 = 0;
+    for (int frame = 0; frame < 48; ++frame) {
+        core->runFrame(core);
+        for (int x = 56; x < WIDTH - 16; ++x) {
+            uint32_t pixel = pixels[48 * WIDTH + x];
+            if (pixel != background) moved = 1;
+            if (pixel != background && pixel != idleColor) {
+                if (animationColor1 == 0) animationColor1 = pixel;
+                else if (pixel != animationColor1) animationColor2 = pixel;
+            }
+        }
+        if (animationColor2 != 0) break;
+    }
+    if (!moved || animationColor1 == 0 || animationColor2 == 0) {
+        fprintf(stderr, "El movimiento lateral o los dos fotogramas no se ejecutaron (moved=%d frames=%08x/%08x).\n",
+                moved, animationColor1, animationColor2);
+        closeCore(core);
+        return 1;
+    }
+    core->setKeys(core, 0);
+    runFrames(core, 2);
+    closeCore(core);
+    puts("MgbaPhysicsHarness: OK — caída, aterrizaje, salto, aceleración lateral y fotogramas animados en mGBA.");
+    return 0;
+}

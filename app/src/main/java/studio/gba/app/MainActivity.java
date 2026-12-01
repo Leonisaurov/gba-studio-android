@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
@@ -659,6 +660,36 @@ public final class MainActivity extends Activity {
         TextView editSprite = actionButton("▦  Dibujar sprite 8×8", true);
         editSprite.setOnClickListener(v -> showSpriteEditor(selected));
         form.addView(editSprite, spaced(0, 0, 0, 12));
+        if (selected.getKind() == GameObject.Kind.HERO) {
+            TextView animationButton = actionButton("🎞  Fotogramas de caminata · " + selected.getWalkFrames().size() + "/2", false);
+            animationButton.setOnClickListener(v -> showWalkFrames(selected));
+            form.addView(animationButton, spaced(0, 0, 0, 12));
+
+            CheckBox platformMode = new CheckBox(this);
+            platformMode.setText("Modo plataformas · gravedad y salto con A");
+            platformMode.setTextColor(WHITE);
+            platformMode.setTextSize(12);
+            platformMode.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            platformMode.setChecked(selected.isPlatformPhysics());
+            platformMode.setTag("hero-platform-mode");
+            form.addView(platformMode, spaced(0, 0, 0, 6));
+
+            EditText speed = numericEditText(String.valueOf(selected.getSpeed()), "Velocidad cenital / máxima · 1–8 px/cuadro");
+            speed.setTag("hero-speed-field");
+            form.addView(speed, spaced(0, 0, 0, 6));
+
+            LinearLayout physics = column();
+            EditText gravity = numericEditText(String.valueOf(selected.getGravity()), "Gravedad · 0–4 px/cuadro");
+            EditText jump = numericEditText(String.valueOf(selected.getJumpStrength()), "Fuerza de salto · 1–12 px/cuadro");
+            EditText acceleration = numericEditText(String.valueOf(selected.getAcceleration()), "Aceleración y frenado · 1–4");
+            physics.addView(gravity, spaced(0, 0, 0, 5));
+            physics.addView(jump, spaced(0, 0, 0, 5));
+            physics.addView(acceleration);
+            physics.setTag("hero-physics-fields");
+            physics.setVisibility(platformMode.isChecked() ? View.VISIBLE : View.GONE);
+            platformMode.setOnCheckedChangeListener((button, checked) -> physics.setVisibility(checked ? View.VISIBLE : View.GONE));
+            form.addView(physics, spaced(0, 0, 0, 12));
+        }
         form.addView(text("COLOR PRINCIPAL", 9, ACCENT, true), spaced(0, 0, 0, 7));
         LinearLayout colors = row();
         String[] swatchColors = {"#52DAC7", "#F26868", "#FFBE4A", "#9B69D0", "#62AEDD", "#4C9C60", "#FAF2E0"};
@@ -686,9 +717,114 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Guardar", (dialog, which) -> {
                     String value = name.getText().toString().trim();
                     selected.setName(value.isEmpty() ? "Objeto" : value);
+                    if (selected.getKind() == GameObject.Kind.HERO) {
+                        View physicsContainer = form.findViewWithTag("hero-physics-fields");
+                        if (physicsContainer instanceof LinearLayout) {
+                            // Values are also retained when the mode is turned off.
+                            LinearLayout fields = (LinearLayout) physicsContainer;
+                            View speedField = form.findViewWithTag("hero-speed-field");
+                            if (speedField instanceof EditText) {
+                                selected.setSpeed(Math.max(1, Math.min(8, number(((EditText) speedField).getText().toString(), selected.getSpeed()))));
+                            }
+                            selected.setGravity(Math.max(0, Math.min(4, number(((EditText) fields.getChildAt(0)).getText().toString(), selected.getGravity()))));
+                            selected.setJumpStrength(Math.max(1, Math.min(12, number(((EditText) fields.getChildAt(1)).getText().toString(), selected.getJumpStrength()))));
+                            selected.setAcceleration(Math.max(1, Math.min(4, number(((EditText) fields.getChildAt(2)).getText().toString(), selected.getAcceleration()))));
+                        }
+                        View mode = form.findViewWithTag("hero-platform-mode");
+                        if (mode instanceof CheckBox) selected.setPlatformPhysics(((CheckBox) mode).isChecked());
+                    }
                     persistProject();
                     refreshEditor();
                 }).show();
+    }
+
+    private void showWalkFrames(GameObject object) {
+        List<String> options = new ArrayList<>();
+        List<Integer> frameIndices = new ArrayList<>();
+        if (object.getWalkFrames().size() < GameObject.MAX_WALK_FRAMES) {
+            options.add("＋  Crear fotograma de caminata");
+            frameIndices.add(-1);
+        }
+        for (int i = 0; i < object.getWalkFrames().size(); i++) {
+            options.add("✎  Editar fotograma " + (i + 1));
+            frameIndices.add(i);
+        }
+        if (!object.getWalkFrames().isEmpty()) {
+            options.add("−  Eliminar último fotograma");
+            frameIndices.add(-2);
+        }
+        new AlertDialog.Builder(this).setTitle("Animación de caminata")
+                .setItems(options.toArray(new String[0]), (dialog, which) -> {
+                    int index = frameIndices.get(which);
+                    if (index == -1) {
+                        object.addWalkFrame(object.getSpritePixels());
+                        int created = object.getWalkFrames().size() - 1;
+                        showWalkFrameEditor(object, created, true);
+                    } else if (index == -2) {
+                        object.removeLastWalkFrame();
+                        persistProject();
+                        Toast.makeText(this, "Fotograma eliminado.", Toast.LENGTH_SHORT).show();
+                    } else showWalkFrameEditor(object, index, false);
+                }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void showWalkFrameEditor(GameObject object, int index, boolean newlyCreated) {
+        LinearLayout content = column();
+        content.setPadding(dp(12), dp(8), dp(12), dp(4));
+        content.addView(text("Pinta el siguiente paso del ciclo. El color transparente borra.", 12, MUTED, false), spaced(0, 0, 0, 8));
+        PixelSpriteEditorView editor = new PixelSpriteEditorView(this, object.getWalkFrames().get(index));
+        content.addView(editor, new LinearLayout.LayoutParams(-1, dp(224)));
+        GridLayout palette = new GridLayout(this);
+        palette.setColumnCount(8);
+        palette.setUseDefaultMargins(false);
+        for (int i = 0; i < SpritePalette.HEX.length; i++) {
+            final int colorIndex = i;
+            View swatch = new View(this);
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(PixelCanvasView.color(SpritePalette.HEX[i]));
+            background.setCornerRadius(dp(2));
+            background.setStroke(dp(i == 12 ? 2 : 1), i == 12 ? ACCENT : 0xFF7865A8);
+            swatch.setBackground(background);
+            swatch.setContentDescription(i == 0 ? "Transparente" : "Color " + i);
+            swatch.setOnClickListener(v -> {
+                editor.setSelectedColor(colorIndex);
+                for (int p = 0; p < palette.getChildCount(); p++) {
+                    View item = palette.getChildAt(p);
+                    GradientDrawable outline = new GradientDrawable();
+                    outline.setColor(PixelCanvasView.color(SpritePalette.HEX[p]));
+                    outline.setCornerRadius(dp(2));
+                    outline.setStroke(dp(p == colorIndex ? 2 : 1), p == colorIndex ? ACCENT : 0xFF7865A8);
+                    item.setBackground(outline);
+                }
+            });
+            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+            params.width = dp(32);
+            params.height = dp(32);
+            params.setMargins(dp(2), dp(2), dp(2), dp(2));
+            palette.addView(swatch, params);
+        }
+        content.addView(palette, spaced(0, 7, 0, 0));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Fotograma de caminata " + (index + 1))
+                .setMessage("El motor alterna estos dibujos mientras el héroe avanza.")
+                .setView(content)
+                .setNegativeButton(newlyCreated ? "Descartar" : "Cancelar", null)
+                .setPositiveButton("Guardar fotograma", (ignored, which) -> {
+                    object.setWalkFrame(index, editor.getSpritePixels());
+                    persistProject();
+                    if (sceneCanvas != null) sceneCanvas.invalidate();
+                }).create();
+        if (newlyCreated) {
+            dialog.setOnCancelListener(ignored -> {
+                object.removeLastWalkFrame();
+                persistProject();
+            });
+            dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view -> {
+                object.removeLastWalkFrame();
+                persistProject();
+                dialog.dismiss();
+            }));
+        }
+        dialog.show();
     }
 
     private void showSpriteEditor(GameObject object) {
@@ -1143,7 +1279,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM compila sprites, mapas, colisiones sólidas, diálogos, cambios de escena y algunos eventos. Física avanzada, animaciones, audio, guardado, combate e inventario aún no se compilan; las limitaciones aparecen antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM compila sprites, tiles, colisiones, diálogos y eventos; el Héroe puede usar gravedad, salto y dos fotogramas de caminata. Faltan sistemas de animación y físicas más avanzados, audio, guardado, combate e inventario; las limitaciones aparecen antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -1663,6 +1799,13 @@ public final class MainActivity extends Activity {
         input.setTypeface(Typeface.MONOSPACE);
         input.setBackground(drawable(0xFF120E25, 1));
         input.setSelectAllOnFocus(false);
+        return input;
+    }
+
+    private EditText numericEditText(String value, String hint) {
+        EditText input = editText(value, hint);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setSingleLine(true);
         return input;
     }
 

@@ -1,6 +1,7 @@
 package studio.gba.harness;
 
 import studio.gba.core.GameProject;
+import studio.gba.core.GameObject;
 import studio.gba.core.GameEvent;
 import studio.gba.core.GameDataTable;
 import studio.gba.core.GameScene;
@@ -10,6 +11,13 @@ import studio.gba.core.ProjectCodec;
 public final class ProjectHarness {
     public static void main(String[] args) {
         GameProject original = GameProject.create("Criaturas: \"Rumbo al sol\" ñ", GameProject.Template.CREATURE_RPG);
+        GameObject originalHero = original.getStartScene().getObjects().get(0);
+        originalHero.setPlatformPhysics(true);
+        originalHero.setGravity(2);
+        originalHero.setJumpStrength(8);
+        originalHero.setAcceleration(2);
+        originalHero.addWalkFrame("2".repeat(64));
+        originalHero.addWalkFrame("3".repeat(64));
         GameDataTable creatures = original.getDataTables().get(0);
         GameDataTable.Record ember = creatures.addRecord();
         ember.put("Nombre", "Brasa");
@@ -32,6 +40,14 @@ public final class ProjectHarness {
         check(restored.getStartScene().getTileAt(4, 12) == 1, "El mapa por escena conserva las celdas pintadas.");
         GameScene scene = restored.getStartScene();
         check(scene != null && scene.getObjects().size() == 1, "El kit prepara un personaje editable.");
+        GameObject restoredHero = scene.getObjects().get(0);
+        check(restoredHero.isPlatformPhysics() && restoredHero.getGravity() == 2
+                        && restoredHero.getJumpStrength() == 8 && restoredHero.getAcceleration() == 2,
+                "La configuración de gravedad, salto y aceleración sobrevive al guardado.");
+        check(restoredHero.getWalkFrames().size() == 2
+                        && restoredHero.getWalkFrames().get(0).equals("2".repeat(64))
+                        && restoredHero.getWalkFrames().get(1).equals("3".repeat(64)),
+                "Los fotogramas de caminata se guardan y restauran en orden.");
         String originalSprite = scene.getObjects().get(0).getSpritePixels();
         check(originalSprite.length() == 64 && !originalSprite.equals("0".repeat(64)), "Los personajes reciben un sprite pixelado inicial.");
         scene.getObjects().get(0).setSpritePixels("0123456789ABCDEF".repeat(4));
@@ -53,11 +69,28 @@ public final class ProjectHarness {
         GameProject migratedV3 = codec.decode(legacyV3);
         check(migratedV3.getStartScene().getObjects().get(0).getSpritePixels().equals("C".repeat(64))
                         && migratedV3.getTiles().isEmpty()
-                        && migratedV3.getStartScene().getTileAt(0, 0) == 0,
+                        && migratedV3.getStartScene().getTileAt(0, 0) == 0
+                        && !migratedV3.getStartScene().getObjects().get(0).isPlatformPhysics()
+                        && migratedV3.getStartScene().getObjects().get(0).getWalkFrames().isEmpty(),
                 "Los proyectos v3 conservan sus sprites y reciben un mapa vacío compatible.");
+        GameProject versionFourSource = GameProject.blank("Proyecto v4");
+        versionFourSource.getStartScene().getObjects().add(GameObject.create(GameObject.Kind.HERO, 8, 8));
+        versionFourSource.getTiles().add(GameTile.create("Piso"));
+        versionFourSource.getStartScene().setTileAt(2, 3, 1);
+        String versionFourJson = codec.encode(versionFourSource)
+                .replace("\"formatVersion\":5", "\"formatVersion\":4")
+                .replace(",\"walkFrames\":[],\"platformPhysics\":false,\"gravity\":1,\"jumpStrength\":6,\"acceleration\":1", "");
+        GameProject migratedV4 = codec.decode(versionFourJson);
+        check(migratedV4.getStartScene().getObjects().get(0).getWalkFrames().isEmpty()
+                        && !migratedV4.getStartScene().getObjects().get(0).isPlatformPhysics()
+                        && migratedV4.getStartScene().getTileAt(2, 3) == 1,
+                "Los proyectos v4 conservan mapas y reciben valores base para física y animación.");
         GameProject platformer = GameProject.create("Plataformas", GameProject.Template.PLATFORMER);
         GameProject puzzle = GameProject.create("Puzzle", GameProject.Template.PUZZLE);
-        check(platformer.getStartScene().getObjects().size() == 2 && !platformer.getDataTables().isEmpty(), "El kit de plataformas prepara jugador, suelo y datos de nivel.");
+        check(platformer.getStartScene().getObjects().size() == 2
+                        && platformer.getStartScene().getObjects().get(0).isPlatformPhysics()
+                        && !platformer.getDataTables().isEmpty(),
+                "El kit de plataformas prepara un jugador con física, suelo y datos de nivel.");
         check(puzzle.getStartScene().getObjects().isEmpty() && puzzle.getDataTables().get(0).getName().equals("Piezas"), "El kit puzzle propone datos editables sin imponer personajes.");
         System.out.println("ProjectHarness: OK — plantilla, tablas y registros JSON.");
     }

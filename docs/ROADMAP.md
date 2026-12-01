@@ -12,7 +12,7 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 
 ## Etapa 3 — Movimiento y animación
 
-Pendiente. Separar velocidad de movimiento, gravedad y aceleración; añadir colisión configurable contra plataformas y objetos; permitir clips de animación por dirección/estado. Mantener el movimiento determinista por cuadro y probar límites, esquinas, suelo y cambios de escena en mGBA.
+**Primera capa implementada y ejecutada en mGBA.** Cada Héroe puede conservar controles cenitales o activar física de plataformas con gravedad, salto A, aceleración/frenado y plataformas unidireccionales; cada objeto admite dos fotogramas de caminata. El arnés mGBA comprueba caída, aterrizaje, salto, movimiento horizontal y alternancia de cuadros. Faltan físicas configurables por tipo de material, clips por dirección/estado y más pruebas de límites y esquinas.
 
 ## Etapa 4 — Audio y partidas guardadas
 
