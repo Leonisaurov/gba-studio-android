@@ -27,6 +27,10 @@ public final class ProjectHarness {
         original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_VARIABLE, "A", "2", "", "puntos"));
         original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.SAVE_GAME, "START", "", ""));
+        original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.PLAY_MUSIC, "", "120|C4:1,D4:2,R:1", ""));
+        original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.PLAY_SAMPLE, "B", "440,8,0123456789ABCDEFEDCBA98765432100", ""));
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
         original.getTiles().add(grass);
@@ -62,6 +66,11 @@ public final class ProjectHarness {
         check(restored.getStartScene().getEvents().get(0).getAction() == GameEvent.Action.ADD_VARIABLE, "Las acciones nuevas deben conservarse en el archivo del proyecto.");
         check(restored.getStartScene().getEvents().get(1).getAction() == GameEvent.Action.SAVE_GAME,
                 "El bloque de guardado SRAM debe conservarse en el proyecto.");
+        check(restored.getStartScene().getEvents().get(2).getAction() == GameEvent.Action.PLAY_MUSIC
+                        && restored.getStartScene().getEvents().get(2).getValue().equals("120|C4:1,D4:2,R:1")
+                        && restored.getStartScene().getEvents().get(3).getAction() == GameEvent.Action.PLAY_SAMPLE
+                        && restored.getStartScene().getEvents().get(3).getValue().endsWith("0123456789ABCDEFEDCBA98765432100"),
+                "Las melodías y formas de onda deben conservarse en el proyecto editable.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
         check(blank.getStartScene() != null && blank.getScenes().size() == 1 && blank.getStartScene().getObjects().isEmpty() && blank.getStartScene().getEvents().isEmpty(), "Un proyecto en blanco debe abrir una escena sin objetos ni eventos precargados.");

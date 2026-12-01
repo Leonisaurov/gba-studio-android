@@ -21,6 +21,8 @@ public final class RuntimeHarness {
         next.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START, GameEvent.Action.SHOW_TEXT, "", "", "Llegaste a la cueva."));
         project.getScenes().add(next);
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START, GameEvent.Action.SET_FLAG, "", "empezo", ""));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START, GameEvent.Action.PLAY_MUSIC,
+                "", "120|C4:1,D4:2,R:1", ""));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.MOVE_OBJECT, "B", "8,0", "", hero.getId()));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.START_BATTLE, "B", "", ""));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SET_VARIABLE, "A", "4", "", "puntos"));
@@ -29,15 +31,21 @@ public final class RuntimeHarness {
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_CREATURE, "A", "", "", "Zorro"));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SAVE_GAME, "A", "", ""));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.PLAY_TONE, "A", "440,6", ""));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.PLAY_SAMPLE,
+                "B", "440,8,0123456789ABCDEFEDCBA98765432100", ""));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.SHOW_TEXT, portal.getId(), "", "Un portal brillante."));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.GO_TO_SCENE, portal.getId(), next.getId(), ""));
 
         GameRuntime runtime = new GameRuntime(project);
         check(runtime.getFlag("empezo"), "El evento de inicio debe activar la bandera.");
+        check(runtime.getLastMusicPattern().equals("120|C4:1,D4:2,R:1"), "La secuencia musical debe conservarse al iniciar la escena.");
         runtime.moveObject(hero.getId(), -999, 999);
         check(hero.getX() == 0 && hero.getY() == GameProject.SCREEN_HEIGHT - hero.getHeight(), "El movimiento debe mantenerse dentro de la pantalla.");
         runtime.pressButton("B");
         check(hero.getX() == 8, "Un evento B debe poder mover un personaje asociado.");
+        check(runtime.getLastSampleFrequencyHz() == 440 && runtime.getLastSampleDurationFrames() == 8
+                        && runtime.getLastSampleWaveform().length() == 32,
+                "El evento de muestra debe conservar frecuencia, duración y forma de onda.");
         check(runtime.consumeBattleRequest() && !runtime.consumeBattleRequest(), "Un evento debe solicitar combate una sola vez.");
         runtime.pressButton("A");
         check("7".equals(runtime.getVariable("puntos")), "Los eventos deben definir y sumar variables numéricas.");

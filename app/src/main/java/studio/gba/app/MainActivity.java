@@ -1232,7 +1232,7 @@ public final class MainActivity extends Activity {
                 block.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
                 LinearLayout details = column();
                 details.addView(text(eventSummary(event), 12, WHITE, true));
-                String sub = event.getText().isEmpty() ? event.getValue() : event.getText();
+                String sub = eventDetail(event);
                 details.addView(text(sub, 11, MUTED, false), spaced(0, 4, 0, 0));
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
                 p.leftMargin = dp(9);
@@ -1279,7 +1279,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM compila sprites, tiles, colisiones, diálogos y eventos; incluye tonos, física básica, dos fotogramas de caminata y guardado SRAM por bloque. Faltan música, condiciones, combate e inventario; el informe marca cada límite antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM compila sprites, tiles, colisiones, secuencias musicales, muestras de onda, tonos, física básica y guardado SRAM. Las secuencias admiten 21 notas y no se repiten solas; el informe marca los límites antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -1312,6 +1312,8 @@ public final class MainActivity extends Activity {
                 "Al pulsar A → sumar a variable",
             "Al pulsar A → mostrar diálogo",
             "Al pulsar A → reproducir tono",
+            "Al iniciar → reproducir música",
+            "Al pulsar B → reproducir muestra",
             "Al pulsar START → guardar partida"
         };
         new AlertDialog.Builder(this).setTitle("Elige un bloque").setItems(choices, (dialog, which) -> {
@@ -1343,6 +1345,10 @@ public final class MainActivity extends Activity {
                 promptEventText(scene, GameEvent.Trigger.BUTTON, GameEvent.Action.SHOW_TEXT, "A", "");
             } else if (which == 11) {
                 promptEventTone(scene);
+            } else if (which == 12) {
+                promptEventMusic(scene);
+            } else if (which == 13) {
+                promptEventSample(scene);
             } else {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                         GameEvent.Action.SAVE_GAME, "START", "", ""));
@@ -1387,6 +1393,97 @@ public final class MainActivity extends Activity {
                             GameEvent.Action.PLAY_TONE, "A", hz + "," + frames, ""));
                     persistProject(); showEditor(4);
                 }).show();
+    }
+
+    private void promptEventMusic(GameScene scene) {
+        GameEvent existing = null;
+        for (GameEvent event : scene.getEvents()) {
+            if (event.getAction() == GameEvent.Action.PLAY_MUSIC) { existing = event; break; }
+        }
+        String initialTempo = "120";
+        String initialNotes = "C4:1,D4:1,E4:1,G4:2";
+        if (existing != null) {
+            String[] current = existing.getValue().split("\\|", 2);
+            if (current.length == 2) { initialTempo = current[0]; initialNotes = current[1]; }
+        }
+        final GameEvent existingEvent = existing;
+        LinearLayout form = column();
+        EditText tempo = numericEditText(initialTempo, "Tempo · 60–240 BPM");
+        EditText notes = editText(initialNotes, "Notas y duración en pulsos");
+        notes.setSingleLine(false);
+        notes.setMinLines(2);
+        notes.setMaxLines(3);
+        notes.setGravity(Gravity.TOP | Gravity.START);
+        form.addView(tempo, spaced(0, 4, 0, 8));
+        form.addView(notes);
+        form.addView(text("Escribe hasta 21 notas separadas por coma, por ejemplo C4:1,D4:1,R:1,G4:2. Usa R para silencio; cada número indica pulsos.", 11, MUTED, false), spaced(0, 8, 0, 0));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Secuencia musical")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar música", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int bpm = Math.max(60, Math.min(240, number(tempo.getText().toString(), 120)));
+            String pattern = notes.getText().toString().trim().replaceAll("\\s+", "");
+            String encoded = bpm + "|" + pattern;
+            if (!GbaRomExporter.supportsMusicSequence(encoded)) {
+                Toast.makeText(this, "Revisa las notas: tempo 60–240, notas C3–B6, 1–4 pulsos y hasta 21 pasos.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (existingEvent != null) existingEvent.setValue(encoded);
+            else scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                    GameEvent.Action.PLAY_MUSIC, "", encoded, ""));
+            persistProject(); showEditor(4); dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
+    private void promptEventSample(GameScene scene) {
+        GameEvent existing = null;
+        for (GameEvent event : scene.getEvents()) {
+            if (event.getAction() == GameEvent.Action.PLAY_SAMPLE && "B".equalsIgnoreCase(event.getTargetId())) {
+                existing = event;
+                break;
+            }
+        }
+        String initialFrequency = "440";
+        String initialDuration = "8";
+        LinearLayout form = column();
+        String defaultWave = "0123456789ABCDEFEDCBA98765432100";
+        if (existing != null) {
+            String[] current = existing.getValue().split(",", 3);
+            if (current.length == 3) {
+                initialFrequency = current[0];
+                initialDuration = current[1];
+                defaultWave = current[2];
+            }
+        }
+        final GameEvent existingEvent = existing;
+        EditText frequency = numericEditText(initialFrequency, "Frecuencia · 65–2000 Hz");
+        EditText duration = numericEditText(initialDuration, "Duración · 1–15 cuadros");
+        WaveSampleEditorView waveform = new WaveSampleEditorView(this, defaultWave);
+        TextView help = text("Arrastra los 32 puntos: alto es volumen 15, abajo es 0.", 11, MUTED, false);
+        help.setSingleLine(true);
+        help.setEllipsize(TextUtils.TruncateAt.END);
+        form.addView(frequency, spaced(0, 4, 0, 8));
+        form.addView(duration, spaced(0, 0, 0, 8));
+        form.addView(waveform, new LinearLayout.LayoutParams(-1, dp(132)));
+        form.addView(help, spaced(0, 6, 0, 0));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Muestra · canal de onda GBA")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar muestra", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int hz = Math.max(65, Math.min(2000, number(frequency.getText().toString(), 440)));
+            int frames = Math.max(1, Math.min(15, number(duration.getText().toString(), 8)));
+            String encoded = hz + "," + frames + "," + waveform.getWaveform();
+            if (!GbaRomExporter.supportsSample(encoded)) {
+                Toast.makeText(this, "La muestra debe tener 32 pasos con valores de 0 a 15.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (existingEvent != null) existingEvent.setValue(encoded);
+            else scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                    GameEvent.Action.PLAY_SAMPLE, "B", encoded, ""));
+            persistProject(); showEditor(4); dialog.dismiss();
+        }));
+        dialog.show();
     }
 
     private void promptEventObject(GameScene scene, GameEvent.Trigger trigger, GameEvent.Action action,
@@ -1734,9 +1831,29 @@ public final class MainActivity extends Activity {
             case ADD_VARIABLE: action = "sumar a variable"; break;
             case SAVE_GAME: action = "guardar partida en SRAM"; break;
             case PLAY_TONE: action = "reproducir tono"; break;
+            case PLAY_MUSIC: action = "reproducir música"; break;
+            case PLAY_SAMPLE: action = "reproducir muestra"; break;
             default: action = "acción"; break;
         }
         return trigger + "  →  " + action;
+    }
+
+    private String eventDetail(GameEvent event) {
+        if (event.getAction() == GameEvent.Action.PLAY_MUSIC) {
+            String[] music = event.getValue().split("\\|", 2);
+            int notes = music.length == 2 && !music[1].isEmpty() ? music[1].split(",").length : 0;
+            return music[0] + " BPM · " + notes + " notas";
+        }
+        if (event.getAction() == GameEvent.Action.PLAY_SAMPLE) {
+            String[] sample = event.getValue().split(",", 3);
+            if (sample.length >= 2) return sample[0] + " Hz · " + sample[1] + " cuadros · onda de 32 pasos";
+            return "Muestra de onda GBA";
+        }
+        if (event.getAction() == GameEvent.Action.PLAY_TONE) {
+            String[] tone = event.getValue().split(",", 2);
+            if (tone.length == 2) return tone[0] + " Hz · " + tone[1] + " cuadros";
+        }
+        return event.getText().isEmpty() ? event.getValue() : event.getText();
     }
 
     private String kindLabel(GameObject.Kind kind) {

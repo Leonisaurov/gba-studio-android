@@ -20,6 +20,7 @@ public final class GbaRomExporter {
     public static final int MAX_TRANSITIONS = 64;
     public static final int MAX_EVENTS = 32;
     public static final int MAX_TILES = GameProject.MAX_TILES;
+    public static final int MAX_MUSIC_NOTES = 21;
     private static final int SCENE_HEADER_SIZE = 8;
     private static final int OBJECT_SIZE = 120;
     private static final int TRANSITION_SIZE = 4;
@@ -94,12 +95,25 @@ public final class GbaRomExporter {
                     warnings.add("Un diálogo de «" + scene.getName() + "» se recortará a 63 caracteres en la ROM.");
                     break;
                 }
+                if (event.getAction() == GameEvent.Action.PLAY_MUSIC
+                        && (event.getTrigger() != GameEvent.Trigger.ON_START || musicParameters(event.getValue()) == null)) {
+                    warnings.add("La música de «" + scene.getName() + "» necesita una secuencia válida de hasta 21 notas y debe comenzar al entrar en la escena.");
+                    break;
+                }
+                if (event.getAction() == GameEvent.Action.PLAY_SAMPLE
+                        && (event.getTrigger() != GameEvent.Trigger.BUTTON || sampleParameters(event.getValue()) == null)) {
+                    warnings.add("La muestra de «" + scene.getName() + "» necesita 32 valores hexadecimales, frecuencia de 65–2000 Hz, duración de 1–15 cuadros y un disparador de botón.");
+                    break;
+                }
             }
         }
         if (hasVolatileState && !hasSaveEvent) warnings.add("Las banderas y variables aún son temporales: añade un bloque «Guardar partida» para persistir la escena, la posición del héroe y hasta 32 valores en SRAM.");
-        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites, animaciones simples, mapas, física básica, tonos cuadrados por evento y guardado SRAM. Faltan música, muestras de audio, físicas y animaciones avanzadas, guardado automático, tablas de datos, combate e inventario.");
+        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila secuencias de hasta 21 notas, muestras GBA de 32 pasos y tonos por evento. La música no se repite automáticamente; siguen pendientes bucles de audio, música editable por pistas, guardado automático, condiciones, tablas de datos, combate e inventario.");
         return warnings;
     }
+
+    public static boolean supportsMusicSequence(String value) { return musicParameters(value) != null; }
+    public static boolean supportsSample(String value) { return sampleParameters(value) != null; }
 
     public List<String> validate(byte[] rom) {
         List<String> issues = new ArrayList<>();
@@ -249,6 +263,12 @@ public final class GbaRomExporter {
             case PLAY_TONE:
                 if (toneParameters(event.getValue()) == null) return false;
                 break;
+            case PLAY_MUSIC:
+                if (event.getTrigger() != GameEvent.Trigger.ON_START || musicParameters(event.getValue()) == null) return false;
+                break;
+            case PLAY_SAMPLE:
+                if (event.getTrigger() != GameEvent.Trigger.BUTTON || sampleParameters(event.getValue()) == null) return false;
+                break;
             case GO_TO_SCENE:
                 if (findSceneIndex(project.getScenes(), event.getValue()) < 0) return false;
                 break;
@@ -278,16 +298,29 @@ public final class GbaRomExporter {
         rom[offset + 5] = (byte) (targetScene < 0 ? 0xFF : targetScene);
         int[] movement = event.getAction() == GameEvent.Action.MOVE_OBJECT ? delta(event.getValue()) : null;
         int[] tone = event.getAction() == GameEvent.Action.PLAY_TONE ? toneParameters(event.getValue()) : null;
+        int[] sample = event.getAction() == GameEvent.Action.PLAY_SAMPLE ? sampleParameters(event.getValue()) : null;
+        MusicData music = event.getAction() == GameEvent.Action.PLAY_MUSIC ? musicParameters(event.getValue()) : null;
         int number = event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
-                ? parseInteger(event.getValue()) : tone == null ? 0 : tone[0];
+                ? parseInteger(event.getValue()) : music != null ? music.notes.length
+                : tone != null ? tone[0] : sample != null ? sample[0] : 0;
         write16(rom, offset + 8, movement == null ? number : movement[0]);
-        write16(rom, offset + 10, movement != null ? movement[1] : tone == null ? 0 : tone[1]);
+        write16(rom, offset + 10, movement != null ? movement[1] : music != null ? music.bpm
+                : tone != null ? tone[1] : sample != null ? sample[1] : 0);
         String key = event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
                 ? event.getValue() : event.getObjectId();
         write32(rom, offset + 12, hash(key));
         if (event.getAction() == GameEvent.Action.SHOW_TEXT) {
             byte[] text = asciiText(event.getText());
             System.arraycopy(text, 0, rom, offset + 16, Math.min(63, text.length));
+        } else if (music != null) {
+            int dataOffset = offset + 16;
+            for (int i = 0; i < music.notes.length; i++) {
+                write16(rom, dataOffset + i * 3, music.notes[i][0]);
+                rom[dataOffset + i * 3 + 2] = (byte) music.notes[i][1];
+            }
+        } else if (sample != null) {
+            int dataOffset = offset + 16;
+            for (int i = 0; i < 16; i++) rom[dataOffset + i] = (byte) sample[i + 2];
         }
     }
 
@@ -326,6 +359,84 @@ public final class GbaRomExporter {
         int frames = parseInteger(parts[1]);
         if (hz < 65 || hz > 2000 || frames < 1 || frames > 15) return null;
         return new int[]{2048 - 131072 / hz, frames};
+    }
+
+    private static final class MusicData {
+        final int bpm;
+        final int[][] notes;
+        MusicData(int bpm, int[][] notes) { this.bpm = bpm; this.notes = notes; }
+    }
+
+    private static MusicData musicParameters(String value) {
+        if (value == null) return null;
+        int separator = value.indexOf('|');
+        if (separator < 1 || separator == value.length() - 1) return null;
+        int bpm = parseInteger(value.substring(0, separator).trim());
+        if (bpm < 60 || bpm > 240) return null;
+        String[] tokens = value.substring(separator + 1).split(",", -1);
+        if (tokens.length == 0 || tokens.length > MAX_MUSIC_NOTES) return null;
+        int[][] notes = new int[tokens.length][2];
+        for (int i = 0; i < tokens.length; i++) {
+            String[] noteAndBeats = tokens[i].trim().toUpperCase(Locale.ROOT).split(":", -1);
+            if (noteAndBeats.length != 2) return null;
+            int beats = parseInteger(noteAndBeats[1].trim());
+            if (beats < 1 || beats > 4) return null;
+            int register = noteAndBeats[0].trim().equals("R") || noteAndBeats[0].trim().equals("-")
+                    ? 0 : noteFrequencyRegister(noteAndBeats[0].trim());
+            if (register < 0) return null;
+            int frames = (3600 * beats + bpm / 2) / bpm;
+            if (frames < 1 || frames > 255) return null;
+            notes[i][0] = register;
+            notes[i][1] = frames;
+        }
+        return new MusicData(bpm, notes);
+    }
+
+    private static int noteFrequencyRegister(String note) {
+        if (note.length() < 2 || note.length() > 4) return -1;
+        int pitch;
+        switch (note.charAt(0)) {
+            case 'C': pitch = 0; break;
+            case 'D': pitch = 2; break;
+            case 'E': pitch = 4; break;
+            case 'F': pitch = 5; break;
+            case 'G': pitch = 7; break;
+            case 'A': pitch = 9; break;
+            case 'B': pitch = 11; break;
+            default: return -1;
+        }
+        int index = 1;
+        if (index < note.length() && (note.charAt(index) == '#' || note.charAt(index) == 'B')) {
+            if (note.charAt(index) == '#') pitch++;
+            else pitch--;
+            index++;
+        }
+        if (index >= note.length() || index + 1 != note.length()) return -1;
+        int octave = Character.digit(note.charAt(index), 10);
+        if (octave < 3 || octave > 6) return -1;
+        int midi = (octave + 1) * 12 + pitch;
+        int hz = (int) Math.round(440.0 * Math.pow(2.0, (midi - 69) / 12.0));
+        if (hz < 65 || hz > 2000) return -1;
+        return 2048 - 131072 / hz;
+    }
+
+    private static int[] sampleParameters(String value) {
+        if (value == null) return null;
+        String[] parts = value.split(",", 3);
+        if (parts.length != 3 || parts[2].length() != 32) return null;
+        int hz = parseInteger(parts[0].trim());
+        int frames = parseInteger(parts[1].trim());
+        if (hz < 65 || hz > 2000 || frames < 1 || frames > 15) return null;
+        int[] result = new int[18];
+        result[0] = 2048 - 131072 / hz;
+        result[1] = frames;
+        for (int i = 0; i < 16; i++) {
+            int low = Character.digit(parts[2].charAt(i * 2), 16);
+            int high = Character.digit(parts[2].charAt(i * 2 + 1), 16);
+            if (low < 0 || high < 0) return null;
+            result[i + 2] = low | (high << 4);
+        }
+        return result;
     }
 
     private static int hash(String value) {

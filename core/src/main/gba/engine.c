@@ -28,6 +28,10 @@
 #define REG_SOUND1CNT_L (*(volatile uint16_t*) 0x04000060u)
 #define REG_SOUND1CNT_H (*(volatile uint16_t*) 0x04000062u)
 #define REG_SOUND1CNT_X (*(volatile uint16_t*) 0x04000064u)
+#define REG_SOUND3CNT_L (*(volatile uint16_t*) 0x04000070u)
+#define REG_SOUND3CNT_H (*(volatile uint16_t*) 0x04000072u)
+#define REG_SOUND3CNT_X (*(volatile uint16_t*) 0x04000074u)
+#define REG_WAVE_RAM ((volatile uint16_t*) 0x04000090u)
 #define VRAM ((volatile uint16_t*) 0x06000000u)
 
 enum { OBJECT_HERO = 0, OBJECT_PLATFORM = 3, OBJECT_PORTAL = 5 };
@@ -41,7 +45,9 @@ enum {
     ACTION_SET_VARIABLE = 8,
     ACTION_ADD_VARIABLE = 9,
     ACTION_SAVE_GAME = 10,
-    ACTION_PLAY_TONE = 11
+    ACTION_PLAY_TONE = 11,
+    ACTION_PLAY_MUSIC = 12,
+    ACTION_PLAY_SAMPLE = 13
 };
 enum {
     KEY_A = 1u << 0,
@@ -144,6 +150,12 @@ struct RuntimeValue {
     int32_t value;
 };
 
+struct MusicPlayer {
+    const struct SceneEvent* event;
+    unsigned noteIndex;
+    unsigned framesLeft;
+};
+
 struct PersistentSave {
     uint32_t magic;
     uint32_t checksum;
@@ -155,6 +167,8 @@ struct PersistentSave {
 };
 
 #define MAX_RUNTIME_VALUES 32
+
+#define MAX_MUSIC_NOTES 21
 
 typedef char PersistentSaveLayoutMustBe272Bytes[(sizeof(struct PersistentSave) == 272) ? 1 : -1];
 
@@ -420,8 +434,9 @@ static void savePersistentGame(unsigned sceneIndex, const struct SceneObject* ob
     for (unsigned i = 0; i < 4; ++i) SRAM[i] = bytes[i];
 }
 
-static void playTone(unsigned frequencyRegister, unsigned durationFrames) {
+static void playTone(struct MusicPlayer* music, unsigned frequencyRegister, unsigned durationFrames) {
     if (frequencyRegister == 0 || frequencyRegister > 2047 || durationFrames == 0) return;
+    music->event = 0;
     unsigned lengthUnits = durationFrames * 4u;
     if (lengthUnits > 64) lengthUnits = 64;
     REG_SOUNDCNT_X = 0x0080;
@@ -430,6 +445,75 @@ static void playTone(unsigned frequencyRegister, unsigned durationFrames) {
     REG_SOUND1CNT_L = 0;
     REG_SOUND1CNT_H = (uint16_t) (0xF080u | (64u - lengthUnits));
     REG_SOUND1CNT_X = (uint16_t) (0xC000u | (frequencyRegister & 0x07FFu));
+}
+
+static void stopMusic(struct MusicPlayer* music) {
+    music->event = 0;
+    music->noteIndex = 0;
+    music->framesLeft = 0;
+    REG_SOUND1CNT_H = 0x0080u;
+}
+
+static void startMusic(struct MusicPlayer* music, const struct SceneEvent* event) {
+    unsigned count = (unsigned) event->valueX;
+    if (count == 0 || count > MAX_MUSIC_NOTES) return;
+    REG_SOUNDCNT_X = 0x0080u;
+    REG_SOUNDCNT_L = 0x1177u;
+    REG_SOUNDCNT_H = 0x0002u;
+    music->event = event;
+    music->noteIndex = 0;
+    music->framesLeft = 0;
+}
+
+static void updateMusic(struct MusicPlayer* music) {
+    if (music->event == 0) return;
+    if (music->framesLeft > 0) {
+        --music->framesLeft;
+        if (music->framesLeft > 0) return;
+    }
+    unsigned count = (unsigned) music->event->valueX;
+    if (music->noteIndex >= count || music->noteIndex >= MAX_MUSIC_NOTES) {
+        stopMusic(music);
+        return;
+    }
+    unsigned dataOffset = music->noteIndex * 3u;
+    const uint8_t* data = (const uint8_t*) music->event->text;
+    unsigned frequencyRegister = (unsigned) data[dataOffset]
+            | ((unsigned) data[dataOffset + 1u] << 8);
+    unsigned frames = data[dataOffset + 2u];
+    if (frames == 0) frames = 1;
+    music->framesLeft = frames;
+    ++music->noteIndex;
+    if (frequencyRegister == 0) {
+        REG_SOUND1CNT_H = 0x0080u;
+        return;
+    }
+    REG_SOUNDCNT_X = 0x0080u;
+    REG_SOUNDCNT_L = 0x1177u;
+    REG_SOUNDCNT_H = 0x0002u;
+    REG_SOUND1CNT_L = 0;
+    REG_SOUND1CNT_H = 0xF080u;
+    REG_SOUND1CNT_X = (uint16_t) (0x8000u | (frequencyRegister & 0x07FFu));
+}
+
+static void playSample(struct MusicPlayer* music, unsigned frequencyRegister, unsigned durationFrames,
+                       const char* packedSamples) {
+    if (frequencyRegister == 0 || frequencyRegister > 2047 || durationFrames == 0) return;
+    music->event = 0;
+    REG_SOUNDCNT_X = 0x0080u;
+    REG_SOUNDCNT_L = 0x4477u;
+    REG_SOUNDCNT_H = 0;
+    REG_SOUND3CNT_L = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        unsigned low = (uint8_t) packedSamples[i * 2u];
+        unsigned high = (uint8_t) packedSamples[i * 2u + 1u];
+        REG_WAVE_RAM[i] = (uint16_t) (low | (high << 8));
+    }
+    unsigned lengthUnits = durationFrames * 4u;
+    if (lengthUnits > 64u) lengthUnits = 64u;
+    REG_SOUND3CNT_L = 0x0080u;
+    REG_SOUND3CNT_H = (uint16_t) (0x2000u | (256u - lengthUnits));
+    REG_SOUND3CNT_X = (uint16_t) (0xC000u | (frequencyRegister & 0x07FFu));
 }
 
 static struct RuntimeValue* runtimeValue(struct RuntimeValue* values, uint32_t keyHash, int create) {
@@ -445,7 +529,7 @@ static struct RuntimeValue* runtimeValue(struct RuntimeValue* values, uint32_t k
     return empty;
 }
 
-static int applyEvent(const struct GameData* game, unsigned* sceneIndex,
+static int applyEvent(const struct GameData* game, struct MusicPlayer* music, unsigned* sceneIndex,
                       struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                       struct RuntimeValue* values, int* messageOpen,
                       const struct SceneEvent* event) {
@@ -462,7 +546,11 @@ static int applyEvent(const struct GameData* game, unsigned* sceneIndex,
     } else if (event->action == ACTION_SAVE_GAME) {
         savePersistentGame(*sceneIndex, objects, *count, *heroIndex, values);
     } else if (event->action == ACTION_PLAY_TONE) {
-        playTone((unsigned) event->valueX, (unsigned) event->valueY);
+        playTone(music, (unsigned) event->valueX, (unsigned) event->valueY);
+    } else if (event->action == ACTION_PLAY_MUSIC) {
+        startMusic(music, event);
+    } else if (event->action == ACTION_PLAY_SAMPLE) {
+        playSample(music, (unsigned) event->valueX, (unsigned) event->valueY, event->text);
     } else if (event->action == ACTION_MOVE_OBJECT) {
         if (event->objectIndex >= *count) return 0;
         struct SceneObject* object = &objects[event->objectIndex];
@@ -489,7 +577,7 @@ static int applyEvent(const struct GameData* game, unsigned* sceneIndex,
     return 0;
 }
 
-static int runEvents(const struct GameData* game, unsigned* sceneIndex,
+static int runEvents(const struct GameData* game, struct MusicPlayer* music, unsigned* sceneIndex,
                      struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                      struct RuntimeValue* values, int* messageOpen,
                      unsigned trigger, uint16_t pressedKeys, int interactObject) {
@@ -502,17 +590,18 @@ static int runEvents(const struct GameData* game, unsigned* sceneIndex,
         if (trigger == EVENT_BUTTON && (event->buttonMask & pressedKeys) == 0) continue;
         if (trigger == EVENT_INTERACT && event->targetObject != 0xFF
                 && event->targetObject != (unsigned) interactObject) continue;
-        if (applyEvent(game, sceneIndex, objects, count, heroIndex, values, messageOpen, event)) return 1;
+        if (applyEvent(game, music, sceneIndex, objects, count, heroIndex, values, messageOpen, event)) return 1;
         if (*messageOpen) return 0;
     }
     return 0;
 }
 
-static void runStartEvents(const struct GameData* game, unsigned* sceneIndex,
+static void runStartEvents(const struct GameData* game, struct MusicPlayer* music, unsigned* sceneIndex,
                            struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                            struct RuntimeValue* values, int* messageOpen) {
+    stopMusic(music);
     for (unsigned chained = 0; chained < MAX_SCENES; ++chained) {
-        if (!runEvents(game, sceneIndex, objects, count, heroIndex, values, messageOpen,
+        if (!runEvents(game, music, sceneIndex, objects, count, heroIndex, values, messageOpen,
                        EVENT_ON_START, 0, -1)) return;
     }
 }
@@ -618,7 +707,7 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
     }
 }
 
-static int runInteractionEvents(const struct GameData* game, unsigned* sceneIndex,
+static int runInteractionEvents(const struct GameData* game, struct MusicPlayer* music, unsigned* sceneIndex,
                                 struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                                 struct RuntimeValue* values, int* messageOpen) {
     if (*heroIndex == MAX_OBJECTS) return 0;
@@ -633,7 +722,7 @@ static int runInteractionEvents(const struct GameData* game, unsigned* sceneInde
             targetOverlapped = overlaps(&objects[*heroIndex], &objects[event->targetObject]);
         }
         if (!targetOverlapped) continue;
-        if (applyEvent(game, sceneIndex, objects, count, heroIndex, values, messageOpen, event)) return 1;
+        if (applyEvent(game, music, sceneIndex, objects, count, heroIndex, values, messageOpen, event)) return 1;
         if (*messageOpen) return 0;
     }
     return 0;
@@ -644,6 +733,7 @@ void _start(void) {
     const struct GameData* game = GBA_ROM_GAME;
     struct SceneObject objects[MAX_OBJECTS];
     struct RuntimeValue values[MAX_RUNTIME_VALUES];
+    struct MusicPlayer music = {0, 0, 0};
     int messageOpen = 0;
     int messageReadyToDismiss = 0;
     for (unsigned i = 0; i < MAX_RUNTIME_VALUES; ++i) {
@@ -670,11 +760,12 @@ void _start(void) {
 
     REG_DISPCNT = 0x0403;
     drawScene(game, sceneIndex, objects, count);
-    runStartEvents(game, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+    runStartEvents(game, &music, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
 
     uint16_t previousKeys = 0;
     for (;;) {
         waitForVBlank();
+        updateMusic(&music);
         uint16_t keys = (uint16_t) (~REG_KEYINPUT) & 0x03FF;
         uint16_t newlyPressed = keys & (uint16_t) ~previousKeys;
         previousKeys = keys;
@@ -688,10 +779,10 @@ void _start(void) {
             continue;
         }
         if (newlyPressed != 0) {
-            int changedScene = runEvents(game, &sceneIndex, objects, &count, &heroIndex,
+            int changedScene = runEvents(game, &music, &sceneIndex, objects, &count, &heroIndex,
                     values, &messageOpen, EVENT_BUTTON, newlyPressed, -1);
             if (changedScene) {
-                runStartEvents(game, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                runStartEvents(game, &music, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
                 continue;
             }
             if (messageOpen) continue;
@@ -699,10 +790,10 @@ void _start(void) {
         if ((newlyPressed & KEY_A) != 0) {
             int changedScene = 0;
             if (heroIndex != MAX_OBJECTS) {
-                changedScene = runInteractionEvents(game, &sceneIndex, objects, &count, &heroIndex,
+                changedScene = runInteractionEvents(game, &music, &sceneIndex, objects, &count, &heroIndex,
                         values, &messageOpen);
                 if (changedScene) {
-                    runStartEvents(game, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                    runStartEvents(game, &music, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
                     continue;
                 }
                 if (messageOpen) continue;
@@ -724,7 +815,7 @@ void _start(void) {
                 }
             }
             if (changedScene) {
-                runStartEvents(game, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                runStartEvents(game, &music, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
                 continue;
             }
         }

@@ -181,10 +181,31 @@ public final class RomHarness {
     }
     private static byte[] audioRom(GbaRomExporter exporter) {
         GameProject project = GameProject.blank("Audio Test");
-        project.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+        check(GbaRomExporter.supportsMusicSequence("60|C3:4,Bb4:1,R:1"), "El exportador debe aceptar notas y silencios musicales válidos.");
+        check(!GbaRomExporter.supportsMusicSequence("40|C4:1"), "El exportador debe rechazar un tempo no soportado.");
+        check(GbaRomExporter.supportsSample("440,8,0123456789ABCDEFEDCBA98765432100"), "El exportador debe aceptar una muestra de 32 pasos.");
+        check(!GbaRomExporter.supportsSample("440,8,xyz"), "El exportador debe rechazar muestras truncadas o no hexadecimales.");
+        GameScene scene = project.getStartScene();
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.PLAY_MUSIC, "", "240|C4:1,D4:1,E4:1", ""));
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.PLAY_TONE, "A", "440,15", ""));
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.PLAY_SAMPLE, "B", "440,12,0123456789ABCDEFEDCBA98765432100", ""));
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de audio debe pasar su autovalidación.");
+        int eventOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
+                + 8 + GbaRomExporter.MAX_OBJECTS * 120 + GbaRomExporter.MAX_TRANSITIONS * 4
+                + GameScene.TILE_MAP_CELLS;
+        check((rom[eventOffset + 1] & 0xFF) == GameEvent.Action.PLAY_MUSIC.ordinal()
+                        && read16(rom, eventOffset + 8) == 3 && read16(rom, eventOffset + 10) == 240
+                        && read16(rom, eventOffset + 16) > 0 && (rom[eventOffset + 18] & 0xFF) == 15,
+                "La melodía debe exportar cantidad, tempo, frecuencia y duración de notas.");
+        int sampleOffset = eventOffset + 2 * 80;
+        check((rom[sampleOffset + 1] & 0xFF) == GameEvent.Action.PLAY_SAMPLE.ordinal()
+                        && read16(rom, sampleOffset + 8) == 1751 && read16(rom, sampleOffset + 10) == 12
+                        && (rom[sampleOffset + 16] & 0xFF) == 0x10,
+                "La muestra debe exportar frecuencia, duración y forma de onda compactada.");
         return rom;
     }
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

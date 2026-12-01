@@ -23,6 +23,10 @@ public final class GameRuntime {
     private boolean battleRequested;
     private int lastToneFrequencyHz;
     private int lastToneDurationFrames;
+    private String lastMusicPattern = "";
+    private int lastSampleFrequencyHz;
+    private int lastSampleDurationFrames;
+    private String lastSampleWaveform = "";
 
     public GameRuntime(GameProject project) {
         this.project = project;
@@ -39,6 +43,10 @@ public final class GameRuntime {
     public List<String> getParty() { return new ArrayList<>(party); }
     public int getLastToneFrequencyHz() { return lastToneFrequencyHz; }
     public int getLastToneDurationFrames() { return lastToneDurationFrames; }
+    public String getLastMusicPattern() { return lastMusicPattern; }
+    public int getLastSampleFrequencyHz() { return lastSampleFrequencyHz; }
+    public int getLastSampleDurationFrames() { return lastSampleDurationFrames; }
+    public String getLastSampleWaveform() { return lastSampleWaveform; }
     public boolean consumeBattleRequest() { boolean requested = battleRequested; battleRequested = false; return requested; }
 
     /** Restores the last SAVE_GAME event in this in-memory simulation. */
@@ -146,6 +154,19 @@ public final class GameRuntime {
                         lastToneFrequencyHz = Math.max(65, Math.min(2000, Integer.parseInt(tone[0].trim())));
                         lastToneDurationFrames = Math.max(1, Math.min(15, Integer.parseInt(tone[1].trim())));
                     } catch (NumberFormatException ignored) { /* El exportador marca como no compatible un tono inválido. */ }
+                }
+                break;
+            case PLAY_MUSIC:
+                lastMusicPattern = event.getValue();
+                break;
+            case PLAY_SAMPLE:
+                String[] sample = event.getValue().split(",", 3);
+                if (sample.length == 3) {
+                    try {
+                        lastSampleFrequencyHz = Math.max(65, Math.min(2000, Integer.parseInt(sample[0].trim())));
+                        lastSampleDurationFrames = Math.max(1, Math.min(15, Integer.parseInt(sample[1].trim())));
+                        lastSampleWaveform = sample[2];
+                    } catch (NumberFormatException ignored) { /* El exportador rechaza frecuencias inválidas. */ }
                 }
                 break;
         }
