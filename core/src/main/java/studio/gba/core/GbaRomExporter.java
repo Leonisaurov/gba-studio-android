@@ -308,8 +308,13 @@ public final class GbaRomExporter {
                     for (GameScriptCompiler.Instruction instruction : script.instructions) {
                         if (instruction.op == GameScriptCompiler.Op.SCENE
                                 && findSceneByNameOrId(project.getScenes(), instruction.scene) < 0) return false;
-                        if ((instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS)
-                                && findScriptObjectIndex(scene, instruction.key) < 0) return false;
+                        if (instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS
+                                || instruction.op == GameScriptCompiler.Op.SPAWN || instruction.op == GameScriptCompiler.Op.REMOVE) {
+                            int objectIndex = findScriptObjectIndex(scene, instruction.key);
+                            if (objectIndex < 0) return false;
+                            if (instruction.op == GameScriptCompiler.Op.SPAWN
+                                    && scene.getObjects().get(objectIndex).getKind() == GameObject.Kind.HERO) return false;
+                        }
                     }
                 } catch (IllegalArgumentException invalid) { return false; }
                 break;
@@ -459,17 +464,21 @@ public final class GbaRomExporter {
                 aux = (instruction.target << 3) | instruction.comparison.ordinal();
             } else if (instruction.op == GameScriptCompiler.Op.SCENE) {
                 aux = findSceneByNameOrId(scenes, instruction.scene);
-            } else if (instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS) {
+            } else if (instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS
+                    || instruction.op == GameScriptCompiler.Op.SPAWN || instruction.op == GameScriptCompiler.Op.REMOVE) {
                 aux = findScriptObjectIndex(scene, instruction.key);
             }
             rom[cursor + 1] = (byte) aux;
             int keyHash = instruction.key.isEmpty() || instruction.op == GameScriptCompiler.Op.MOVE
-                    || instruction.op == GameScriptCompiler.Op.SETPOS ? 0 : hash(instruction.key);
+                    || instruction.op == GameScriptCompiler.Op.SETPOS || instruction.op == GameScriptCompiler.Op.SPAWN
+                    || instruction.op == GameScriptCompiler.Op.REMOVE ? 0 : hash(instruction.key);
             write32(rom, cursor + 2, keyHash);
             int operand = instruction.value;
             if (instruction.op == GameScriptCompiler.Op.MOVE) {
                 operand = (instruction.value & 0xFF) | ((instruction.valueY & 0xFF) << 8);
             } else if (instruction.op == GameScriptCompiler.Op.SETPOS) {
+                operand = (instruction.value << 8) | (instruction.valueY & 0xFF);
+            } else if (instruction.op == GameScriptCompiler.Op.SPAWN) {
                 operand = (instruction.value << 8) | (instruction.valueY & 0xFF);
             }
             write16(rom, cursor + 6, operand);

@@ -106,6 +106,21 @@ public final class GameObject {
     public int getAcceleration() { return acceleration; }
     public void setAcceleration(int acceleration) { this.acceleration = acceleration; }
 
+    /** Makes an independent runtime copy suitable for a script-created entity. */
+    public GameObject copyAt(int x, int y) {
+        GameObject copy = new GameObject(null, name, kind, x, y, width, height, color, speed);
+        copy.setSpritePixels(spritePixels);
+        for (String frame : walkFrames) copy.addWalkFrame(frame);
+        for (Map.Entry<Direction, String> sprite : directionalSprites.entrySet()) {
+            copy.setDirectionalSprite(sprite.getKey(), sprite.getValue());
+        }
+        copy.setPlatformPhysics(platformPhysics);
+        copy.setGravity(gravity);
+        copy.setJumpStrength(jumpStrength);
+        copy.setAcceleration(acceleration);
+        return copy;
+    }
+
     public boolean hasSprite() {
         for (int i = 0; i < spritePixels.length(); i++) if (spritePixels.charAt(i) != '0') return true;
         return false;

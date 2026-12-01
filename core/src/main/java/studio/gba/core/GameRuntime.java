@@ -4,6 +4,8 @@ import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Simulador pequeño y determinista para probar eventos sin un emulador. */
 public final class GameRuntime {
@@ -17,6 +19,9 @@ public final class GameRuntime {
     private final Map<String, Integer> savedInventory = new HashMap<>();
     private final List<String> savedParty = new ArrayList<>();
     private final Map<String, int[]> savedObjectPositions = new HashMap<>();
+    private final Map<String, List<GameObject>> spawnedObjects = new HashMap<>();
+    private final Map<String, String> spawnedTemplateIds = new HashMap<>();
+    private final Map<String, Set<String>> removedObjects = new HashMap<>();
     private String currentSceneId;
     private String savedSceneId;
     private String lastMessage = "";
@@ -48,6 +53,15 @@ public final class GameRuntime {
     public String getVariable(String name) { return variables.getOrDefault(name, ""); }
     public int getItemCount(String name) { return inventory.containsKey(name) ? inventory.get(name) : numberValue(name); }
     public List<String> getParty() { return new ArrayList<>(party); }
+    public List<GameObject> getSceneObjects() {
+        GameScene scene = currentScene();
+        if (scene == null) return new ArrayList<>();
+        List<GameObject> result = new ArrayList<>();
+        Set<String> removed = removedObjects.getOrDefault(scene.getId(), java.util.Collections.emptySet());
+        for (GameObject object : scene.getObjects()) if (!removed.contains(object.getId())) result.add(object);
+        result.addAll(spawnedObjects.getOrDefault(scene.getId(), java.util.Collections.emptyList()));
+        return result;
+    }
     public int getLastToneFrequencyHz() { return lastToneFrequencyHz; }
     public int getLastToneDurationFrames() { return lastToneDurationFrames; }
     public String getLastMusicPattern() { return lastMusicPattern; }
@@ -92,6 +106,9 @@ public final class GameRuntime {
         variables.clear(); variables.putAll(savedVariables);
         inventory.clear(); inventory.putAll(savedInventory);
         party.clear(); party.addAll(savedParty);
+        spawnedObjects.clear();
+        spawnedTemplateIds.clear();
+        removedObjects.clear();
         for (GameScene scene : project.getScenes()) for (GameObject object : scene.getObjects()) {
             int[] position = savedObjectPositions.get(object.getId());
             if (position != null) { object.setX(position[0]); object.setY(position[1]); }
@@ -99,7 +116,9 @@ public final class GameRuntime {
         return true;
     }
 
-    public void interact(String objectId) { fire(GameEvent.Trigger.INTERACT, objectId); }
+    public void interact(String objectId) {
+        fire(GameEvent.Trigger.INTERACT, spawnedTemplateIds.getOrDefault(objectId, objectId));
+    }
     public void pressButton(String buttonName) { fire(GameEvent.Trigger.BUTTON, buttonName); }
 
     public void moveObject(String objectId, int dx, int dy) {
@@ -198,6 +217,8 @@ public final class GameRuntime {
             case GO_TO_SCENE:
                 GameScene next = project.findScene(event.getValue());
                 if (next != null) {
+                    resetSceneObjects(currentSceneId);
+                    resetSceneObjects(next.getId());
                     currentSceneId = next.getId();
                     fire(GameEvent.Trigger.ON_START, "");
                 }
@@ -330,9 +351,19 @@ public final class GameRuntime {
                     moveScriptObject(instruction.key, instruction.value, instruction.valueY, true);
                     pc++;
                     break;
+                case SPAWN:
+                    spawnScriptObject(instruction.key, instruction.value, instruction.valueY);
+                    pc++;
+                    break;
+                case REMOVE:
+                    removeScriptObject(instruction.key);
+                    pc++;
+                    break;
                 case SCENE:
                     GameScene next = project.findSceneByNameOrId(instruction.scene);
                     if (next != null && !next.getId().equals(currentSceneId)) {
+                        resetSceneObjects(currentSceneId);
+                        resetSceneObjects(next.getId());
                         currentSceneId = next.getId();
                         fire(GameEvent.Trigger.ON_START, "");
                     }
@@ -366,12 +397,73 @@ public final class GameRuntime {
     private void moveScriptObject(String nameOrId, int x, int y, boolean absolute) {
         GameScene scene = currentScene();
         if (scene == null) return;
-        GameObject object = scene.findObjectByNameOrId(nameOrId);
+        GameObject object = findScriptObject(scene, nameOrId);
         if (object == null) return;
         int nextX = absolute ? x : object.getX() + x;
         int nextY = absolute ? y : object.getY() + y;
         object.setX(Math.max(0, Math.min(GameProject.SCREEN_WIDTH - object.getWidth(), nextX)));
         object.setY(Math.max(0, Math.min(GameProject.SCREEN_HEIGHT - object.getHeight(), nextY)));
+    }
+
+    private void spawnScriptObject(String templateNameOrId, int x, int y) {
+        GameScene scene = currentScene();
+        if (scene == null) return;
+        GameObject template = scene.findObjectByNameOrId(templateNameOrId);
+        if (template == null || template.getKind() == GameObject.Kind.HERO) return;
+        List<GameObject> spawned = spawnedObjects.computeIfAbsent(scene.getId(), ignored -> new ArrayList<>());
+        if (scene.getObjects().size() + spawned.size() >= GbaRomExporter.MAX_OBJECTS) return;
+        int boundedX = Math.max(0, Math.min(GameProject.SCREEN_WIDTH - template.getWidth(), x));
+        int boundedY = Math.max(0, Math.min(GameProject.SCREEN_HEIGHT - template.getHeight(), y));
+        GameObject copy = template.copyAt(boundedX, boundedY);
+        spawned.add(copy);
+        spawnedTemplateIds.put(copy.getId(), template.getId());
+    }
+
+    private void removeScriptObject(String templateNameOrId) {
+        GameScene scene = currentScene();
+        if (scene == null) return;
+        String templateId = scriptTemplateId(scene, templateNameOrId);
+        if (templateId.isEmpty()) return;
+        List<GameObject> spawned = spawnedObjects.get(scene.getId());
+        if (spawned != null) {
+            for (int i = spawned.size() - 1; i >= 0; i--) {
+                GameObject candidate = spawned.get(i);
+                if (templateId.equals(spawnedTemplateIds.get(candidate.getId()))) {
+                    spawned.remove(i);
+                    spawnedTemplateIds.remove(candidate.getId());
+                    return;
+                }
+            }
+        }
+        GameObject template = scene.findObject(templateId);
+        if (template != null) removedObjects.computeIfAbsent(scene.getId(), ignored -> new HashSet<>()).add(template.getId());
+    }
+
+    private GameObject findScriptObject(GameScene scene, String nameOrId) {
+        String templateId = scriptTemplateId(scene, nameOrId);
+        if (templateId.isEmpty()) return null;
+        List<GameObject> spawned = spawnedObjects.get(scene.getId());
+        if (spawned != null) {
+            for (int i = spawned.size() - 1; i >= 0; i--) {
+                if (templateId.equals(spawnedTemplateIds.get(spawned.get(i).getId()))) return spawned.get(i);
+            }
+        }
+        GameObject object = scene.findObject(templateId);
+        if (object == null || removedObjects.getOrDefault(scene.getId(), java.util.Collections.emptySet()).contains(object.getId())) return null;
+        return object;
+    }
+
+    private String scriptTemplateId(GameScene scene, String nameOrId) {
+        String spawnedTemplateId = spawnedTemplateIds.get(nameOrId);
+        if (spawnedTemplateId != null) return spawnedTemplateId;
+        GameObject template = scene.findObjectByNameOrId(nameOrId);
+        return template == null ? "" : template.getId();
+    }
+
+    private void resetSceneObjects(String sceneId) {
+        List<GameObject> spawned = spawnedObjects.remove(sceneId);
+        if (spawned != null) for (GameObject object : spawned) spawnedTemplateIds.remove(object.getId());
+        removedObjects.remove(sceneId);
     }
 
     private static int clamp16(int value) { return Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, value)); }

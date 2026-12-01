@@ -122,16 +122,31 @@ int main(int argc, char** argv) {
     }
     tap(core, 1u << 0); /* Dismiss inventory */
     tap(core, 1u << 7); /* Run script bytecode on DOWN */
+    runFrames(core, 120); /* Long block redraws while creating and removing entities. */
+    int hasDownProbe = savedValue(core, "down_probe", &value); int downProbe = value;
     int hasGold = savedValue(core, "gold", &value); int gold = value;
     int hasScripted = savedValue(core, "scripted", &value); int scripted = value;
     int hasPotion = savedValue(core, "Potion +", &value); int potion = value;
     int hasFollow = savedValue(core, "script_follow", &value); int follow = value;
-    if (sram8(core, 10) != 50 || sram8(core, 11) != 0 || sram8(core, 12) != 62
+    if (sram8(core, 10) != 100 || sram8(core, 11) != 0 || sram8(core, 12) != 72
+            || !hasDownProbe || downProbe != 1
             || !hasGold || gold != 4 || !hasScripted || scripted != 1
             || !hasPotion || potion != 2 || !hasFollow || follow != 1) {
-        fprintf(stderr, "Script: pos=%u,%u gold=%d/%d flag=%d/%d potion=%d/%d follow=%d/%d.\n",
-                (unsigned) sram8(core, 10), (unsigned) sram8(core, 12), hasGold, gold,
+        fprintf(stderr, "Script: pos=%u,%u down=%d/%d gold=%d/%d flag=%d/%d potion=%d/%d follow=%d/%d.\n",
+                (unsigned) sram8(core, 10), (unsigned) sram8(core, 12), hasDownProbe, downProbe, hasGold, gold,
                 hasScripted, scripted, hasPotion, potion, hasFollow, follow);
+        return 1;
+    }
+    uint32_t emptyPixel = pixels[78 * WIDTH + 200];
+    if (pixels[78 * WIDTH + 108] == emptyPixel || pixels[78 * WIDTH + 128] != emptyPixel
+            || pixels[108 * WIDTH + 188] == emptyPixel) {
+        fprintf(stderr, "spawn/remove no dejó la primera copia y la plantilla, o no quitó la última (p=%08x,%08x,%08x bg=%08x).\n",
+                pixels[78 * WIDTH + 108], pixels[78 * WIDTH + 128], pixels[108 * WIDTH + 188], emptyPixel);
+        return 1;
+    }
+    tap(core, 1u << 0); /* A interacts with the spawned Loot template */
+    if (!savedValue(core, "clone_interacted", &value) || value != 1) {
+        fprintf(stderr, "La copia dinámica no recibió la interacción de su plantilla.\n");
         return 1;
     }
     tap(core, 1u << 2); /* Inventory includes script-given items */
@@ -158,6 +173,6 @@ int main(int argc, char** argv) {
     }
     mCoreConfigDeinit(&core->config);
     core->deinit(core);
-    puts("MgbaSystemsHarness: OK — scripts ARM7TDMI, menús, comparaciones, tablas, combate y autosave en mGBA.");
+    puts("MgbaSystemsHarness: OK — scripts ARM7TDMI, entidades dinámicas, interacciones, menús, tablas, combate y autosave en mGBA.");
     return 0;
 }

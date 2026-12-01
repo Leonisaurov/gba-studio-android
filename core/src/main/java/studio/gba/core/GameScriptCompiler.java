@@ -13,7 +13,7 @@ public final class GameScriptCompiler {
     public static final int MAX_INSTRUCTIONS = 32;
 
     public enum Op {
-        SET(1), ADD(2), SUB(3), MUL(4), DIV(5), FLAG(6), TOGGLE(7), GIVE(8), SCENE(9), JUMP(10), JUMP_IF(11), MOVE(12), SETPOS(13);
+        SET(1), ADD(2), SUB(3), MUL(4), DIV(5), FLAG(6), TOGGLE(7), GIVE(8), SCENE(9), JUMP(10), JUMP_IF(11), MOVE(12), SETPOS(13), SPAWN(14), REMOVE(15);
         public final int id;
         Op(int id) { this.id = id; }
     }
@@ -135,6 +135,21 @@ public final class GameScriptCompiler {
                         fail(lineIndex + 1, "setpos usa coordenadas dentro de la pantalla 240×160.");
                     }
                     pending.add(new Pending(lineIndex + 1, Op.SETPOS, name(words.get(1), lineIndex + 1), "", x, y, "", null));
+                    break;
+                }
+                case "spawn": {
+                    requireCount(words, 4, lineIndex + 1);
+                    int x = number(words.get(2), lineIndex + 1);
+                    int y = number(words.get(3), lineIndex + 1);
+                    if (x < 0 || x >= GameProject.SCREEN_WIDTH || y < 0 || y >= GameProject.SCREEN_HEIGHT) {
+                        fail(lineIndex + 1, "spawn usa coordenadas dentro de la pantalla 240×160.");
+                    }
+                    pending.add(new Pending(lineIndex + 1, Op.SPAWN, name(words.get(1), lineIndex + 1), "", x, y, "", null));
+                    break;
+                }
+                case "remove": {
+                    requireCount(words, 2, lineIndex + 1);
+                    pending.add(new Pending(lineIndex + 1, Op.REMOVE, name(words.get(1), lineIndex + 1), "", 0, "", null));
                     break;
                 }
                 case "jump": {

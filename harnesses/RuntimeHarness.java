@@ -159,6 +159,11 @@ public final class RuntimeHarness {
         GameObject crate = GameObject.create(GameObject.Kind.DECORATION, 60, 80);
         crate.setName("Crate");
         scriptScene.getObjects().add(crate);
+        GameObject lootTemplate = GameObject.create(GameObject.Kind.ITEM, 180, 110);
+        lootTemplate.setName("Loot");
+        scriptScene.getObjects().add(lootTemplate);
+        scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.SET_VARIABLE,
+                lootTemplate.getId(), "1", "", "interacted_with_loot"));
         GameScene secondScene = new GameScene("script-next", "Second", "#202035");
         secondScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SHOW_TEXT, "", "", "Script scene reached"));
@@ -166,7 +171,7 @@ public final class RuntimeHarness {
         scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT, "A", "",
                 "set score 0\nlabel retry\nadd score 2\nif score < 6 jump retry\nmul score 2\ndiv score 3"));
         scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT, "A", "",
-                "if score == 4 jump award\nset score 99\nlabel award\ngive \"Potion +\" 2\nflag ready on\ntoggle scripted\ndiv score 0"));
+                "if score == 4 jump award\nset score 99\nlabel award\ngive \"Potion +\" 2\nflag ready on\ntoggle scripted\ndiv score 0\nspawn Loot 100 70\nspawn Loot 120 70\nremove Loot"));
         GameEvent afterScript = new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SET_VARIABLE,
                 "A", "1", "", "script_chain");
         afterScript.setCondition(GameEvent.Condition.VARIABLE_EQUALS, "score", 4);
@@ -179,15 +184,24 @@ public final class RuntimeHarness {
                 "B", "", "scene \"Second\""));
         GameRuntime scriptRuntime = new GameRuntime(scriptProject);
         scriptRuntime.pressButton("A");
+        GameObject spawnedLoot = null;
+        for (GameObject object : scriptRuntime.getSceneObjects()) {
+            if (object != lootTemplate && object.getName().equals("Loot")) spawnedLoot = object;
+        }
+        if (spawnedLoot != null) scriptRuntime.interact(spawnedLoot.getId());
         check("4".equals(scriptRuntime.getVariable("score"))
                         && "1".equals(scriptRuntime.getVariable("script_chain"))
                         && scriptRuntime.getFlag("ready") && scriptRuntime.getFlag("scripted")
-                        && scriptRuntime.getItemCount("Potion +") == 2,
-                "Los scripts deben hacer bucles y ramas, calcular números, cambiar banderas, dar objetos y continuar eventos.");
+                        && scriptRuntime.getItemCount("Potion +") == 2
+                        && scriptRuntime.getSceneObjects().stream().filter(object -> object.getName().equals("Loot")).count() == 2
+                        && scriptRuntime.getSceneObjects().stream().anyMatch(object -> object != lootTemplate
+                                && object.getName().equals("Loot") && object.getX() == 100 && object.getY() == 70)
+                        && "1".equals(scriptRuntime.getVariable("interacted_with_loot")),
+                "Los scripts deben ramificar, cambiar datos, crear y quitar entidades e interactuar con una copia.");
         scriptRuntime.pressButton("B");
         check(scriptRuntime.getCurrentSceneId().equals(secondScene.getId())
                         && "Script scene reached".equals(scriptRuntime.getLastMessage())
-                        && crate.getX() == 17 && crate.getY() == 21,
+                        && crate.getX() == 17 && crate.getY() == 21 && scriptRuntime.getSceneObjects().isEmpty(),
                 "Un script debe mover objetos, recolocarlos y cambiar de escena.");
         try {
             studio.gba.core.GameScriptCompiler.compile("jump nowhere");

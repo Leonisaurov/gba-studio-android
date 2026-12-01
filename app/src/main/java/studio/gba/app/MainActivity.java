@@ -1457,7 +1457,7 @@ public final class MainActivity extends Activity {
         form.addView(text("Reglas propias para cualquier género. Máximo 32 instrucciones por bloque; el runtime corta bucles tras 64 pasos.",
                 12, MUTED, false), spaced(0, 0, 0, 8));
         form.addView(source, spaced(0, 0, 0, 8));
-        form.addView(text("set/add/sub/mul/div variable número · flag nombre on|off · toggle nombre · give objeto cantidad · move objeto dx dy · setpos objeto x y · scene \"Nombre escena\" · if variable <op> número jump etiqueta · jump etiqueta · label etiqueta · # comentario",
+        form.addView(text("set/add/sub/mul/div variable número · flag nombre on|off · toggle nombre · give objeto cantidad · move objeto dx dy · setpos objeto x y · spawn plantilla x y · remove plantilla · scene \"Nombre escena\" · if variable <op> número jump etiqueta · jump etiqueta · label etiqueta · # comentario",
                 11, MINT, false));
         new AlertDialog.Builder(this).setTitle(existing == null ? "Script de juego" : "Editar script")
                 .setView(form).setNegativeButton("Cancelar", null)

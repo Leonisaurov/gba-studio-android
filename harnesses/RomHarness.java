@@ -243,6 +243,9 @@ public final class RomHarness {
         GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 40);
         hero.setName("Jugador");
         scene.getObjects().add(hero);
+        GameObject loot = GameObject.create(GameObject.Kind.ITEM, 180, 100);
+        loot.setName("Loot");
+        scene.getObjects().add(loot);
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SET_VARIABLE, "", "1", "", "gate"));
         GameEvent skipped = new GameEvent(null, GameEvent.Trigger.ON_START,
@@ -269,8 +272,10 @@ public final class RomHarness {
         scene.getEvents().add(threshold);
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.OPEN_INVENTORY, "SELECT", "", ""));
-        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
-                GameEvent.Action.START_BATTLE, hero.getId(), "8,4,1", "", "Rival"));
+        GameEvent battle = new GameEvent(null, GameEvent.Trigger.INTERACT,
+                GameEvent.Action.START_BATTLE, hero.getId(), "8,4,1", "", "Rival");
+        battle.setCondition(GameEvent.Condition.VARIABLE_ZERO, "no_battle");
+        scene.getEvents().add(battle);
         GameEvent choices = new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.SHOW_CHOICES, "B", "Elige", "Seguir\nSalir", "selection");
         choices.setCondition(GameEvent.Condition.VARIABLE_GREATER, "power", 20);
@@ -280,15 +285,19 @@ public final class RomHarness {
         selectedBranch.setCondition(GameEvent.Condition.VARIABLE_EQUALS, "selection", 2);
         scene.getEvents().add(selectedBranch);
         GameEvent script = new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT, "DOWN", "",
-                "set gold 0\nlabel retry\nadd gold 4\nif gold < 8 jump retry\nmul gold 2\ndiv gold 4\nflag scripted on\ngive \"Potion +\" 2\nmove Jugador 6 0\nsetpos Jugador 50 60");
+                "set gold 0\nlabel retry\nadd gold 4\nif gold < 8 jump retry\nmul gold 2\ndiv gold 4\nflag scripted on\ngive \"Potion +\" 2\nmove Jugador 6 0\nsetpos Jugador 50 60\nflag no_battle on\nspawn Loot 100 70\nspawn Loot 120 70\nremove Loot\nsetpos Jugador 100 70");
         script.setCondition(GameEvent.Condition.VARIABLE_GREATER, "power", 20);
         scene.getEvents().add(script);
         GameEvent scriptBranch = new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.SET_VARIABLE, "DOWN", "1", "", "script_follow");
         scriptBranch.setCondition(GameEvent.Condition.VARIABLE_EQUALS, "gold", 4);
         scene.getEvents().add(scriptBranch);
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SET_VARIABLE,
+                "DOWN", "1", "", "down_probe"));
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT,
                 "START", "", "scene \"Destino\""));
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.SET_VARIABLE,
+                loot.getId(), "1", "", "clone_interacted"));
         GameScene scriptDestination = new GameScene("script-destination", "Destino", "#253344");
         scriptDestination.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SET_VARIABLE, "", "1", "", "script_scene_entered"));
@@ -299,7 +308,7 @@ public final class RomHarness {
                 + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS;
         int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
-        check(read16(rom, sceneHeader + 6) == 14, "La escena de sistemas compila sus catorce eventos.");
+        check(read16(rom, sceneHeader + 6) == 16, "La escena de sistemas compila sus dieciséis eventos.");
         check((rom[eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 6] & 0xFF) == GameEvent.Condition.VARIABLE_ZERO.ordinal()
                         && read32(rom, eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 12) != 0,
                 "La condición se almacena en el evento sin perder su clave.");
@@ -328,16 +337,24 @@ public final class RomHarness {
                 "El menú compila pregunta, opciones separadas y variable de selección.");
         int scriptEvent = eventOffset + 11 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[scriptEvent + 1] & 0xFF) == GameEvent.Action.RUN_SCRIPT.ordinal()
-                        && read16(rom, scriptEvent + 8) == 9
+                        && read16(rom, scriptEvent + 8) == 14
                         && (rom[scriptEvent + 6] & 0xFF) == GameEvent.Condition.VARIABLE_GREATER.ordinal()
                         && (rom[scriptEvent + 18] & 0xFF) == 1
                         && (rom[scriptEvent + 34] & 0xFF) == 11
                         && (rom[scriptEvent + 35] & 0xFF) == 11
                         && (rom[scriptEvent + 74] & 0xFF) == 12 && (rom[scriptEvent + 75] & 0xFF) == 0
                         && (rom[scriptEvent + 82] & 0xFF) == 13 && (rom[scriptEvent + 83] & 0xFF) == 0
-                        && (rom[scriptEvent + 90] & 0xFF) == 'P' && (rom[scriptEvent + 98] & 0xFF) == 0,
-                "El script compila condiciones, bucles, objetos, posiciones y nombres de inventario.");
-        int sceneChangeEvent = eventOffset + 13 * GbaRomExporter.EVENT_DATA_SIZE;
+                        && (rom[scriptEvent + 90] & 0xFF) == 6
+                        && (rom[scriptEvent + 98] & 0xFF) == 14 && (rom[scriptEvent + 99] & 0xFF) == 1
+                        && (rom[scriptEvent + 104] & 0xFF) == 70 && (rom[scriptEvent + 105] & 0xFF) == 100
+                        && (rom[scriptEvent + 106] & 0xFF) == 14 && (rom[scriptEvent + 107] & 0xFF) == 1
+                        && (rom[scriptEvent + 112] & 0xFF) == 70 && (rom[scriptEvent + 113] & 0xFF) == 120
+                        && (rom[scriptEvent + 114] & 0xFF) == 15 && (rom[scriptEvent + 115] & 0xFF) == 1
+                        && (rom[scriptEvent + 122] & 0xFF) == 13 && (rom[scriptEvent + 123] & 0xFF) == 0
+                        && (rom[scriptEvent + 128] & 0xFF) == 70 && (rom[scriptEvent + 129] & 0xFF) == 100
+                        && (rom[scriptEvent + 130] & 0xFF) == 'P' && (rom[scriptEvent + 138] & 0xFF) == 0,
+                "El script compila coordenadas dinámicas, plantillas, condiciones y nombres de inventario.");
+        int sceneChangeEvent = eventOffset + 14 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[sceneChangeEvent + 1] & 0xFF) == GameEvent.Action.RUN_SCRIPT.ordinal()
                         && (rom[sceneChangeEvent + 16] & 0xFF) == 9
                         && (rom[sceneChangeEvent + 17] & 0xFF) == 1,

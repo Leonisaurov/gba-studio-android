@@ -83,9 +83,15 @@ public final class ProjectValidator {
                                 issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» apunta a una escena inexistente: " + instruction.scene));
                                 break;
                             }
-                            if ((instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS)
+                            if ((instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS
+                                    || instruction.op == GameScriptCompiler.Op.SPAWN || instruction.op == GameScriptCompiler.Op.REMOVE)
                                     && scene.findObjectByNameOrId(instruction.key) == null) {
                                 issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» apunta a un objeto inexistente: " + instruction.key));
+                                break;
+                            }
+                            if (instruction.op == GameScriptCompiler.Op.SPAWN
+                                    && scene.findObjectByNameOrId(instruction.key).getKind() == GameObject.Kind.HERO) {
+                                issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» no puede crear copias del Héroe."));
                                 break;
                             }
                         }

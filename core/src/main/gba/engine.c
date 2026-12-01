@@ -17,6 +17,7 @@
 #define TILE_MAP_H 20
 #define TILE_MAP_CELLS (TILE_MAP_W * TILE_MAP_H)
 #define GBA_ROM_GAME ((const struct GameData*) 0x08010000u)
+#define RUNTIME_OBJECT_MEMORY 0x02000000u
 #define SRAM ((volatile uint8_t*) 0x0E000000u)
 #define SAVE_MAGIC 0x47534241u
 #define REG_DISPCNT (*(volatile uint16_t*) 0x04000000u)
@@ -115,6 +116,8 @@ struct SceneObject {
     uint8_t animationFrame;
     uint8_t animationTicks;
     uint8_t facing;
+    uint8_t active;
+    uint8_t templateIndex;
 };
 
 struct TileData {
@@ -236,7 +239,7 @@ static const uint16_t SPRITE_PALETTE[16] = {
 };
 
 static void drawObject(const struct SceneObject* object) {
-    if (object->width <= 0 || object->height <= 0) return;
+    if (!object->active || object->width <= 0 || object->height <= 0) return;
     const uint8_t* sprite = object->sprite;
     int flip = 0;
     int customDirection = 0;
@@ -408,7 +411,7 @@ static void restoreHeroUnderlay(const struct GameData* game, const struct SceneD
     int bottom = y + height;
     drawTileMapRegion(game, scene, x, y, width, height);
     for (unsigned i = 0; i < count; ++i) {
-        if (i == heroIndex) continue;
+        if (i == heroIndex || !objects[i].active) continue;
         const struct SceneObject* object = &objects[i];
         int left = object->x > x ? object->x : x;
         int top = object->y > y ? object->y : y;
@@ -460,7 +463,7 @@ static int collidesWithWorld(const struct GameData* game, const struct SceneData
         }
     }
     for (unsigned i = 0; i < count; ++i) {
-        if (i == heroIndex || objects[i].kind != OBJECT_PLATFORM) continue;
+        if (i == heroIndex || !objects[i].active || objects[i].kind != OBJECT_PLATFORM) continue;
         if (!intersectsAt(x, y, width, height, &objects[i])) continue;
         if (!platformPhysics || (movementY > 0 && previousY + height <= objects[i].y
                 && y + height > objects[i].y)) return 1;
@@ -516,6 +519,8 @@ static void loadScene(const struct GameData* game, unsigned index,
         objects[i].animationFrame = 0;
         objects[i].animationTicks = 0;
         objects[i].facing = 0;
+        objects[i].active = 1;
+        objects[i].templateIndex = (uint8_t) i;
         if (*heroIndex == MAX_OBJECTS && objects[i].kind == OBJECT_HERO) *heroIndex = i;
     }
 }
@@ -549,7 +554,7 @@ static void savePersistentGame(unsigned sceneIndex, const struct SceneObject* ob
     for (unsigned i = 0; i < sizeof(save); ++i) bytes[i] = 0;
     save.magic = SAVE_MAGIC;
     save.sceneIndex = (uint16_t) sceneIndex;
-    if (heroIndex < count) {
+    if (heroIndex < count && objects[heroIndex].active) {
         save.heroX = objects[heroIndex].x;
         save.heroY = objects[heroIndex].y;
     }
@@ -735,8 +740,83 @@ static int eventHasActionKeyPrefix(const struct SceneEvent* event) {
 
 enum { SCRIPT_SET = 1, SCRIPT_ADD = 2, SCRIPT_SUB = 3, SCRIPT_MUL = 4, SCRIPT_DIV = 5,
        SCRIPT_FLAG = 6, SCRIPT_TOGGLE = 7, SCRIPT_GIVE = 8, SCRIPT_SCENE = 9,
-       SCRIPT_JUMP = 10, SCRIPT_JUMP_IF = 11, SCRIPT_MOVE = 12, SCRIPT_SETPOS = 13 };
+       SCRIPT_JUMP = 10, SCRIPT_JUMP_IF = 11, SCRIPT_MOVE = 12, SCRIPT_SETPOS = 13,
+       SCRIPT_SPAWN = 14, SCRIPT_REMOVE = 15 };
 enum { SCRIPT_EQ = 0, SCRIPT_NE = 1, SCRIPT_GT = 2, SCRIPT_LT = 3, SCRIPT_GE = 4, SCRIPT_LE = 5 };
+
+static unsigned scriptObjectIndex(const struct SceneObject* objects, unsigned count, unsigned templateIndex) {
+    for (unsigned i = count; i > 0; --i) {
+        unsigned index = i - 1u;
+        if (objects[index].active && objects[index].templateIndex == templateIndex) return index;
+    }
+    return MAX_OBJECTS;
+}
+
+static void copySceneObject(struct SceneObject* target, const struct SceneObject* source) {
+    target->x = source->x;
+    target->y = source->y;
+    target->width = source->width;
+    target->height = source->height;
+    target->color = source->color;
+    target->kind = source->kind;
+    target->speed = source->speed;
+    target->walkFrameCount = source->walkFrameCount;
+    target->gravity = source->gravity;
+    target->jumpStrength = source->jumpStrength;
+    target->acceleration = source->acceleration;
+    target->platformPhysics = source->platformPhysics;
+    for (unsigned i = 0; i < sizeof(target->sprite); ++i) target->sprite[i] = source->sprite[i];
+    for (unsigned frame = 0; frame < MAX_WALK_FRAMES; ++frame) {
+        for (unsigned i = 0; i < 32; ++i) target->walkFrames[frame][i] = source->walkFrames[frame][i];
+    }
+    for (unsigned direction = 0; direction < 3; ++direction) {
+        for (unsigned i = 0; i < 32; ++i) target->directionSprites[direction][i] = source->directionSprites[direction][i];
+    }
+    target->directionFlags = source->directionFlags;
+    target->velocityX = source->velocityX;
+    target->velocityY = source->velocityY;
+    target->animationFrame = source->animationFrame;
+    target->animationTicks = source->animationTicks;
+    target->facing = source->facing;
+    target->active = source->active;
+    target->templateIndex = source->templateIndex;
+}
+
+static void spawnScriptObject(const struct GameData* game, unsigned sceneIndex,
+                              struct SceneObject* objects, unsigned* count, unsigned templateIndex,
+                              int x, int y) {
+    const struct SceneData* scene = &game->scenes[sceneIndex];
+    if (templateIndex >= scene->objectCount || templateIndex >= *count
+            || scene->objects[templateIndex].kind == OBJECT_HERO) return;
+    unsigned slot = MAX_OBJECTS;
+    for (unsigned i = scene->objectCount; i < *count; ++i) {
+        if (!objects[i].active) { slot = i; break; }
+    }
+    if (slot == MAX_OBJECTS) {
+        if (*count >= MAX_OBJECTS) return;
+        slot = *count;
+        ++*count;
+    }
+    copySceneObject(&objects[slot], &objects[templateIndex]);
+    objects[slot].active = 1;
+    objects[slot].templateIndex = (uint8_t) templateIndex;
+    objects[slot].x = (int16_t) x;
+    objects[slot].y = (int16_t) y;
+    objects[slot].velocityX = 0;
+    objects[slot].velocityY = 0;
+    objects[slot].animationFrame = 0;
+    objects[slot].animationTicks = 0;
+    objects[slot].facing = 0;
+    drawScene(game, sceneIndex, objects, *count);
+}
+
+static void removeScriptObject(const struct GameData* game, unsigned sceneIndex,
+                               struct SceneObject* objects, unsigned count, unsigned templateIndex) {
+    unsigned index = scriptObjectIndex(objects, count, templateIndex);
+    if (index >= count) return;
+    objects[index].active = 0;
+    drawScene(game, sceneIndex, objects, count);
+}
 
 static int16_t clampScriptValue(int32_t value) {
     if (value < -32768) return -32768;
@@ -804,9 +884,31 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
             *messageOpen = 0;
             return 1;
         }
+        if (opcode == SCRIPT_SPAWN) {
+            int x = (uint16_t) operand >> 8;
+            int y = (uint16_t) operand & 0xFFu;
+            const struct SceneData* scene = &game->scenes[*sceneIndex];
+            if (aux < scene->objectCount && aux < *count) {
+                int maxX = SCREEN_W - objects[aux].width;
+                int maxY = SCREEN_H - objects[aux].height;
+                if (maxX < 0) maxX = 0;
+                if (maxY < 0) maxY = 0;
+                if (x > maxX) x = maxX;
+                if (y > maxY) y = maxY;
+                spawnScriptObject(game, *sceneIndex, objects, count, aux, x, y);
+            }
+            ++pc;
+            continue;
+        }
+        if (opcode == SCRIPT_REMOVE) {
+            removeScriptObject(game, *sceneIndex, objects, *count, aux);
+            ++pc;
+            continue;
+        }
         if (opcode == SCRIPT_MOVE || opcode == SCRIPT_SETPOS) {
-            if (aux >= *count) { ++pc; continue; }
-            struct SceneObject* object = &objects[aux];
+            unsigned objectIndex = scriptObjectIndex(objects, *count, aux);
+            if (objectIndex >= *count) { ++pc; continue; }
+            struct SceneObject* object = &objects[objectIndex];
             int oldX = object->x;
             int oldY = object->y;
             int x = opcode == SCRIPT_MOVE ? oldX + (int8_t) operand : ((uint16_t) operand >> 8);
@@ -817,7 +919,7 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
             if (y > SCREEN_H - object->height) y = SCREEN_H - object->height;
             const struct SceneData* scene = &game->scenes[*sceneIndex];
             if (object->kind == OBJECT_HERO && collidesWithWorld(game, scene, objects, *count,
-                    aux, x, y, object->width, object->height, object->platformPhysics, y - oldY, oldY)) {
+                    objectIndex, x, y, object->width, object->height, object->platformPhysics, y - oldY, oldY)) {
                 ++pc;
                 continue;
             }
@@ -1060,7 +1162,7 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
     } else if (event->action == ACTION_OPEN_PARTY) {
         drawCollection(game, values, 7, messageOpen);
     } else if (event->action == ACTION_MOVE_OBJECT) {
-        if (event->objectIndex >= *count) return 0;
+        if (event->objectIndex >= *count || !objects[event->objectIndex].active) return 0;
         struct SceneObject* object = &objects[event->objectIndex];
         int x = object->x + event->valueX;
         int y = object->y + event->valueY;
@@ -1134,7 +1236,7 @@ static void runStartEvents(const struct GameData* game, struct RuntimeState* sta
 static void updateHero(const struct GameData* game, unsigned sceneIndex,
                        struct SceneObject* objects, unsigned count, unsigned heroIndex,
                        uint16_t keys, uint16_t newlyPressed) {
-    if (heroIndex == MAX_OBJECTS) return;
+    if (heroIndex == MAX_OBJECTS || heroIndex >= count || !objects[heroIndex].active) return;
     const struct SceneData* scene = &game->scenes[sceneIndex];
     struct SceneObject* hero = &objects[heroIndex];
     int oldX = hero->x;
@@ -1243,7 +1345,7 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
 static int runInteractionEvents(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
                                 struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                                 struct RuntimeValue* values, int* messageOpen) {
-    if (*heroIndex == MAX_OBJECTS) return 0;
+    if (*heroIndex == MAX_OBJECTS || *heroIndex >= *count || !objects[*heroIndex].active) return 0;
     const struct SceneData* scene = &game->scenes[*sceneIndex];
     unsigned eventCount = scene->eventCount;
     if (eventCount > MAX_EVENTS) eventCount = MAX_EVENTS;
@@ -1252,8 +1354,14 @@ static int runInteractionEvents(const struct GameData* game, struct RuntimeState
         if (event->trigger != EVENT_INTERACT) continue;
         if (!conditionMatches(event, values)) continue;
         int targetOverlapped = event->targetObject == 0xFF;
-        if (!targetOverlapped && event->targetObject < *count) {
-            targetOverlapped = overlaps(&objects[*heroIndex], &objects[event->targetObject]);
+        if (!targetOverlapped && event->targetObject < MAX_OBJECTS) {
+            for (unsigned objectIndex = 0; objectIndex < *count; ++objectIndex) {
+                if (!objects[objectIndex].active || objects[objectIndex].templateIndex != event->targetObject) continue;
+                if (overlaps(&objects[*heroIndex], &objects[objectIndex])) {
+                    targetOverlapped = 1;
+                    break;
+                }
+            }
         }
         if (!targetOverlapped) continue;
         int result = applyEvent(game, state, sceneIndex, objects, count, heroIndex, values, messageOpen, event);
@@ -1266,7 +1374,8 @@ static int runInteractionEvents(const struct GameData* game, struct RuntimeState
 __attribute__((section(".text.start"), used, noreturn))
 void _start(void) {
     const struct GameData* game = GBA_ROM_GAME;
-    struct SceneObject objects[MAX_OBJECTS];
+    /* Keep the 128 runtime entities in EWRAM; the GBA IWRAM stack is too small for this array. */
+    struct SceneObject* objects = (struct SceneObject*) RUNTIME_OBJECT_MEMORY;
     struct RuntimeValue values[MAX_RUNTIME_VALUES];
     struct RuntimeState state;
     for (unsigned track = 0; track < 2; ++track) {
@@ -1389,7 +1498,7 @@ void _start(void) {
         }
         if ((newlyPressed & KEY_A) != 0) {
             int result = 0;
-            if (heroIndex != MAX_OBJECTS) {
+            if (heroIndex != MAX_OBJECTS && heroIndex < count && objects[heroIndex].active) {
                 result = runInteractionEvents(game, &state, &sceneIndex, objects, &count, &heroIndex,
                         values, &messageOpen);
                 if (result == 1) {
@@ -1400,11 +1509,14 @@ void _start(void) {
                 if (result == 2) { saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values); continue; }
                 saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
                 if (messageOpen) continue;
+                if (heroIndex == MAX_OBJECTS || heroIndex >= count || !objects[heroIndex].active) continue;
                 const struct SceneData* scene = &game->scenes[sceneIndex];
                 for (unsigned i = 0; i < count; ++i) {
-                    if (objects[i].kind != OBJECT_PORTAL || !overlaps(&objects[heroIndex], &objects[i])) continue;
+                    if (!objects[i].active || objects[i].kind != OBJECT_PORTAL
+                            || !overlaps(&objects[heroIndex], &objects[i])) continue;
                     for (unsigned t = 0; t < scene->transitionCount && t < MAX_TRANSITIONS; ++t) {
-                        if ((scene->transitions[t].objectIndex == i || scene->transitions[t].objectIndex == 0xFFFF)
+                        if ((scene->transitions[t].objectIndex == objects[i].templateIndex
+                                || scene->transitions[t].objectIndex == 0xFFFF)
                                 && scene->transitions[t].sceneIndex < sceneCount) {
                             sceneIndex = scene->transitions[t].sceneIndex;
                             loadScene(game, sceneIndex, objects, &count, &heroIndex);
@@ -1423,7 +1535,7 @@ void _start(void) {
                 continue;
             }
         }
-        if (heroIndex == MAX_OBJECTS) continue;
+        if (heroIndex == MAX_OBJECTS || heroIndex >= count || !objects[heroIndex].active) continue;
         int oldHeroX = objects[heroIndex].x;
         int oldHeroY = objects[heroIndex].y;
         updateHero(game, sceneIndex, objects, count, heroIndex, keys, newlyPressed);
