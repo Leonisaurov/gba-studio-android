@@ -47,9 +47,16 @@ int main(int argc, char** argv) {
     if (!checkRegionChanged(pixels, 41, 97, background)) {
         int32_t pc = -1;
         core->readRegister(core, "pc", &pc);
-        fprintf(stderr, "La escena inicial no dibujó el héroe en la posición exportada (bg=%08x hero=%08x pc=%08x disp=%04x vcount=%04x).\n",
+        fprintf(stderr, "La escena inicial no dibujó el sprite del héroe en la posición exportada (bg=%08x hero=%08x pc=%08x disp=%04x vcount=%04x).\n",
                 background, pixels[97 * WIDTH + 41], (unsigned) pc,
                 core->busRead16(core, 0x04000000), core->busRead16(core, 0x04000006));
+        mCoreConfigDeinit(&core->config);
+        core->deinit(core);
+        return 1;
+    }
+    if (pixels[97 * WIDTH + 42] == pixels[97 * WIDTH + 41]
+            || pixels[97 * WIDTH + 44] != background) {
+        fprintf(stderr, "La ROM no aplicó la paleta 4bpp o la transparencia del sprite.\n");
         mCoreConfigDeinit(&core->config);
         core->deinit(core);
         return 1;

@@ -37,6 +37,7 @@ struct SceneObject {
     uint16_t kind;
     uint16_t speed;
     uint16_t reserved;
+    uint8_t sprite[32];
 };
 
 struct SceneData {
@@ -71,8 +72,26 @@ static void drawColorRectangle(int x, int y, int width, int height, uint16_t col
     }
 }
 
-static void drawRectangle(const struct SceneObject* object) {
-    drawColorRectangle(object->x, object->y, object->width, object->height, object->color);
+static const uint16_t SPRITE_PALETTE[16] = {
+    0x0000, 0x1C64, 0x38EA, 0x59B0, 0x6E96, 0x2165, 0x3269, 0x3F10,
+    0x636A, 0x4626, 0x61A7, 0x6EAC, 0x26FF, 0x35BE, 0x2CF5, 0x73DF
+};
+
+static void drawObject(const struct SceneObject* object) {
+    if (object->width <= 0 || object->height <= 0) return;
+    for (unsigned py = 0; py < 8; ++py) {
+        int top = object->y + (int) (py * (unsigned) object->height / 8u);
+        int bottom = object->y + (int) ((py + 1u) * (unsigned) object->height / 8u);
+        for (unsigned px = 0; px < 8; ++px) {
+            unsigned packed = object->sprite[(py * 8u + px) / 2u];
+            unsigned colorIndex = (px & 1u) ? packed >> 4 : packed & 0x0Fu;
+            if (colorIndex == 0) continue;
+            int left = object->x + (int) (px * (unsigned) object->width / 8u);
+            int right = object->x + (int) ((px + 1u) * (unsigned) object->width / 8u);
+            uint16_t color = colorIndex == 12 ? object->color : SPRITE_PALETTE[colorIndex];
+            drawColorRectangle(left, top, right - left, bottom - top, color);
+        }
+    }
 }
 
 static void restoreHeroUnderlay(const struct SceneData* scene, const struct SceneObject* objects,
@@ -89,14 +108,14 @@ static void restoreHeroUnderlay(const struct SceneData* scene, const struct Scen
         int clippedRight = object->x + object->width < right ? object->x + object->width : right;
         int clippedBottom = object->y + object->height < bottom ? object->y + object->height : bottom;
         if (clippedRight > left && clippedBottom > top) {
-            drawColorRectangle(left, top, clippedRight - left, clippedBottom - top, object->color);
+            drawObject(object);
         }
     }
 }
 
 static void drawScene(const struct SceneData* scene, const struct SceneObject* objects, unsigned count) {
     for (unsigned i = 0; i < SCREEN_W * SCREEN_H; ++i) VRAM[i] = scene->background;
-    for (unsigned i = 0; i < count; ++i) drawRectangle(&objects[i]);
+    for (unsigned i = 0; i < count; ++i) drawObject(&objects[i]);
 }
 
 static void waitForVBlank(void) {
@@ -126,6 +145,7 @@ static void loadScene(const struct GameData* game, unsigned index,
         objects[i].kind = source->kind;
         objects[i].speed = source->speed;
         objects[i].reserved = source->reserved;
+        for (unsigned p = 0; p < sizeof(objects[i].sprite); ++p) objects[i].sprite[p] = source->sprite[p];
         if (*heroIndex == MAX_OBJECTS && objects[i].kind == OBJECT_HERO) *heroIndex = i;
     }
 }
@@ -190,7 +210,7 @@ void _start(void) {
                     oldX, oldY, hero->width, hero->height);
             hero->x = (int16_t) x;
             hero->y = (int16_t) y;
-            drawRectangle(hero);
+            drawObject(hero);
         }
     }
 }

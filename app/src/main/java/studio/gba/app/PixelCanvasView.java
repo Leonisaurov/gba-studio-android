@@ -11,6 +11,7 @@ import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
 import studio.gba.core.GameScene;
 import studio.gba.core.PixelGrid;
+import studio.gba.core.SpritePalette;
 
 /** Vista pixelada que conserva la proporción de la pantalla GBA. */
 public final class PixelCanvasView extends View {
@@ -88,51 +89,22 @@ public final class PixelCanvasView extends View {
         float top = object.getY();
         float right = left + object.getWidth();
         float bottom = top + object.getHeight();
-        int body = color(object.getColor());
 
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0x6608111D);
         canvas.drawRect(left + 2, bottom - 1, right + 2, bottom + 3, paint);
 
-        if (object.getKind() == GameObject.Kind.PLATFORM) {
-            paint.setColor(0xFF583C83);
-            canvas.drawRect(left, top, right, bottom, paint);
-            paint.setColor(body);
-            canvas.drawRect(left, top, right, top + Math.max(2, object.getHeight() / 3f), paint);
-            paint.setColor(0x553B234F);
-            for (float x = left + 6; x < right; x += 12) canvas.drawRect(x, top + 3, x + 1, bottom, paint);
-        } else if (object.getKind() == GameObject.Kind.DECORATION) {
-            paint.setColor(body);
-            float crown = Math.min(object.getWidth(), object.getHeight() * 0.72f);
-            float center = left + object.getWidth() / 2f;
-            canvas.drawRect(center - crown / 2f, top, center + crown / 2f, top + crown, paint);
-            paint.setColor(0xFF84573F);
-            canvas.drawRect(center - 3, top + crown * 0.65f, center + 3, bottom, paint);
-            paint.setColor(0x5540F49D);
-            canvas.drawRect(center - crown / 2f + 3, top + 4, center - crown / 2f + 7, top + 8, paint);
-        } else if (object.getKind() == GameObject.Kind.PORTAL) {
-            paint.setColor(0xFF17122A);
-            canvas.drawRect(left, top, right, bottom, paint);
-            paint.setColor(body);
-            canvas.drawRect(left + 3, top + 3, right - 3, bottom - 1, paint);
-            paint.setColor(0xCCDAFBFF);
-            canvas.drawRect(left + 5, top + 5, left + 7, bottom - 4, paint);
-        } else {
-            paint.setColor(body);
-            canvas.drawRect(left, top, right, bottom, paint);
-            paint.setColor(0x44FFFFFF);
-            canvas.drawRect(left + 2, top + 2, right - 2, top + Math.max(4, object.getHeight() * 0.34f), paint);
-            if (object.getKind() == GameObject.Kind.HERO) {
-                paint.setColor(0xFF25163F);
-                canvas.drawRect(left + 4, top + 5, left + 6, top + 7, paint);
-                canvas.drawRect(right - 6, top + 5, right - 4, top + 7, paint);
-                paint.setColor(0xFFFFFFFF);
-                canvas.drawRect(left + 4, bottom - 3, left + 7, bottom - 1, paint);
-                canvas.drawRect(right - 7, bottom - 3, right - 4, bottom - 1, paint);
-            } else if (object.getKind() == GameObject.Kind.ENEMY) {
-                paint.setColor(0xFF25163F);
-                canvas.drawRect(left + 3, top + 5, left + 6, top + 8, paint);
-                canvas.drawRect(right - 6, top + 5, right - 3, top + 8, paint);
+        String pixels = object.getSpritePixels();
+        for (int sy = 0; sy < 8; sy++) {
+            for (int sx = 0; sx < 8; sx++) {
+                int index = Character.digit(pixels.charAt(sy * 8 + sx), 16);
+                if (index == 0) continue;
+                paint.setColor(index == 12 ? color(object.getColor()) : color(SpritePalette.HEX[index]));
+                float pixelLeft = left + sx * object.getWidth() / 8f;
+                float pixelTop = top + sy * object.getHeight() / 8f;
+                float pixelRight = left + (sx + 1) * object.getWidth() / 8f;
+                float pixelBottom = top + (sy + 1) * object.getHeight() / 8f;
+                canvas.drawRect(pixelLeft, pixelTop, pixelRight, pixelBottom, paint);
             }
         }
 

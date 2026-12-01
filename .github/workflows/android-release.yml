@@ -34,6 +34,9 @@ jobs:
       - name: Compile the GBA runtime
         run: ./tools/build-gba-engine.sh
 
+      - name: Run exported ROM in mGBA
+        run: ./harnesses/run-mgba-rom-harness.sh
+
       - name: Configure the intentional persistent debug key
         run: |
           cp signing/gba-studio-debug.keystore "$RUNNER_TEMP/gba-studio-debug.keystore"

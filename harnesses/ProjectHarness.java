@@ -25,6 +25,12 @@ public final class ProjectHarness {
         check(restored.getScenes().size() == 2, "Deben conservarse las escenas del kit RPG.");
         GameScene scene = restored.getStartScene();
         check(scene != null && scene.getObjects().size() == 1, "El kit prepara un personaje editable.");
+        String originalSprite = scene.getObjects().get(0).getSpritePixels();
+        check(originalSprite.length() == 64 && !originalSprite.equals("0".repeat(64)), "Los personajes reciben un sprite pixelado inicial.");
+        scene.getObjects().get(0).setSpritePixels("0123456789ABCDEF".repeat(4));
+        GameProject spriteRestored = codec.decode(codec.encode(restored));
+        check("0123456789ABCDEF".repeat(4).equals(spriteRestored.getStartScene().getObjects().get(0).getSpritePixels()),
+                "Los píxeles personalizados sobreviven al guardado y reapertura del proyecto.");
         check(restored.getDataTables().size() == 4, "Deben conservarse las tablas de criaturas, movimientos, objetos y efectividad.");
         GameDataTable.Record restoredCreature = restored.getDataTables().get(0).getRecords().get(0);
         check("Brasa".equals(restoredCreature.get("Nombre")) && "12".equals(restoredCreature.get("Ataque")), "Los campos personalizados deben conservarse.");
@@ -33,6 +39,9 @@ public final class ProjectHarness {
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
         check(blank.getStartScene() != null && blank.getScenes().size() == 1 && blank.getStartScene().getObjects().isEmpty() && blank.getStartScene().getEvents().isEmpty(), "Un proyecto en blanco debe abrir una escena sin objetos ni eventos precargados.");
         check(blank.getDataTables().isEmpty(), "Un proyecto en blanco debe iniciar sin datos precargados.");
+        String legacy = "{\"formatVersion\":2,\"id\":\"legacy\",\"name\":\"Legacy\",\"startSceneId\":\"s\",\"template\":\"BLANK\",\"scenes\":[{\"id\":\"s\",\"name\":\"Escena\",\"backgroundColor\":\"#000000\",\"objects\":[{\"id\":\"h\",\"name\":\"Héroe\",\"kind\":\"HERO\",\"x\":0,\"y\":0,\"width\":16,\"height\":16,\"color\":\"#FFBE4A\",\"speed\":2}],\"events\":[]}],\"dataTables\":[]}";
+        check(codec.decode(legacy).getStartScene().getObjects().get(0).getSpritePixels().length() == 64,
+                "Los proyectos v2 siguen abriendo con un sprite base migrado.");
         GameProject platformer = GameProject.create("Plataformas", GameProject.Template.PLATFORMER);
         GameProject puzzle = GameProject.create("Puzzle", GameProject.Template.PUZZLE);
         check(platformer.getStartScene().getObjects().size() == 2 && !platformer.getDataTables().isEmpty(), "El kit de plataformas prepara jugador, suelo y datos de nivel.");

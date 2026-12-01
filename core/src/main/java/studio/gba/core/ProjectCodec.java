@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 2;
+    private static final int FORMAT_VERSION = 3;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -37,6 +37,7 @@ public final class ProjectCodec {
                 objectJson.put("height", object.getHeight());
                 objectJson.put("color", object.getColor());
                 objectJson.put("speed", object.getSpeed());
+                objectJson.put("spritePixels", object.getSpritePixels());
                 objects.add(objectJson);
             }
             sceneJson.put("objects", objects);
@@ -88,11 +89,15 @@ public final class ProjectCodec {
             for (Object rawObject : array(sceneJson.get("objects"))) {
                 Map<String, Object> objectJson = object(rawObject, "objeto");
                 GameObject.Kind kind = enumValue(GameObject.Kind.class, string(objectJson.get("kind"), "DECORATION"), GameObject.Kind.DECORATION);
-                scene.getObjects().add(new GameObject(
+                GameObject object = new GameObject(
                         string(objectJson.get("id"), ""), string(objectJson.get("name"), "Objeto"), kind,
                         integer(objectJson.get("x"), 0), integer(objectJson.get("y"), 0),
                         integer(objectJson.get("width"), 16), integer(objectJson.get("height"), 16),
-                        string(objectJson.get("color"), "#FFBE4A"), integer(objectJson.get("speed"), 0)));
+                        string(objectJson.get("color"), "#FFBE4A"), integer(objectJson.get("speed"), 0));
+                if (objectJson.get("spritePixels") instanceof String) {
+                    object.setSpritePixels((String) objectJson.get("spritePixels"));
+                }
+                scene.getObjects().add(object);
             }
             for (Object rawEvent : array(sceneJson.get("events"))) {
                 Map<String, Object> eventJson = object(rawEvent, "evento");

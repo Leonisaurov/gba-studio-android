@@ -16,11 +16,15 @@ public final class RomHarness {
         GameProject project = GameProject.blank("ROM Test");
         GameScene start = project.getStartScene();
         GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 96);
+        hero.setColor("#00FF00");
+        hero.setSpritePixels("C2011111" + "11111111".repeat(7));
         GameObject portal = GameObject.create(GameObject.Kind.PORTAL, 80, 96);
         start.getObjects().add(hero);
         start.getObjects().add(portal);
         GameScene next = new GameScene(null, "Destino", "#123456");
-        next.getObjects().add(GameObject.create(GameObject.Kind.HERO, 20, 32));
+        GameObject destinationHero = GameObject.create(GameObject.Kind.HERO, 20, 32);
+        destinationHero.setSpritePixels("1111111111111111111111111111111111111111111111111111111111111111");
+        next.getObjects().add(destinationHero);
         project.getScenes().add(next);
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
                 GameEvent.Action.GO_TO_SCENE, portal.getId(), next.getId(), ""));
@@ -35,9 +39,11 @@ public final class RomHarness {
         int firstScene = 0x10000 + 4;
         check(read16(rom, firstScene + 2) == 2, "La escena inicial incluye sus dos objetos.");
         check(read16(rom, firstScene + 4) == 1, "La transición de portal se compila.");
-        int transition = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 16;
+        int transition = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 48;
         check(read16(rom, transition) == 1 && read16(rom, transition + 2) == 1,
                 "El portal apunta al objeto y escena de destino correctos.");
+        check((rom[firstScene + 8 + 16] & 0xFF) == 0x2C, "El sprite 4bpp se serializa con dos índices de color por byte.");
+        check(read16(rom, firstScene + 8 + 8) == 0x03E0, "El color principal del sprite se puede cambiar y se compila a BGR555.");
         check((rom[0x04] & 0xFF) == 0x24 && (rom[0x05] & 0xFF) == 0xFF,
                 "El encabezado lleva el logo GBA requerido.");
         check(rom[0xC0] != 0 || rom[0xC1] != 0, "La ROM incluye el runtime ARM7TDMI compilado.");

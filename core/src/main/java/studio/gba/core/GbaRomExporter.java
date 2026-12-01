@@ -11,13 +11,13 @@ import java.util.List;
 /** Compila las escenas editables en una ROM GBA con runtime ARM7TDMI. */
 public final class GbaRomExporter {
     public static final int HEADER_SIZE = 0xC0;
-    public static final int MIN_ROM_SIZE = 256 * 1024;
+    public static final int MIN_ROM_SIZE = 512 * 1024;
     public static final int GAME_DATA_OFFSET = 0x10000;
     public static final int MAX_SCENES = 64;
     public static final int MAX_OBJECTS = 128;
     public static final int MAX_TRANSITIONS = 64;
     private static final int SCENE_HEADER_SIZE = 8;
-    private static final int OBJECT_SIZE = 16;
+    private static final int OBJECT_SIZE = 48;
     private static final int TRANSITION_SIZE = 4;
     private static final int SCENE_STRIDE = SCENE_HEADER_SIZE
             + MAX_OBJECTS * OBJECT_SIZE + MAX_TRANSITIONS * TRANSITION_SIZE;
@@ -61,9 +61,7 @@ public final class GbaRomExporter {
         if (!project.getDataTables().isEmpty()) {
             warnings.add("Las tablas de datos se conservan en el proyecto editable, pero todavía no se incorporan a la ROM.");
         }
-        boolean hasObjects = false;
         for (GameScene scene : project.getScenes()) {
-            hasObjects |= !scene.getObjects().isEmpty();
             int heroCount = 0;
             for (GameObject object : scene.getObjects()) if (object.getKind() == GameObject.Kind.HERO) heroCount++;
             if (heroCount > 1) warnings.add("En «" + scene.getName() + "» solo se mueve el primer objeto de tipo Héroe.");
@@ -84,14 +82,14 @@ public final class GbaRomExporter {
                 break;
             }
         }
-        if (hasObjects) warnings.add("Los objetos se dibujan como bloques de color; sprites, tiles, colisiones y animaciones aún no se compilan.");
+        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites 8×8; mapas de tiles, colisiones, físicas y animaciones aún no se compilan.");
         return warnings;
     }
 
     public List<String> validate(byte[] rom) {
         List<String> issues = new ArrayList<>();
         if (rom == null || rom.length < MIN_ROM_SIZE) {
-            issues.add("La ROM debe medir al menos 256 KiB para incluir el runtime y las escenas.");
+            issues.add("La ROM debe medir al menos 512 KiB para incluir el runtime y las escenas con sprites.");
             return issues;
         }
         if ((rom.length & (rom.length - 1)) != 0) issues.add("El tamaño ROM debe ser una potencia de dos.");
@@ -154,6 +152,12 @@ public final class GbaRomExporter {
             write16(rom, objectOffset + 12, object.getKind() == GameObject.Kind.HERO
                     ? Math.max(1, Math.min(8, object.getSpeed())) : 0);
             write16(rom, objectOffset + 14, 0);
+            String pixels = object.getSpritePixels();
+            for (int pixel = 0; pixel < 64; pixel += 2) {
+                int low = Character.digit(pixels.charAt(pixel), 16);
+                int high = Character.digit(pixels.charAt(pixel + 1), 16);
+                rom[objectOffset + 16 + pixel / 2] = (byte) (low | (high << 4));
+            }
         }
         int transitionIndex = 0;
         for (GameEvent event : scene.getEvents()) {

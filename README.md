@@ -8,7 +8,9 @@ Editor Android en español para crear juegos originales de Game Boy Advance. Un 
 
 El exportador genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. El runtime de esta versión permite mover el primer objeto Héroe con la cruceta y cambiar de escena con A al solaparse con un Portal que tenga un evento **Interactuar → Cambiar de escena**.
 
-La ROM actual dibuja cada objeto como un bloque de color. Sprites, mapas de tiles, colisiones, físicas, animaciones, audio de juego, guardado y la mayoría de las acciones de evento todavía no se compilan. Las tablas de datos permanecen en el proyecto editable. Antes de exportar, la app enumera las funciones que esa ROM no incluirá; no se anuncian como ejecutables.
+La ROM actual compila sprites de 8×8 píxeles con transparencia y una paleta retro compartida de 16 colores; cada sprite se escala al tamaño del objeto y se dibuja también en la vista de prueba con mGBA. Todavía no compila mapas de tiles, colisiones, físicas, animaciones, audio de juego, guardado ni la mayoría de las acciones de evento. Las tablas de datos permanecen en el proyecto editable. Antes de exportar, la app enumera las funciones que esa ROM no incluirá; no se anuncian como ejecutables.
+
+Para editar arte, selecciona un objeto en la escena y abre **Dibujar sprite 8×8**. Toca o arrastra sobre la cuadrícula y elige uno de los 15 colores o transparencia. Los objetos empiezan con un sprite pixelado editable, y el archivo de proyecto conserva los píxeles.
 
 El runtime usa las reglas de pantalla de GBA de 240 × 160 y ejecuta la escena inicial del proyecto. mGBA usa arranque HLE sin incluir una BIOS comercial. No se incluyen ROMs de juegos existentes.
 

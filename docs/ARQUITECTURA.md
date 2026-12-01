@@ -4,11 +4,11 @@
 
 `core` es Java estándar y no depende de Android. `GameProject` contiene escenas, objetos, eventos y tablas de datos. `ProjectCodec` guarda y abre el formato JSON versionado `.gba-project`; `ProjectValidator` revisa los límites del proyecto.
 
-`GbaRomExporter` escribe el encabezado GBA, inserta el runtime ARM7TDMI generado desde `core/src/main/gba/engine.c` y serializa hasta 64 escenas. El runtime dibuja la escena inicial, mueve el primer héroe con la cruceta y activa las transiciones Interactuar → Cambiar de escena al pulsar A sobre un portal. El dibujo usa rectángulos de color en modo 3.
+`GbaRomExporter` escribe el encabezado GBA, inserta el runtime ARM7TDMI generado desde `core/src/main/gba/engine.c` y serializa hasta 64 escenas. El runtime dibuja la escena inicial, mueve el primer héroe con la cruceta y activa las transiciones Interactuar → Cambiar de escena al pulsar A sobre un portal. Los objetos llevan píxeles 8×8 4bpp que el runtime dibuja en modo 3 con transparencia.
 
 `app` presenta el editor Android. **Probar** compila el proyecto en memoria y ejecuta esa ROM con el núcleo mGBA fijado como submódulo, igual que la exportación `.gba`. `GbaEmulatorView` mueve el núcleo en un hilo de fondo, muestra los cuadros a 240 × 160, transmite botones y entrega el audio emulado a `AudioTrack`.
 
-El exportador todavía no compila sprites, tiles, colisiones, físicas, animaciones, audio del juego ni guardado. Entre las acciones del editor, por ahora solo las transiciones de portal se ejecutan en la ROM. `getExportWarnings` presenta las funciones que se omitirán. Las tablas y eventos siguen en el `.gba-project`.
+El editor permite dibujar sprites 8×8 con una paleta compartida de 16 colores y transparencia. `ProjectCodec` los guarda en el `.gba-project` y `GbaRomExporter` los incorpora empaquetados a la ROM; los proyectos v2 se migran al abrirlos con sprites de base. Todavía no compila mapas de tiles, colisiones, físicas, animaciones, audio del juego ni guardado. Entre las acciones del editor, por ahora solo las transiciones de portal se ejecutan en la ROM. `getExportWarnings` presenta las funciones que se omitirán. Las tablas y eventos siguen en el `.gba-project`.
 
 `UpdateChecker` consulta los releases y tags públicos de GitHub. El workflow `android-release.yml` compila y publica un APK para cada tag `vMAJOR.MINOR.PATCH`; obtiene el submódulo de mGBA y compila el runtime GBA con NDK LLVM.
 

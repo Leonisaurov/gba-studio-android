@@ -12,6 +12,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -25,6 +26,7 @@ import studio.gba.core.GameScene;
 import studio.gba.core.GbaRomExporter;
 import studio.gba.core.ProjectCodec;
 import studio.gba.core.ProjectValidator;
+import studio.gba.core.SpritePalette;
 import studio.gba.core.TurnBattleEngine;
 
 import java.io.ByteArrayOutputStream;
@@ -476,7 +478,10 @@ public final class MainActivity extends Activity {
         name.setSingleLine(true);
         form.addView(name, spaced(0, 4, 0, 8));
         form.addView(text(kindLabel(selected.getKind()) + " · x: " + selected.getX() + " · y: " + selected.getY(), 12, MUTED, false), spaced(0, 0, 0, 10));
-        form.addView(text("COLOR", 9, ACCENT, true), spaced(0, 0, 0, 7));
+        TextView editSprite = actionButton("▦  Dibujar sprite 8×8", true);
+        editSprite.setOnClickListener(v -> showSpriteEditor(selected));
+        form.addView(editSprite, spaced(0, 0, 0, 12));
+        form.addView(text("COLOR PRINCIPAL", 9, ACCENT, true), spaced(0, 0, 0, 7));
         LinearLayout colors = row();
         String[] swatchColors = {"#52DAC7", "#F26868", "#FFBE4A", "#9B69D0", "#62AEDD", "#4C9C60", "#FAF2E0"};
         List<View> colorOptions = new ArrayList<>();
@@ -504,6 +509,54 @@ public final class MainActivity extends Activity {
                     String value = name.getText().toString().trim();
                     selected.setName(value.isEmpty() ? "Objeto" : value);
                     persistProject();
+                    refreshEditor();
+                }).show();
+    }
+
+    private void showSpriteEditor(GameObject object) {
+        LinearLayout content = column();
+        content.setPadding(dp(12), dp(8), dp(12), dp(4));
+        content.addView(text("Pinta píxeles y arrastra para dibujar. El color transparente borra.", 12, MUTED, false), spaced(0, 0, 0, 8));
+        PixelSpriteEditorView editor = new PixelSpriteEditorView(this, object.getSpritePixels());
+        content.addView(editor, new LinearLayout.LayoutParams(-1, dp(224)));
+        GridLayout palette = new GridLayout(this);
+        palette.setColumnCount(8);
+        palette.setUseDefaultMargins(false);
+        for (int i = 0; i < SpritePalette.HEX.length; i++) {
+            final int colorIndex = i;
+            View swatch = new View(this);
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(PixelCanvasView.color(SpritePalette.HEX[i]));
+            background.setCornerRadius(dp(2));
+            background.setStroke(dp(i == 12 ? 2 : 1), i == 12 ? ACCENT : 0xFF7865A8);
+            swatch.setBackground(background);
+            swatch.setContentDescription(i == 0 ? "Transparente" : "Color " + i);
+            swatch.setFocusable(true);
+            swatch.setOnClickListener(v -> {
+                editor.setSelectedColor(colorIndex);
+                for (int p = 0; p < palette.getChildCount(); p++) {
+                    View item = palette.getChildAt(p);
+                    GradientDrawable outline = new GradientDrawable();
+                    outline.setColor(PixelCanvasView.color(SpritePalette.HEX[p]));
+                    outline.setCornerRadius(dp(2));
+                    outline.setStroke(dp(p == colorIndex ? 2 : 1), p == colorIndex ? ACCENT : 0xFF7865A8);
+                    item.setBackground(outline);
+                }
+            });
+            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+            params.width = dp(32);
+            params.height = dp(32);
+            params.setMargins(dp(2), dp(2), dp(2), dp(2));
+            palette.addView(swatch, params);
+        }
+        content.addView(palette, spaced(0, 7, 0, 0));
+        new AlertDialog.Builder(this).setTitle("Editor de sprite · 8×8")
+                .setView(content)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar sprite", (dialog, which) -> {
+                    object.setSpritePixels(editor.getSpritePixels());
+                    persistProject();
+                    if (sceneCanvas != null) sceneCanvas.invalidate();
                     refreshEditor();
                 }).show();
     }
@@ -912,7 +965,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("Por ahora, la ROM dibuja bloques de color y compila movimiento del primer héroe y transiciones de portal. Sprites, colisiones, animación, audio y la mayoría de eventos aún no se ejecutan; las limitaciones aparecen antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM incluye sprites pixelados 8×8, movimiento del primer héroe y transiciones de portal. Mapas de tiles, colisiones, animación, audio y la mayoría de eventos aún no se ejecutan; las limitaciones aparecen antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();

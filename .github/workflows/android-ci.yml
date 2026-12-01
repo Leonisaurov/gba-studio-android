@@ -25,5 +25,7 @@ jobs:
         run: ./tools/build-gba-engine.sh
       - name: Run Java harnesses
         run: ./harnesses/run-harnesses.sh
+      - name: Run exported ROM in mGBA
+        run: ./harnesses/run-mgba-rom-harness.sh
       - name: Build Android APK
         run: ./gradlew assembleDebug

@@ -15,6 +15,7 @@ public final class GameObject {
     private int height;
     private String color;
     private int speed;
+    private String spritePixels;
 
     public GameObject(String id, String name, Kind kind, int x, int y, int width, int height, String color, int speed) {
         this.id = id == null || id.isEmpty() ? UUID.randomUUID().toString() : id;
@@ -26,6 +27,7 @@ public final class GameObject {
         this.height = height;
         this.color = color == null ? "#FFBE4A" : color;
         this.speed = speed;
+        this.spritePixels = defaultSprite(this.kind);
     }
 
     public static GameObject create(Kind kind, int x, int y) {
@@ -61,6 +63,53 @@ public final class GameObject {
     public void setColor(String color) { if (color != null) this.color = color; }
     public int getSpeed() { return speed; }
     public void setSpeed(int speed) { this.speed = speed; }
+    public String getSpritePixels() { return spritePixels; }
+    public void setSpritePixels(String pixels) {
+        if (pixels == null) {
+            spritePixels = "0".repeat(64);
+            return;
+        }
+        if (pixels.length() != 64) throw new IllegalArgumentException("Un sprite debe tener 64 píxeles.");
+        StringBuilder normalized = new StringBuilder(64);
+        for (int i = 0; i < pixels.length(); i++) {
+            char value = Character.toUpperCase(pixels.charAt(i));
+            if (Character.digit(value, 16) < 0) throw new IllegalArgumentException("El sprite contiene un color inválido.");
+            normalized.append(value);
+        }
+        spritePixels = normalized.toString();
+    }
+
+    public boolean hasSprite() {
+        for (int i = 0; i < spritePixels.length(); i++) if (spritePixels.charAt(i) != '0') return true;
+        return false;
+    }
+
+    private static String defaultSprite(Kind kind) {
+        String[] rows;
+        switch (kind) {
+            case HERO:
+                rows = new String[] {"00011000", "001CC100", "01CFFC10", "01CFFC10", "001CC100", "00311300", "03111310", "11111111"};
+                break;
+            case ENEMY:
+                rows = new String[] {"000CC000", "00C11C00", "0C1111C0", "C1F11F1C", "C111111C", "0C1111C0", "00C11C00", "000CC000"};
+                break;
+            case ITEM:
+                rows = new String[] {"000CC000", "00CEEC00", "0CEFFEC0", "CEFFFFEC", "CEFFFFEC", "0CEFFEC0", "00CEEC00", "000CC000"};
+                break;
+            case PORTAL:
+                rows = new String[] {"00111100", "013CC310", "13C44C31", "13C44C31", "13C44C31", "13C44C31", "013CC310", "00111100"};
+                break;
+            case PLATFORM:
+                rows = new String[] {"CCCCCCCC", "77777777", "CC55CC55", "CC55CC55", "CC55CC55", "CC55CC55", "CC55CC55", "CCCCCCCC"};
+                break;
+            default:
+                rows = new String[] {"00000000", "000CC000", "00C77C00", "0C7887C0", "C78AA87C", "0C7887C0", "00CCC000", "00000000"};
+                break;
+        }
+        StringBuilder result = new StringBuilder(64);
+        for (String row : rows) result.append(row);
+        return result.toString();
+    }
 
     public boolean contains(int px, int py) {
         return px >= x && py >= y && px < x + width && py < y + height;
