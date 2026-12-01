@@ -33,6 +33,10 @@ public final class ProjectHarness {
         original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.PLAY_SAMPLE, "B", "440,8,0123456789ABCDEFEDCBA98765432100", ""));
         original.getStartScene().getEvents().get(2).setCondition(GameEvent.Condition.FLAG_TRUE, "llave");
+        GameEvent compared = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE, "A", "1", "", "barrera");
+        compared.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST, "experiencia", -5);
+        original.getStartScene().getEvents().add(compared);
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
         grass.setFriction(4);
@@ -78,7 +82,10 @@ public final class ProjectHarness {
                         && restored.getStartScene().getEvents().get(3).getAction() == GameEvent.Action.PLAY_SAMPLE
                         && restored.getStartScene().getEvents().get(3).getValue().endsWith("0123456789ABCDEFEDCBA98765432100")
                         && restored.getStartScene().getEvents().get(2).getCondition() == GameEvent.Condition.FLAG_TRUE
-                        && restored.getStartScene().getEvents().get(2).getConditionKey().equals("llave"),
+                        && restored.getStartScene().getEvents().get(2).getConditionKey().equals("llave")
+                        && restored.getStartScene().getEvents().get(4).getCondition() == GameEvent.Condition.VARIABLE_AT_LEAST
+                        && restored.getStartScene().getEvents().get(4).getConditionKey().equals("experiencia")
+                        && restored.getStartScene().getEvents().get(4).getConditionValue() == -5,
                 "Las melodías, formas de onda y condiciones deben conservarse en el proyecto editable.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
@@ -100,7 +107,7 @@ public final class ProjectHarness {
         versionFourSource.getTiles().add(GameTile.create("Piso"));
         versionFourSource.getStartScene().setTileAt(2, 3, 1);
         String versionFourJson = codec.encode(versionFourSource)
-                .replace("\"formatVersion\":8", "\"formatVersion\":4")
+                .replace("\"formatVersion\":9", "\"formatVersion\":4")
                 .replace(",\"friction\":1", "")
                 .replace(",\"directionSprites\":{}", "")
                 .replace(",\"walkFrames\":[],\"platformPhysics\":false,\"gravity\":1,\"jumpStrength\":6,\"acceleration\":1", "");
@@ -112,7 +119,7 @@ public final class ProjectHarness {
         GameProject frictionV6 = GameProject.blank("Proyecto v6");
         frictionV6.getTiles().add(GameTile.create("Hielo"));
         String versionSixJson = codec.encode(frictionV6)
-                .replace("\"formatVersion\":8", "\"formatVersion\":6")
+                .replace("\"formatVersion\":9", "\"formatVersion\":6")
                 .replace(",\"friction\":1", "")
                 .replace(",\"directionSprites\":{}", "");
         check(codec.decode(versionSixJson).getTiles().get(0).getFriction() == 1,

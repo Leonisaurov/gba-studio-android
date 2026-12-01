@@ -201,9 +201,13 @@ public final class RomHarness {
         check(!GbaRomExporter.supportsSample("440,8,xyz"), "El exportador debe rechazar muestras truncadas o no hexadecimales.");
         GameScene scene = project.getStartScene();
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
-                GameEvent.Action.PLAY_MUSIC, "", "240|C4:1,D4:1,E4:1", "", "1,0"));
+                GameEvent.Action.SET_VARIABLE, "", "1", "", "musica_activa"));
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
-                GameEvent.Action.PLAY_MUSIC, "", "240|G4:1,A4:1,B4:1", "", "2,1"));
+                GameEvent.Action.PLAY_MUSIC, "", "240|C4:1,D4:1,E4:1", "", "1,0"));
+        GameEvent conditionalTrack = new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.PLAY_MUSIC, "", "240|G4:1,A4:1,B4:1", "", "2,1");
+        conditionalTrack.setCondition(GameEvent.Condition.VARIABLE_EQUALS, "musica_activa", 1);
+        scene.getEvents().add(conditionalTrack);
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.PLAY_TONE, "A", "440,15", ""));
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
@@ -213,15 +217,19 @@ public final class RomHarness {
         int eventOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
                 + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS;
-        check((rom[eventOffset + 1] & 0xFF) == GameEvent.Action.PLAY_MUSIC.ordinal()
-                        && read16(rom, eventOffset + 8) == 3 && read16(rom, eventOffset + 10) == 240
-                        && read16(rom, eventOffset + 16) > 0 && (rom[eventOffset + 18] & 0xFF) == 15,
+        int firstTrackOffset = eventOffset + 80;
+        check((rom[firstTrackOffset + 1] & 0xFF) == GameEvent.Action.PLAY_MUSIC.ordinal()
+                        && read16(rom, firstTrackOffset + 8) == 3 && read16(rom, firstTrackOffset + 10) == 240
+                        && read16(rom, firstTrackOffset + 16) > 0 && (rom[firstTrackOffset + 18] & 0xFF) == 15,
                 "La melodía debe exportar cantidad, tempo, frecuencia y duración de notas.");
-        int secondTrackOffset = eventOffset + 80;
+        int secondTrackOffset = eventOffset + 160;
         check((rom[secondTrackOffset + 1] & 0xFF) == GameEvent.Action.PLAY_MUSIC.ordinal()
-                        && (read16(rom, secondTrackOffset + 6) & 0x0300) == 0x0300,
-                "La segunda pista compila como canal 2 con repetición activada.");
-        int sampleOffset = eventOffset + 3 * 80;
+                        && (read16(rom, secondTrackOffset + 6) & 0x0300) == 0x0300
+                        && (read16(rom, secondTrackOffset + 6) & 0xFF) == GameEvent.Condition.VARIABLE_EQUALS.ordinal()
+                        && read16(rom, secondTrackOffset + 16) == 1
+                        && read16(rom, secondTrackOffset + 18) > 0,
+                "La segunda pista compila en canal 2 con repetición y condición numérica.");
+        int sampleOffset = eventOffset + 4 * 80;
         check((rom[sampleOffset + 1] & 0xFF) == GameEvent.Action.PLAY_SAMPLE.ordinal()
                         && read16(rom, sampleOffset + 8) == 1751 && read16(rom, sampleOffset + 10) == 12
                         && (rom[sampleOffset + 16] & 0xFF) == 0x10,
@@ -254,6 +262,10 @@ public final class RomHarness {
         project.getDataTables().add(table);
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.SET_VARIABLE_FROM_TABLE, "A", table.getId() + "|" + record.getId() + "|Power", "", "power"));
+        GameEvent threshold = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE, "A", "1", "", "strong");
+        threshold.setCondition(GameEvent.Condition.VARIABLE_GREATER, "power", 20);
+        scene.getEvents().add(threshold);
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.OPEN_INVENTORY, "SELECT", "", ""));
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
@@ -264,7 +276,7 @@ public final class RomHarness {
                 + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS;
         int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
-        check(read16(rom, sceneHeader + 6) == 8, "La escena de sistemas compila los ocho eventos.");
+        check(read16(rom, sceneHeader + 6) == 9, "La escena de sistemas compila sus nueve eventos.");
         check((rom[eventOffset + 80 + 6] & 0xFF) == GameEvent.Condition.VARIABLE_ZERO.ordinal()
                         && read32(rom, eventOffset + 80 + 12) != 0,
                 "La condición se almacena en el evento sin perder su clave.");
@@ -272,7 +284,13 @@ public final class RomHarness {
         check((rom[tableEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
                         && read16(rom, tableEvent + 8) == 22,
                 "Leer dato compila el número de tabla como una acción de variable ejecutable.");
-        int battleEvent = eventOffset + 7 * 80;
+        int compareEvent = eventOffset + 6 * 80;
+        check((rom[compareEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
+                        && (rom[compareEvent + 6] & 0xFF) == GameEvent.Condition.VARIABLE_GREATER.ordinal()
+                        && read16(rom, compareEvent + 16) == 20
+                        && read32(rom, compareEvent + 18) != 0,
+                "La comparación compila el límite firmado y conserva la clave de la acción.");
+        int battleEvent = eventOffset + 8 * 80;
         check((rom[battleEvent + 1] & 0xFF) == GameEvent.Action.START_BATTLE.ordinal()
                         && read16(rom, battleEvent + 8) == 8 && read16(rom, battleEvent + 10) == 4
                         && (rom[battleEvent + 4] & 0xFF) == 1,

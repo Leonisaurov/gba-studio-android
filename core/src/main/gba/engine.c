@@ -58,7 +58,10 @@ enum {
     ACTION_OPEN_PARTY = 16
 };
 enum { CONDITION_NONE = 0, CONDITION_FLAG_TRUE = 1, CONDITION_FLAG_FALSE = 2,
-       CONDITION_VARIABLE_NONZERO = 3, CONDITION_VARIABLE_ZERO = 4, CONDITION_ITEM_AVAILABLE = 5 };
+       CONDITION_VARIABLE_NONZERO = 3, CONDITION_VARIABLE_ZERO = 4, CONDITION_ITEM_AVAILABLE = 5,
+       CONDITION_VARIABLE_EQUALS = 6, CONDITION_VARIABLE_NOT_EQUALS = 7,
+       CONDITION_VARIABLE_GREATER = 8, CONDITION_VARIABLE_LESS = 9,
+       CONDITION_VARIABLE_AT_LEAST = 10, CONDITION_VARIABLE_AT_MOST = 11 };
 enum {
     KEY_A = 1u << 0,
     KEY_B = 1u << 1,
@@ -581,9 +584,12 @@ static void stopMusic(struct RuntimeState* state) {
     REG_SOUND2CNT_L = 0x0080u;
 }
 
+static const char* eventLabel(const struct SceneEvent* event);
+
 static void startMusic(struct RuntimeState* state, const struct SceneEvent* event) {
     unsigned count = (unsigned) event->valueX;
-    if (count == 0 || count > MAX_MUSIC_NOTES) return;
+    unsigned limit = MAX_MUSIC_NOTES - ((event->reserved & 0x00FFu) >= CONDITION_VARIABLE_EQUALS ? 1u : 0u);
+    if (count == 0 || count > limit) return;
     REG_SOUNDCNT_X = 0x0080u;
     REG_SOUNDCNT_L = 0x3377u;
     REG_SOUNDCNT_H = 0x0002u;
@@ -614,7 +620,7 @@ static void updateMusic(struct RuntimeState* state) {
             }
         }
         unsigned dataOffset = music->noteIndex * 3u;
-        const uint8_t* data = (const uint8_t*) music->event->text;
+        const uint8_t* data = (const uint8_t*) eventLabel(music->event);
         unsigned frequencyRegister = (unsigned) data[dataOffset]
                 | ((unsigned) data[dataOffset + 1u] << 8);
         unsigned frames = data[dataOffset + 2u];
@@ -680,6 +686,7 @@ static uint32_t hashText(const char* text) {
 static uint32_t actionKeyHash(const struct SceneEvent* event) {
     if ((event->reserved & 0x00FFu) == CONDITION_NONE) return event->keyHash;
     const uint8_t* bytes = (const uint8_t*) event->text;
+    if ((event->reserved & 0x00FFu) >= CONDITION_VARIABLE_EQUALS) bytes += 2;
     return (uint32_t) bytes[0] | ((uint32_t) bytes[1] << 8)
             | ((uint32_t) bytes[2] << 16) | ((uint32_t) bytes[3] << 24);
 }
@@ -695,11 +702,32 @@ static int conditionMatches(const struct SceneEvent* event, const struct Runtime
     if (condition == CONDITION_FLAG_TRUE || condition == CONDITION_VARIABLE_NONZERO) return value != 0;
     if (condition == CONDITION_FLAG_FALSE || condition == CONDITION_VARIABLE_ZERO) return value == 0;
     if (condition == CONDITION_ITEM_AVAILABLE) return value > 0;
+    if (condition >= CONDITION_VARIABLE_EQUALS && condition <= CONDITION_VARIABLE_AT_MOST) {
+        const uint8_t* bytes = (const uint8_t*) event->text;
+        int16_t expected = (int16_t) ((uint16_t) bytes[0] | ((uint16_t) bytes[1] << 8));
+        if (condition == CONDITION_VARIABLE_EQUALS) return value == expected;
+        if (condition == CONDITION_VARIABLE_NOT_EQUALS) return value != expected;
+        if (condition == CONDITION_VARIABLE_GREATER) return value > expected;
+        if (condition == CONDITION_VARIABLE_LESS) return value < expected;
+        if (condition == CONDITION_VARIABLE_AT_LEAST) return value >= expected;
+        if (condition == CONDITION_VARIABLE_AT_MOST) return value <= expected;
+    }
     return 0;
 }
 
+static int eventHasActionKeyPrefix(const struct SceneEvent* event) {
+    if ((event->reserved & 0x00FFu) == CONDITION_NONE) return 0;
+    return event->action == ACTION_SET_FLAG || event->action == ACTION_TOGGLE_FLAG
+            || event->action == ACTION_SET_VARIABLE || event->action == ACTION_ADD_VARIABLE
+            || event->action == ACTION_GIVE_ITEM || event->action == ACTION_ADD_CREATURE
+            || event->action == ACTION_START_BATTLE || event->action == ACTION_PLAY_SAMPLE;
+}
+
 static const char* eventLabel(const struct SceneEvent* event) {
-    return event->text + (((event->reserved & 0x00FFu) == CONDITION_NONE) ? 0 : 4);
+    unsigned condition = event->reserved & 0x00FFu;
+    unsigned offset = condition >= CONDITION_VARIABLE_EQUALS ? 2u : 0u;
+    if (eventHasActionKeyPrefix(event)) offset += 4u;
+    return event->text + offset;
 }
 
 static void drawCollection(const struct GameData* game, struct RuntimeValue* values,
@@ -811,7 +839,7 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
                       struct RuntimeValue* values, int* messageOpen,
                       const struct SceneEvent* event) {
     if (event->action == ACTION_SHOW_TEXT) {
-        drawMessage(event->text);
+        drawMessage(eventLabel(event));
         *messageOpen = 1;
     } else if (event->action == ACTION_SET_FLAG || event->action == ACTION_TOGGLE_FLAG) {
         struct RuntimeValue* value = runtimeValue(values, actionKeyHash(event), 1);

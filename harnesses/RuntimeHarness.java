@@ -102,10 +102,37 @@ public final class RuntimeHarness {
         check(advancedRuntime.getLastMessage().contains("Poción x2"),
                 "Abrir inventario debe presentar el contenido acumulado.");
 
+        GameProject logic = GameProject.blank("Comparaciones");
+        GameScene logicScene = logic.getStartScene();
+        logicScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SET_VARIABLE, "", "10", "", "puntos"));
+        GameEvent.Condition[] passing = {
+                GameEvent.Condition.VARIABLE_EQUALS, GameEvent.Condition.VARIABLE_NOT_EQUALS,
+                GameEvent.Condition.VARIABLE_GREATER, GameEvent.Condition.VARIABLE_LESS,
+                GameEvent.Condition.VARIABLE_AT_LEAST, GameEvent.Condition.VARIABLE_AT_MOST
+        };
+        int[] values = {10, 9, 9, 11, 10, 10};
+        String[] results = {"igual", "distinto", "mayor", "menor", "minimo", "maximo"};
+        for (int i = 0; i < passing.length; i++) {
+            GameEvent event = new GameEvent(null, GameEvent.Trigger.ON_START,
+                    GameEvent.Action.SET_VARIABLE, "", "1", "", results[i]);
+            event.setCondition(passing[i], "puntos", values[i]);
+            logicScene.getEvents().add(event);
+        }
+        GameEvent rejected = new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SET_VARIABLE, "", "1", "", "rechazado");
+        rejected.setCondition(GameEvent.Condition.VARIABLE_GREATER, "puntos", 10);
+        logicScene.getEvents().add(rejected);
+        GameRuntime logicRuntime = new GameRuntime(logic);
+        for (String result : results) check("1".equals(logicRuntime.getVariable(result)),
+                "La comparación numérica " + result + " debe habilitar su bloque.");
+        check(logicRuntime.getVariable("rechazado").isEmpty(),
+                "Una comparación numérica falsa debe saltar su bloque.");
+
         ProjectValidator validator = new ProjectValidator();
         hero.setX(GameProject.SCREEN_WIDTH + 1);
         check(validator.hasErrors(project), "El validador debe detectar objetos fuera de pantalla.");
-        System.out.println("RuntimeHarness: OK — eventos, condiciones, tablas, guardado automático, transición y validación.");
+        System.out.println("RuntimeHarness: OK — eventos, comparaciones numéricas, tablas, guardado automático, transición y validación.");
     }
 
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

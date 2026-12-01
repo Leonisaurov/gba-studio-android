@@ -6,7 +6,25 @@ import java.util.UUID;
 public final class GameEvent {
     public enum Trigger { ON_START, INTERACT, BUTTON }
     public enum Action { SHOW_TEXT, SET_FLAG, TOGGLE_FLAG, GO_TO_SCENE, MOVE_OBJECT, START_BATTLE, GIVE_ITEM, ADD_CREATURE, SET_VARIABLE, ADD_VARIABLE, SAVE_GAME, PLAY_TONE, PLAY_MUSIC, PLAY_SAMPLE, ENABLE_AUTOSAVE, OPEN_INVENTORY, OPEN_PARTY, SET_VARIABLE_FROM_TABLE }
-    public enum Condition { NONE, FLAG_TRUE, FLAG_FALSE, VARIABLE_NONZERO, VARIABLE_ZERO, ITEM_AVAILABLE }
+    public enum Condition {
+        NONE, FLAG_TRUE, FLAG_FALSE, VARIABLE_NONZERO, VARIABLE_ZERO, ITEM_AVAILABLE,
+        VARIABLE_EQUALS, VARIABLE_NOT_EQUALS, VARIABLE_GREATER, VARIABLE_LESS,
+        VARIABLE_AT_LEAST, VARIABLE_AT_MOST;
+
+        public boolean comparesVariable() {
+            switch (this) {
+                case VARIABLE_EQUALS:
+                case VARIABLE_NOT_EQUALS:
+                case VARIABLE_GREATER:
+                case VARIABLE_LESS:
+                case VARIABLE_AT_LEAST:
+                case VARIABLE_AT_MOST:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
 
     private final String id;
     private Trigger trigger;
@@ -17,6 +35,7 @@ public final class GameEvent {
     private String text;
     private Condition condition;
     private String conditionKey;
+    private int conditionValue;
 
     public GameEvent(String id, Trigger trigger, Action action, String targetId, String value, String text) {
         this(id, trigger, action, targetId, value, text, "");
@@ -37,6 +56,7 @@ public final class GameEvent {
         this.text = text == null ? "" : text;
         this.condition = condition == null ? Condition.NONE : condition;
         this.conditionKey = conditionKey == null ? "" : conditionKey;
+        this.conditionValue = 0;
     }
 
     public String getId() { return id; }
@@ -54,8 +74,14 @@ public final class GameEvent {
     public void setText(String text) { this.text = text == null ? "" : text; }
     public Condition getCondition() { return condition; }
     public String getConditionKey() { return conditionKey; }
+    public int getConditionValue() { return conditionValue; }
     public void setCondition(Condition condition, String key) {
+        setCondition(condition, key, 0);
+    }
+    public void setCondition(Condition condition, String key, int value) {
         this.condition = condition == null ? Condition.NONE : condition;
         this.conditionKey = this.condition == Condition.NONE || key == null ? "" : key.trim();
+        this.conditionValue = this.condition.comparesVariable()
+                ? Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, value)) : 0;
     }
 }

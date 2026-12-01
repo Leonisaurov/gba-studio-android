@@ -105,6 +105,25 @@ public final class GameRuntime {
                 try { return Integer.parseInt(getVariable(key)) == 0; }
                 catch (NumberFormatException ignored) { return true; }
             case ITEM_AVAILABLE: return getItemCount(key) > 0;
+            case VARIABLE_EQUALS:
+            case VARIABLE_NOT_EQUALS:
+            case VARIABLE_GREATER:
+            case VARIABLE_LESS:
+            case VARIABLE_AT_LEAST:
+            case VARIABLE_AT_MOST:
+                int variable;
+                try { variable = Integer.parseInt(getVariable(key).isEmpty() ? "0" : getVariable(key)); }
+                catch (NumberFormatException ignored) { return false; }
+                int expected = event.getConditionValue();
+                switch (event.getCondition()) {
+                    case VARIABLE_EQUALS: return variable == expected;
+                    case VARIABLE_NOT_EQUALS: return variable != expected;
+                    case VARIABLE_GREATER: return variable > expected;
+                    case VARIABLE_LESS: return variable < expected;
+                    case VARIABLE_AT_LEAST: return variable >= expected;
+                    case VARIABLE_AT_MOST: return variable <= expected;
+                    default: return false;
+                }
             default: return false;
         }
     }

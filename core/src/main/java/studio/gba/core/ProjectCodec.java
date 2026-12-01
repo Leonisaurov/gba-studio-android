@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 8;
+    private static final int FORMAT_VERSION = 9;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -79,6 +79,7 @@ public final class ProjectCodec {
                 eventJson.put("text", event.getText());
                 eventJson.put("condition", event.getCondition().name());
                 eventJson.put("conditionKey", event.getConditionKey());
+                eventJson.put("conditionValue", event.getConditionValue());
                 events.add(eventJson);
             }
             sceneJson.put("events", events);
@@ -158,14 +159,16 @@ public final class ProjectCodec {
             }
             for (Object rawEvent : array(sceneJson.get("events"))) {
                 Map<String, Object> eventJson = object(rawEvent, "evento");
-                scene.getEvents().add(new GameEvent(
+                GameEvent event = new GameEvent(
                         string(eventJson.get("id"), ""),
                         enumValue(GameEvent.Trigger.class, string(eventJson.get("trigger"), "INTERACT"), GameEvent.Trigger.INTERACT),
                         enumValue(GameEvent.Action.class, string(eventJson.get("action"), "SHOW_TEXT"), GameEvent.Action.SHOW_TEXT),
                         string(eventJson.get("targetId"), ""), string(eventJson.get("value"), ""), string(eventJson.get("text"), ""),
                         string(eventJson.get("objectId"), ""),
                         enumValue(GameEvent.Condition.class, string(eventJson.get("condition"), "NONE"), GameEvent.Condition.NONE),
-                        string(eventJson.get("conditionKey"), "")));
+                        string(eventJson.get("conditionKey"), ""));
+                event.setCondition(event.getCondition(), event.getConditionKey(), integer(eventJson.get("conditionValue"), 0));
+                scene.getEvents().add(event);
             }
             project.getScenes().add(scene);
         }

@@ -98,13 +98,17 @@ public final class GbaRomExporter {
                 break;
             }
             for (GameEvent event : scene.getEvents()) {
-                if (event.getAction() == GameEvent.Action.SHOW_TEXT && event.getText().length() > 63) {
-                    warnings.add("Un diálogo de «" + scene.getName() + "» se recortará a 63 caracteres en la ROM.");
+                if (event.getAction() == GameEvent.Action.SHOW_TEXT
+                        && event.getText().length() > (event.getCondition().comparesVariable() ? 61 : 63)) {
+                    warnings.add("Un diálogo de «" + scene.getName() + "» se recortará al compilarlo en la ROM.");
                     break;
                 }
                 if (event.getAction() == GameEvent.Action.PLAY_MUSIC
-                        && (event.getTrigger() != GameEvent.Trigger.ON_START || musicParameters(event.getValue()) == null)) {
-                    warnings.add("La música de «" + scene.getName() + "» necesita una secuencia válida de hasta 21 notas y debe comenzar al entrar en la escena.");
+                        && (event.getTrigger() != GameEvent.Trigger.ON_START || musicParameters(event.getValue()) == null
+                        || musicParameters(event.getValue()).notes.length > musicNoteLimit(event))) {
+                    warnings.add("La música de «" + scene.getName() + "» necesita una secuencia válida (hasta "
+                            + (event.getCondition().comparesVariable() ? "20" : "21")
+                            + " notas) y debe comenzar al entrar en la escena.");
                     break;
                 }
                 if (event.getAction() == GameEvent.Action.PLAY_SAMPLE
@@ -279,8 +283,9 @@ public final class GbaRomExporter {
                 if (toneParameters(event.getValue()) == null) return false;
                 break;
             case PLAY_MUSIC:
-                if (event.getTrigger() != GameEvent.Trigger.ON_START || event.getCondition() != GameEvent.Condition.NONE
-                        || musicParameters(event.getValue()) == null || musicTrackFlags(event.getObjectId()) < 0) return false;
+                if (event.getTrigger() != GameEvent.Trigger.ON_START || musicParameters(event.getValue()) == null
+                        || musicParameters(event.getValue()).notes.length > musicNoteLimit(event)
+                        || musicTrackFlags(event.getObjectId()) < 0) return false;
                 break;
             case PLAY_SAMPLE:
                 if (event.getTrigger() != GameEvent.Trigger.BUTTON || sampleParameters(event.getValue()) == null) return false;
@@ -344,7 +349,7 @@ public final class GbaRomExporter {
         int valueX = 0;
         int valueY = 0;
         if (movement != null) { valueX = movement[0]; valueY = movement[1]; }
-        else if (music != null) { valueX = music.notes.length; valueY = music.bpm; }
+        else if (music != null) { valueX = Math.min(music.notes.length, musicNoteLimit(event)); valueY = music.bpm; }
         else if (tone != null) { valueX = tone[0]; valueY = tone[1]; }
         else if (sample != null) { valueX = sample[0]; valueY = sample[1]; }
         else if (battle != null) { valueX = battle[0]; valueY = battle[1]; }
@@ -365,6 +370,10 @@ public final class GbaRomExporter {
         int eventHash = condition == GameEvent.Condition.NONE.ordinal() ? actionHash : hash(event.getConditionKey());
         write32(rom, offset + 12, eventHash);
         int dataOffset = offset + 16;
+        if (event.getCondition().comparesVariable()) {
+            write16(rom, dataOffset, event.getConditionValue());
+            dataOffset += 2;
+        }
         boolean actionKeyInText = condition != GameEvent.Condition.NONE.ordinal()
                 && (eventUsesActionKey(event.getAction()) || event.getAction() == GameEvent.Action.START_BATTLE
                 || event.getAction() == GameEvent.Action.PLAY_SAMPLE);
@@ -374,9 +383,11 @@ public final class GbaRomExporter {
         }
         if (event.getAction() == GameEvent.Action.SHOW_TEXT) {
             byte[] text = asciiText(event.getText());
-            System.arraycopy(text, 0, rom, offset + 16, Math.min(63, text.length));
+            int capacity = offset + EVENT_DATA_SIZE - dataOffset;
+            int textLimit = Math.max(0, Math.min(63, capacity - 1));
+            System.arraycopy(text, 0, rom, dataOffset, Math.min(textLimit, text.length));
         } else if (music != null) {
-            for (int i = 0; i < music.notes.length; i++) {
+            for (int i = 0; i < Math.min(music.notes.length, musicNoteLimit(event)); i++) {
                 write16(rom, dataOffset + i * 3, music.notes[i][0]);
                 rom[dataOffset + i * 3 + 2] = (byte) music.notes[i][1];
             }
@@ -387,6 +398,10 @@ public final class GbaRomExporter {
             byte[] label = asciiText(event.getObjectId());
             System.arraycopy(label, 0, rom, dataOffset, Math.min(63, label.length));
         }
+    }
+
+    private static int musicNoteLimit(GameEvent event) {
+        return MAX_MUSIC_NOTES - (event.getCondition().comparesVariable() ? 1 : 0);
     }
 
     private static boolean eventUsesActionKey(GameEvent.Action action) {

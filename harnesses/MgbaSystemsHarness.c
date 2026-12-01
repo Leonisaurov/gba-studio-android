@@ -104,6 +104,10 @@ int main(int argc, char** argv) {
         fprintf(stderr, "La lectura de tabla no guardó el valor numérico.\n");
         return 1;
     }
+    if (!savedValue(core, "strong", &value) || value != 1) {
+        fprintf(stderr, "La comparación numérica de variable no ejecutó el bloque en mGBA.\n");
+        return 1;
+    }
     int hasWins = savedValue(core, "VICTORIAS", &value);
     if (!hasWins || value != 1) {
         fprintf(stderr, "El combate no terminó en victoria o el autosave no persistió el resultado (wins=%d value=%d keys=%u panel=%08x).\n",
@@ -118,6 +122,6 @@ int main(int argc, char** argv) {
     }
     mCoreConfigDeinit(&core->config);
     core->deinit(core);
-    puts("MgbaSystemsHarness: OK — condiciones, tabla, inventario, combate y autosave en mGBA.");
+    puts("MgbaSystemsHarness: OK — comparaciones, tabla, inventario, combate y autosave en mGBA.");
     return 0;
 }

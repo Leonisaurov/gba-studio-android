@@ -1320,7 +1320,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM compila sprites, tiles, colisiones, física de plataformas, eventos condicionales, tablas numéricas, guardado SRAM, inventario, equipo, combates, dos pistas musicales simultáneas y muestras de onda. Cada pista admite 21 notas y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM compila sprites, tiles, colisiones, física de plataformas, eventos condicionales, comparaciones numéricas, tablas numéricas, guardado SRAM, inventario, equipo, combates, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -1512,28 +1512,73 @@ public final class MainActivity extends Activity {
     }
 
     private void editEventCondition(GameScene scene, GameEvent event) {
-        String[] choices = {"Sin condición", "Bandera activada", "Bandera desactivada",
-                "Variable distinta de cero", "Variable igual a cero", "Hay objetos disponibles"};
-        new AlertDialog.Builder(this).setTitle("Ejecutar bloque cuando…")
+        String[] choices = {"Sin condición", "Bandera", "Variable", "Inventario", "Comparar con número"};
+        new AlertDialog.Builder(this).setTitle("Condición del bloque")
                 .setItems(choices, (dialog, selected) -> {
-                    GameEvent.Condition[] conditions = GameEvent.Condition.values();
-                    GameEvent.Condition chosen = conditions[selected];
-                    if (chosen == GameEvent.Condition.NONE) {
-                        event.setCondition(chosen, "");
+                    if (selected == 0) {
+                        event.setCondition(GameEvent.Condition.NONE, "");
                         persistProject(); showEditor(4);
-                        return;
+                    } else if (selected == 1) {
+                        chooseCondition(event, new GameEvent.Condition[]{GameEvent.Condition.FLAG_TRUE, GameEvent.Condition.FLAG_FALSE},
+                                new String[]{"Bandera activada", "Bandera desactivada"}, "Nombre de bandera");
+                    } else if (selected == 2) {
+                        chooseCondition(event, new GameEvent.Condition[]{GameEvent.Condition.VARIABLE_NONZERO, GameEvent.Condition.VARIABLE_ZERO},
+                                new String[]{"Variable distinta de cero", "Variable igual a cero"}, "Nombre de variable");
+                    } else if (selected == 3) {
+                        promptConditionKey(event, GameEvent.Condition.ITEM_AVAILABLE, "Hay objetos disponibles", "Nombre del objeto");
+                    } else {
+                        chooseCondition(event,
+                                new GameEvent.Condition[]{GameEvent.Condition.VARIABLE_EQUALS, GameEvent.Condition.VARIABLE_NOT_EQUALS,
+                                        GameEvent.Condition.VARIABLE_GREATER, GameEvent.Condition.VARIABLE_LESS,
+                                        GameEvent.Condition.VARIABLE_AT_LEAST, GameEvent.Condition.VARIABLE_AT_MOST},
+                                new String[]{"Es igual a", "Es distinto de", "Es mayor que", "Es menor que", "Es al menos", "Es como máximo"},
+                                "Nombre de variable", true);
                     }
-                    EditText key = editText(event.getConditionKey().isEmpty() ? "llave" : event.getConditionKey(),
-                            chosen == GameEvent.Condition.ITEM_AVAILABLE ? "Nombre del objeto" : "Nombre de bandera o variable");
-                    key.setSingleLine(true);
-                    new AlertDialog.Builder(this).setTitle(choices[selected]).setView(key)
-                            .setNegativeButton("Cancelar", null)
-                            .setPositiveButton("Aplicar", (ignored, which) -> {
-                                String name = key.getText().toString().trim();
-                                if (name.isEmpty()) name = "llave";
-                                event.setCondition(chosen, name);
-                                persistProject(); showEditor(4);
-                            }).show();
+                }).show();
+    }
+
+    private void chooseCondition(GameEvent event, GameEvent.Condition[] conditions, String[] labels, String hint) {
+        chooseCondition(event, conditions, labels, hint, false);
+    }
+
+    private void chooseCondition(GameEvent event, GameEvent.Condition[] conditions, String[] labels, String hint,
+                                 boolean numericComparison) {
+        new AlertDialog.Builder(this).setTitle(numericComparison ? "Comparar variable" : "Elegir condición")
+                .setItems(labels, (dialog, selected) -> {
+                    GameEvent.Condition condition = conditions[selected];
+                    if (numericComparison) promptVariableComparison(event, condition, labels[selected]);
+                    else promptConditionKey(event, condition, labels[selected], hint);
+                }).setNegativeButton("Volver", null).show();
+    }
+
+    private void promptConditionKey(GameEvent event, GameEvent.Condition condition, String title, String hint) {
+        EditText key = editText(event.getConditionKey().isEmpty() ? "llave" : event.getConditionKey(), hint);
+        key.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle(title).setView(key).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Aplicar", (ignored, which) -> {
+                    String name = key.getText().toString().trim();
+                    if (name.isEmpty()) name = "llave";
+                    event.setCondition(condition, name);
+                    persistProject(); showEditor(4);
+                }).show();
+    }
+
+    private void promptVariableComparison(GameEvent event, GameEvent.Condition condition, String operator) {
+        LinearLayout form = column();
+        EditText variable = editText(event.getConditionKey().isEmpty() ? "puntos" : event.getConditionKey(), "Variable numérica");
+        variable.setSingleLine(true);
+        EditText expected = editText(String.valueOf(event.getConditionValue()), "Valor · −32768 a 32767");
+        expected.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        expected.setSingleLine(true);
+        form.addView(variable, spaced(0, 4, 0, 8));
+        form.addView(expected);
+        new AlertDialog.Builder(this).setTitle(operator).setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Aplicar", (dialog, which) -> {
+                    String name = variable.getText().toString().trim();
+                    if (name.isEmpty()) name = "puntos";
+                    int value = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, number(expected.getText().toString(), 0)));
+                    event.setCondition(condition, name, value);
+                    persistProject(); showEditor(4);
                 }).show();
     }
 
@@ -2032,7 +2077,10 @@ public final class MainActivity extends Activity {
             default: action = "acción"; break;
         }
         String summary = trigger + "  →  " + action;
-        if (event.getCondition() != GameEvent.Condition.NONE) summary += "  ·  " + conditionLabel(event.getCondition()) + " " + event.getConditionKey();
+        if (event.getCondition() != GameEvent.Condition.NONE) {
+            summary += "  ·  " + conditionLabel(event.getCondition()) + " " + event.getConditionKey();
+            if (event.getCondition().comparesVariable()) summary += " " + event.getConditionValue();
+        }
         return summary;
     }
 
@@ -2043,6 +2091,12 @@ public final class MainActivity extends Activity {
             case VARIABLE_NONZERO: return "variable distinta de cero:";
             case VARIABLE_ZERO: return "variable igual a cero:";
             case ITEM_AVAILABLE: return "objeto disponible:";
+            case VARIABLE_EQUALS: return "variable igual a";
+            case VARIABLE_NOT_EQUALS: return "variable distinta de";
+            case VARIABLE_GREATER: return "variable mayor que";
+            case VARIABLE_LESS: return "variable menor que";
+            case VARIABLE_AT_LEAST: return "variable al menos";
+            case VARIABLE_AT_MOST: return "variable como máximo";
             default: return "siempre";
         }
     }
