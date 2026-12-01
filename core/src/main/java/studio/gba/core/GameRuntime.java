@@ -21,6 +21,8 @@ public final class GameRuntime {
     private String savedSceneId;
     private String lastMessage = "";
     private boolean battleRequested;
+    private int lastToneFrequencyHz;
+    private int lastToneDurationFrames;
 
     public GameRuntime(GameProject project) {
         this.project = project;
@@ -35,6 +37,8 @@ public final class GameRuntime {
     public String getVariable(String name) { return variables.getOrDefault(name, ""); }
     public int getItemCount(String name) { return inventory.getOrDefault(name, 0); }
     public List<String> getParty() { return new ArrayList<>(party); }
+    public int getLastToneFrequencyHz() { return lastToneFrequencyHz; }
+    public int getLastToneDurationFrames() { return lastToneDurationFrames; }
     public boolean consumeBattleRequest() { boolean requested = battleRequested; battleRequested = false; return requested; }
 
     /** Restores the last SAVE_GAME event in this in-memory simulation. */
@@ -133,6 +137,15 @@ public final class GameRuntime {
                 savedObjectPositions.clear();
                 for (GameScene scene : project.getScenes()) for (GameObject object : scene.getObjects()) {
                     savedObjectPositions.put(object.getId(), new int[]{object.getX(), object.getY()});
+                }
+                break;
+            case PLAY_TONE:
+                String[] tone = event.getValue().split(",");
+                if (tone.length == 2) {
+                    try {
+                        lastToneFrequencyHz = Math.max(65, Math.min(2000, Integer.parseInt(tone[0].trim())));
+                        lastToneDurationFrames = Math.max(1, Math.min(15, Integer.parseInt(tone[1].trim())));
+                    } catch (NumberFormatException ignored) { /* El exportador marca como no compatible un tono inválido. */ }
                 }
                 break;
         }

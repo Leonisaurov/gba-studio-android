@@ -16,7 +16,7 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 
 ## Etapa 4 — Audio y partidas guardadas
 
-**Primera capa de guardado implementada y ejecutada en mGBA.** El evento Guardar partida escribe una firma, checksum FNV-1a, escena, posición del héroe y hasta 32 banderas/variables en SRAM de 32 KiB. Al reiniciar, el runtime valida y recupera el estado; el arnés también corrompe un byte y confirma que vuelve a la escena inicial. Siguen pendientes audio, autosave, inventario persistente y pruebas en un cartucho/emulador Android.
+**Primera capa de audio y guardado implementada y ejecutada en mGBA.** Un evento programa tonos cuadrados en el canal 1 y su duración; el arnés recoge muestras PCM no nulas del núcleo. Guardar partida escribe firma, checksum FNV-1a, escena, posición del héroe y hasta 32 banderas/variables en SRAM de 32 KiB. Al reiniciar, el runtime valida y recupera el estado; el arnés también corrompe un byte y confirma que vuelve a la escena inicial. Siguen pendientes música, muestras, autosave, inventario persistente y pruebas en un cartucho/emulador Android.
 
 ## Etapa 5 — Release y compatibilidad
 

@@ -22,6 +22,8 @@ public final class RomHarness {
                 GameEvent.Action.SET_VARIABLE, "A", "7", "", "puntos"));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.SAVE_GAME, "START", "", ""));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.PLAY_TONE, "A", "440,12", ""));
         GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 96);
         hero.setColor("#00FF00");
         hero.setSpritePixels("C2011111" + "11111111".repeat(7));
@@ -60,7 +62,7 @@ public final class RomHarness {
         int firstScene = 0x10000 + 8 + GbaRomExporter.MAX_TILES * 36;
         check(read16(rom, firstScene + 2) == 2, "La escena inicial incluye sus dos objetos.");
         check(read16(rom, firstScene + 4) == 1, "La transición de portal se compila.");
-        check(read16(rom, firstScene + 6) == 3, "El inicio, el botón y el guardado se compilan en el encabezado de escena.");
+        check(read16(rom, firstScene + 6) == 4, "El inicio, el botón, el guardado y el tono se compilan en la escena.");
         int transition = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 120;
         check(read16(rom, transition) == 1 && read16(rom, transition + 2) == 1,
                 "El portal apunta al objeto y escena de destino correctos.");
@@ -102,12 +104,18 @@ public final class RomHarness {
                         && (rom[saveEvent + 1] & 0xFF) == GameEvent.Action.SAVE_GAME.ordinal()
                         && (rom[saveEvent + 2] & 0xFF) == (1 << 3),
                 "El evento START de guardado se serializa para el runtime SRAM.");
+        int toneEvent = saveEvent + 80;
+        check((rom[toneEvent + 1] & 0xFF) == GameEvent.Action.PLAY_TONE.ordinal()
+                        && read16(rom, toneEvent + 8) == 1751
+                        && read16(rom, toneEvent + 10) == 12,
+                "El efecto de 440 Hz se convierte al registro de frecuencia y duración GBA.");
         check((rom[0x04] & 0xFF) == 0x24 && (rom[0x05] & 0xFF) == 0xFF,
                 "El encabezado lleva el logo GBA requerido.");
         check(rom[0xC0] != 0 || rom[0xC1] != 0, "La ROM incluye el runtime ARM7TDMI compilado.");
         if (args.length > 0) Files.write(Path.of(args[0]), rom);
         if (args.length > 1) Files.write(Path.of(args[1]), physicsRom(exporter));
         if (args.length > 2) Files.write(Path.of(args[2]), saveRom(exporter));
+        if (args.length > 3) Files.write(Path.of(args[3]), audioRom(exporter));
 
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
@@ -169,6 +177,14 @@ public final class RomHarness {
         project.getScenes().add(second);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM SRAM debe pasar su autovalidación.");
+        return rom;
+    }
+    private static byte[] audioRom(GbaRomExporter exporter) {
+        GameProject project = GameProject.blank("Audio Test");
+        project.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.PLAY_TONE, "A", "440,15", ""));
+        byte[] rom = exporter.exportProject(project);
+        check(exporter.validate(rom).isEmpty(), "La ROM de audio debe pasar su autovalidación.");
         return rom;
     }
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

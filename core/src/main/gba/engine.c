@@ -22,6 +22,12 @@
 #define REG_DISPCNT (*(volatile uint16_t*) 0x04000000u)
 #define REG_VCOUNT  (*(volatile uint16_t*) 0x04000006u)
 #define REG_KEYINPUT (*(volatile uint16_t*) 0x04000130u)
+#define REG_SOUNDCNT_L (*(volatile uint16_t*) 0x04000080u)
+#define REG_SOUNDCNT_H (*(volatile uint16_t*) 0x04000082u)
+#define REG_SOUNDCNT_X (*(volatile uint16_t*) 0x04000084u)
+#define REG_SOUND1CNT_L (*(volatile uint16_t*) 0x04000060u)
+#define REG_SOUND1CNT_H (*(volatile uint16_t*) 0x04000062u)
+#define REG_SOUND1CNT_X (*(volatile uint16_t*) 0x04000064u)
 #define VRAM ((volatile uint16_t*) 0x06000000u)
 
 enum { OBJECT_HERO = 0, OBJECT_PLATFORM = 3, OBJECT_PORTAL = 5 };
@@ -34,7 +40,8 @@ enum {
     ACTION_MOVE_OBJECT = 4,
     ACTION_SET_VARIABLE = 8,
     ACTION_ADD_VARIABLE = 9,
-    ACTION_SAVE_GAME = 10
+    ACTION_SAVE_GAME = 10,
+    ACTION_PLAY_TONE = 11
 };
 enum {
     KEY_A = 1u << 0,
@@ -413,6 +420,18 @@ static void savePersistentGame(unsigned sceneIndex, const struct SceneObject* ob
     for (unsigned i = 0; i < 4; ++i) SRAM[i] = bytes[i];
 }
 
+static void playTone(unsigned frequencyRegister, unsigned durationFrames) {
+    if (frequencyRegister == 0 || frequencyRegister > 2047 || durationFrames == 0) return;
+    unsigned lengthUnits = durationFrames * 4u;
+    if (lengthUnits > 64) lengthUnits = 64;
+    REG_SOUNDCNT_X = 0x0080;
+    REG_SOUNDCNT_L = 0x1177;
+    REG_SOUNDCNT_H = 0x0002;
+    REG_SOUND1CNT_L = 0;
+    REG_SOUND1CNT_H = (uint16_t) (0xF080u | (64u - lengthUnits));
+    REG_SOUND1CNT_X = (uint16_t) (0xC000u | (frequencyRegister & 0x07FFu));
+}
+
 static struct RuntimeValue* runtimeValue(struct RuntimeValue* values, uint32_t keyHash, int create) {
     if (keyHash == 0) keyHash = 1;
     struct RuntimeValue* empty = 0;
@@ -442,6 +461,8 @@ static int applyEvent(const struct GameData* game, unsigned* sceneIndex,
                 ? event->valueX : value->value + event->valueX;
     } else if (event->action == ACTION_SAVE_GAME) {
         savePersistentGame(*sceneIndex, objects, *count, *heroIndex, values);
+    } else if (event->action == ACTION_PLAY_TONE) {
+        playTone((unsigned) event->valueX, (unsigned) event->valueY);
     } else if (event->action == ACTION_MOVE_OBJECT) {
         if (event->objectIndex >= *count) return 0;
         struct SceneObject* object = &objects[event->objectIndex];

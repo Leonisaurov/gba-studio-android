@@ -97,7 +97,7 @@ public final class GbaRomExporter {
             }
         }
         if (hasVolatileState && !hasSaveEvent) warnings.add("Las banderas y variables aún son temporales: añade un bloque «Guardar partida» para persistir la escena, la posición del héroe y hasta 32 valores en SRAM.");
-        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites, animaciones de caminata simples, mapas, colisiones sólidas, física básica de plataformas y guardado SRAM por evento. Faltan físicas y animaciones avanzadas, audio, guardado automático, tablas de datos, combate e inventario.");
+        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites, animaciones simples, mapas, física básica, tonos cuadrados por evento y guardado SRAM. Faltan música, muestras de audio, físicas y animaciones avanzadas, guardado automático, tablas de datos, combate e inventario.");
         return warnings;
     }
 
@@ -246,6 +246,9 @@ public final class GbaRomExporter {
             case ADD_VARIABLE:
             case SAVE_GAME:
                 break;
+            case PLAY_TONE:
+                if (toneParameters(event.getValue()) == null) return false;
+                break;
             case GO_TO_SCENE:
                 if (findSceneIndex(project.getScenes(), event.getValue()) < 0) return false;
                 break;
@@ -274,10 +277,11 @@ public final class GbaRomExporter {
         int targetScene = event.getAction() == GameEvent.Action.GO_TO_SCENE ? findSceneIndex(scenes, event.getValue()) : -1;
         rom[offset + 5] = (byte) (targetScene < 0 ? 0xFF : targetScene);
         int[] movement = event.getAction() == GameEvent.Action.MOVE_OBJECT ? delta(event.getValue()) : null;
+        int[] tone = event.getAction() == GameEvent.Action.PLAY_TONE ? toneParameters(event.getValue()) : null;
         int number = event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
-                ? parseInteger(event.getValue()) : 0;
+                ? parseInteger(event.getValue()) : tone == null ? 0 : tone[0];
         write16(rom, offset + 8, movement == null ? number : movement[0]);
-        write16(rom, offset + 10, movement == null ? 0 : movement[1]);
+        write16(rom, offset + 10, movement != null ? movement[1] : tone == null ? 0 : tone[1]);
         String key = event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
                 ? event.getValue() : event.getObjectId();
         write32(rom, offset + 12, hash(key));
@@ -312,6 +316,16 @@ public final class GbaRomExporter {
     private static int parseInteger(String value) {
         try { return Integer.parseInt(value.trim()); }
         catch (RuntimeException invalid) { return 0; }
+    }
+
+    private static int[] toneParameters(String value) {
+        if (value == null) return null;
+        String[] parts = value.split(",", -1);
+        if (parts.length != 2) return null;
+        int hz = parseInteger(parts[0]);
+        int frames = parseInteger(parts[1]);
+        if (hz < 65 || hz > 2000 || frames < 1 || frames > 15) return null;
+        return new int[]{2048 - 131072 / hz, frames};
     }
 
     private static int hash(String value) {

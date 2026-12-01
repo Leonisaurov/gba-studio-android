@@ -28,6 +28,7 @@ public final class RuntimeHarness {
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.GIVE_ITEM, "A", "2", "", "Hierba"));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_CREATURE, "A", "", "", "Zorro"));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SAVE_GAME, "A", "", ""));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.PLAY_TONE, "A", "440,6", ""));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.SHOW_TEXT, portal.getId(), "", "Un portal brillante."));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.GO_TO_SCENE, portal.getId(), next.getId(), ""));
 
@@ -49,6 +50,8 @@ public final class RuntimeHarness {
                         && "7".equals(runtime.getVariable("puntos")) && runtime.getItemCount("Hierba") == 2
                         && runtime.getParty().contains("Zorro") && hero.getX() == 8,
                 "Guardar y restaurar debe recuperar escena, variables, inventario, equipo y posición.");
+        check(runtime.getLastToneFrequencyHz() == 440 && runtime.getLastToneDurationFrames() == 6,
+                "El simulador de eventos debe conservar el tono y su duración.");
 
         ProjectValidator validator = new ProjectValidator();
         hero.setX(GameProject.SCREEN_WIDTH + 1);

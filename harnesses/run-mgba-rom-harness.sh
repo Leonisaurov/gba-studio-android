@@ -8,6 +8,7 @@ HOST_BUILD="$BUILD_DIR/mgba-core"
 ROM_FILE="$BUILD_DIR/two-scenes.gba"
 PHYSICS_ROM_FILE="$BUILD_DIR/platformer-physics.gba"
 SAVE_ROM_FILE="$BUILD_DIR/sram-save.gba"
+AUDIO_ROM_FILE="$BUILD_DIR/tone-audio.gba"
 CMAKE_BIN=${CMAKE_BIN:-cmake}
 
 if ! command -v "$CMAKE_BIN" >/dev/null 2>&1; then
@@ -23,7 +24,7 @@ fi
 mkdir -p "$BUILD_DIR"
 "$ROOT_DIR/harnesses/run-harnesses.sh" >/dev/null
 java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" \
-    studio.gba.harness.RomHarness "$ROM_FILE" "$PHYSICS_ROM_FILE" "$SAVE_ROM_FILE"
+    studio.gba.harness.RomHarness "$ROM_FILE" "$PHYSICS_ROM_FILE" "$SAVE_ROM_FILE" "$AUDIO_ROM_FILE"
 
 "$CMAKE_BIN" -S "$SOURCE_DIR" -B "$HOST_BUILD" \
     -DLIBMGBA_ONLY=ON -DDISABLE_DEPS=ON -DM_CORE_GBA=ON -DM_CORE_GB=OFF \
@@ -43,3 +44,7 @@ cc -O2 -I"$SOURCE_DIR/include" -I"$HOST_BUILD/include" \
     "$ROOT_DIR/harnesses/MgbaSaveHarness.c" "$HOST_BUILD/libmgba_core.a" \
     -lm -lpthread -ldl -o "$BUILD_DIR/mgba-save-harness"
 "$BUILD_DIR/mgba-save-harness" "$SAVE_ROM_FILE"
+cc -O2 -I"$SOURCE_DIR/include" -I"$HOST_BUILD/include" \
+    "$ROOT_DIR/harnesses/MgbaAudioHarness.c" "$HOST_BUILD/libmgba_core.a" \
+    -lm -lpthread -ldl -o "$BUILD_DIR/mgba-audio-harness"
+"$BUILD_DIR/mgba-audio-harness" "$AUDIO_ROM_FILE"

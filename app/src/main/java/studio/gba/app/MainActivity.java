@@ -1279,7 +1279,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM compila sprites, tiles, colisiones, diálogos y eventos; incluye física básica, dos fotogramas de caminata y guardado SRAM al ejecutar el bloque Guardar partida. Faltan audio, condiciones, combate e inventario; el informe marca cada límite antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM compila sprites, tiles, colisiones, diálogos y eventos; incluye tonos, física básica, dos fotogramas de caminata y guardado SRAM por bloque. Faltan música, condiciones, combate e inventario; el informe marca cada límite antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -1311,6 +1311,7 @@ public final class MainActivity extends Activity {
                 "Al pulsar A → definir variable",
                 "Al pulsar A → sumar a variable",
             "Al pulsar A → mostrar diálogo",
+            "Al pulsar A → reproducir tono",
             "Al pulsar START → guardar partida"
         };
         new AlertDialog.Builder(this).setTitle("Elige un bloque").setItems(choices, (dialog, which) -> {
@@ -1340,6 +1341,8 @@ public final class MainActivity extends Activity {
                 promptEventVariable(scene, GameEvent.Action.ADD_VARIABLE);
             } else if (which == 10) {
                 promptEventText(scene, GameEvent.Trigger.BUTTON, GameEvent.Action.SHOW_TEXT, "A", "");
+            } else if (which == 11) {
+                promptEventTone(scene);
             } else {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                         GameEvent.Action.SAVE_GAME, "START", "", ""));
@@ -1364,6 +1367,24 @@ public final class MainActivity extends Activity {
                     if (variable.isEmpty()) variable = "puntos";
                     if (amount.isEmpty()) amount = "1";
                     scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, action, "A", amount, "", variable));
+                    persistProject(); showEditor(4);
+                }).show();
+    }
+
+    private void promptEventTone(GameScene scene) {
+        LinearLayout form = column();
+        EditText frequency = numericEditText("440", "Frecuencia · 65–2000 Hz");
+        EditText duration = numericEditText("8", "Duración · 1–15 cuadros");
+        form.addView(frequency, spaced(0, 4, 0, 8));
+        form.addView(duration);
+        form.addView(text("Usa el canal de tono del GBA; cada cuadro dura cerca de 1/60 s.", 11, MUTED, false), spaced(0, 8, 0, 0));
+        new AlertDialog.Builder(this).setTitle("Efecto de tono")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar bloque", (dialog, which) -> {
+                    int hz = Math.max(65, Math.min(2000, number(frequency.getText().toString(), 440)));
+                    int frames = Math.max(1, Math.min(15, number(duration.getText().toString(), 8)));
+                    scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                            GameEvent.Action.PLAY_TONE, "A", hz + "," + frames, ""));
                     persistProject(); showEditor(4);
                 }).show();
     }
@@ -1712,6 +1733,7 @@ public final class MainActivity extends Activity {
             case SET_VARIABLE: action = "definir variable"; break;
             case ADD_VARIABLE: action = "sumar a variable"; break;
             case SAVE_GAME: action = "guardar partida en SRAM"; break;
+            case PLAY_TONE: action = "reproducir tono"; break;
             default: action = "acción"; break;
         }
         return trigger + "  →  " + action;
