@@ -8,6 +8,7 @@ import java.util.UUID;
 public final class GameProject {
     public static final int SCREEN_WIDTH = 240;
     public static final int SCREEN_HEIGHT = 160;
+    public static final int MAX_TILES = 64;
 
     public enum Template { BLANK, CREATURE_RPG, PLATFORMER, PUZZLE }
 
@@ -17,6 +18,7 @@ public final class GameProject {
     private Template template;
     private final List<GameScene> scenes = new ArrayList<>();
     private final List<GameDataTable> dataTables = new ArrayList<>();
+    private final List<GameTile> tiles = new ArrayList<>();
 
     public GameProject(String id, String name, String startSceneId) {
         this(id, name, startSceneId, Template.BLANK);
@@ -82,6 +84,7 @@ public final class GameProject {
     public void setTemplate(Template template) { if (template != null) this.template = template; }
     public List<GameScene> getScenes() { return scenes; }
     public List<GameDataTable> getDataTables() { return dataTables; }
+    public List<GameTile> getTiles() { return tiles; }
 
     public GameScene findScene(String sceneId) {
         for (GameScene scene : scenes) if (scene.getId().equals(sceneId)) return scene;

@@ -4,25 +4,35 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /** Compila las escenas editables en una ROM GBA con runtime ARM7TDMI. */
 public final class GbaRomExporter {
     public static final int HEADER_SIZE = 0xC0;
-    public static final int MIN_ROM_SIZE = 512 * 1024;
+    public static final int MIN_ROM_SIZE = 1024 * 1024;
     public static final int GAME_DATA_OFFSET = 0x10000;
     public static final int MAX_SCENES = 64;
     public static final int MAX_OBJECTS = 128;
     public static final int MAX_TRANSITIONS = 64;
+    public static final int MAX_EVENTS = 32;
+    public static final int MAX_TILES = GameProject.MAX_TILES;
     private static final int SCENE_HEADER_SIZE = 8;
     private static final int OBJECT_SIZE = 48;
     private static final int TRANSITION_SIZE = 4;
+    private static final int TILE_DATA_SIZE = 36;
+    private static final int EVENT_DATA_SIZE = 80;
     private static final int SCENE_STRIDE = SCENE_HEADER_SIZE
-            + MAX_OBJECTS * OBJECT_SIZE + MAX_TRANSITIONS * TRANSITION_SIZE;
+            + MAX_OBJECTS * OBJECT_SIZE + MAX_TRANSITIONS * TRANSITION_SIZE + GameScene.TILE_MAP_CELLS
+            + MAX_EVENTS * EVENT_DATA_SIZE;
     private static final int TRANSITIONS_OFFSET = SCENE_HEADER_SIZE + MAX_OBJECTS * OBJECT_SIZE;
-    private static final int GAME_DATA_SIZE = 4 + MAX_SCENES * SCENE_STRIDE;
+    private static final int TILE_MAP_OFFSET = TRANSITIONS_OFFSET + MAX_TRANSITIONS * TRANSITION_SIZE;
+    private static final int EVENTS_OFFSET = TILE_MAP_OFFSET + GameScene.TILE_MAP_CELLS;
+    private static final int SCENES_OFFSET = 8 + MAX_TILES * TILE_DATA_SIZE;
+    private static final int GAME_DATA_SIZE = SCENES_OFFSET + MAX_SCENES * SCENE_STRIDE;
     private static final byte[] NINTENDO_LOGO = hex(
             "24 FF AE 51 69 9A A2 21 3D 84 82 0A 84 E4 09 AD " +
             "11 24 8B 98 C0 81 7F 21 A3 52 BE 19 93 09 CE 20 " +
@@ -51,6 +61,7 @@ public final class GbaRomExporter {
         validateProject(project);
         GameProject oneScene = new GameProject(project.getId(), project.getName(), scene.getId(), project.getTemplate());
         oneScene.getScenes().add(scene);
+        oneScene.getTiles().addAll(project.getTiles());
         return buildRom(oneScene, oneScene.getScenes(), scene);
     }
 
@@ -61,35 +72,37 @@ public final class GbaRomExporter {
         if (!project.getDataTables().isEmpty()) {
             warnings.add("Las tablas de datos se conservan en el proyecto editable, pero todavía no se incorporan a la ROM.");
         }
+        boolean hasVolatileState = false;
         for (GameScene scene : project.getScenes()) {
             int heroCount = 0;
             for (GameObject object : scene.getObjects()) if (object.getKind() == GameObject.Kind.HERO) heroCount++;
             if (heroCount > 1) warnings.add("En «" + scene.getName() + "» solo se mueve el primer objeto de tipo Héroe.");
             for (GameEvent event : scene.getEvents()) {
-                if (event.getTrigger() == GameEvent.Trigger.INTERACT
-                        && event.getAction() == GameEvent.Action.GO_TO_SCENE) {
-                    if (!event.getTargetId().isEmpty()) {
-                        GameObject target = scene.findObject(event.getTargetId());
-                        if (target != null && target.getKind() == GameObject.Kind.PORTAL) continue;
-                    } else {
-                        boolean hasPortal = false;
-                        for (GameObject object : scene.getObjects()) hasPortal |= object.getKind() == GameObject.Kind.PORTAL;
-                        if (hasPortal) continue;
-                    }
+                if (event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
+                        || event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE) {
+                    hasVolatileState = true;
                 }
+                if (isPortalTransition(scene, event) || isRuntimeEventSupported(scene, project, event)) continue;
                 warnings.add("La ROM aún no ejecuta eventos " + event.getTrigger() + " → " + event.getAction()
                         + " de «" + scene.getName() + "».");
                 break;
             }
+            for (GameEvent event : scene.getEvents()) {
+                if (event.getAction() == GameEvent.Action.SHOW_TEXT && event.getText().length() > 63) {
+                    warnings.add("Un diálogo de «" + scene.getName() + "» se recortará a 63 caracteres en la ROM.");
+                    break;
+                }
+            }
         }
-        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites 8×8; mapas de tiles, colisiones, físicas y animaciones aún no se compilan.");
+        if (hasVolatileState) warnings.add("Las banderas y variables se guardan solo en memoria durante la partida; faltan condiciones y guardado persistente.");
+        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites, mapas, colisiones sólidas, diálogos, transiciones y un conjunto de eventos. Física avanzada, animaciones, audio, guardado, tablas de datos, combate e inventario aún no se compilan.");
         return warnings;
     }
 
     public List<String> validate(byte[] rom) {
         List<String> issues = new ArrayList<>();
         if (rom == null || rom.length < MIN_ROM_SIZE) {
-            issues.add("La ROM debe medir al menos 512 KiB para incluir el runtime y las escenas con sprites.");
+            issues.add("La ROM debe medir al menos 1 MiB para incluir el runtime, mapas, atlas y eventos.");
             return issues;
         }
         if ((rom.length & (rom.length - 1)) != 0) issues.add("El tamaño ROM debe ser una potencia de dos.");
@@ -127,17 +140,25 @@ public final class GbaRomExporter {
         write16(rom, GAME_DATA_OFFSET, scenes.size());
         int startIndex = scenes.indexOf(start);
         write16(rom, GAME_DATA_OFFSET + 2, Math.max(0, startIndex));
+        write16(rom, GAME_DATA_OFFSET + 4, project.getTiles().size());
+        for (int i = 0; i < project.getTiles().size(); i++) {
+            GameTile tile = project.getTiles().get(i);
+            int tileOffset = GAME_DATA_OFFSET + 8 + i * TILE_DATA_SIZE;
+            write16(rom, tileOffset, gbaColor(tile.getColor()));
+            write16(rom, tileOffset + 2, tile.isSolid() ? 1 : 0);
+            writeSprite(rom, tileOffset + 4, tile.getSpritePixels());
+        }
         for (int i = 0; i < scenes.size(); i++) writeScene(rom, project, scenes, i, scenes.get(i));
         return rom;
     }
 
     private static void writeScene(byte[] rom, GameProject project, List<GameScene> scenes, int index, GameScene scene) {
-        int offset = GAME_DATA_OFFSET + 4 + index * SCENE_STRIDE;
+        int offset = GAME_DATA_OFFSET + SCENES_OFFSET + index * SCENE_STRIDE;
         write16(rom, offset, gbaColor(scene.getBackgroundColor()));
         write16(rom, offset + 2, scene.getObjects().size());
         int transitionCount = 0;
         for (GameEvent event : scene.getEvents()) {
-            if (event.getTrigger() == GameEvent.Trigger.INTERACT && event.getAction() == GameEvent.Action.GO_TO_SCENE) transitionCount++;
+            if (isPortalTransition(scene, event)) transitionCount++;
         }
         write16(rom, offset + 4, transitionCount);
         for (int i = 0; i < scene.getObjects().size(); i++) {
@@ -152,22 +173,34 @@ public final class GbaRomExporter {
             write16(rom, objectOffset + 12, object.getKind() == GameObject.Kind.HERO
                     ? Math.max(1, Math.min(8, object.getSpeed())) : 0);
             write16(rom, objectOffset + 14, 0);
-            String pixels = object.getSpritePixels();
-            for (int pixel = 0; pixel < 64; pixel += 2) {
-                int low = Character.digit(pixels.charAt(pixel), 16);
-                int high = Character.digit(pixels.charAt(pixel + 1), 16);
-                rom[objectOffset + 16 + pixel / 2] = (byte) (low | (high << 4));
-            }
+            writeSprite(rom, objectOffset + 16, object.getSpritePixels());
         }
         int transitionIndex = 0;
         for (GameEvent event : scene.getEvents()) {
-            if (event.getTrigger() != GameEvent.Trigger.INTERACT || event.getAction() != GameEvent.Action.GO_TO_SCENE) continue;
+            if (!isPortalTransition(scene, event)) continue;
             int objectIndex = findObjectIndex(scene, event.getTargetId());
             int sceneIndex = findSceneIndex(scenes, event.getValue());
             if (sceneIndex < 0) throw new IllegalArgumentException("Una transición apunta a una escena que no existe.");
             int transitionOffset = offset + TRANSITIONS_OFFSET + transitionIndex++ * TRANSITION_SIZE;
             write16(rom, transitionOffset, objectIndex < 0 ? 0xFFFF : objectIndex);
             write16(rom, transitionOffset + 2, sceneIndex);
+        }
+        for (int cell = 0; cell < GameScene.TILE_MAP_CELLS; cell++) {
+            rom[offset + TILE_MAP_OFFSET + cell] = (byte) scene.getTileMap()[cell];
+        }
+        int eventIndex = 0;
+        for (GameEvent event : scene.getEvents()) {
+            if (isPortalTransition(scene, event) || !isRuntimeEventSupported(scene, project, event)) continue;
+            writeEvent(rom, offset + EVENTS_OFFSET + eventIndex++ * EVENT_DATA_SIZE, scene, scenes, event);
+        }
+        write16(rom, offset + 6, eventIndex);
+    }
+
+    private static void writeSprite(byte[] rom, int offset, String pixels) {
+        for (int pixel = 0; pixel < 64; pixel += 2) {
+            int low = Character.digit(pixels.charAt(pixel), 16);
+            int high = Character.digit(pixels.charAt(pixel + 1), 16);
+            rom[offset + pixel / 2] = (byte) (low | (high << 4));
         }
     }
 
@@ -182,6 +215,108 @@ public final class GbaRomExporter {
     private static int findSceneIndex(List<GameScene> scenes, String id) {
         for (int i = 0; i < scenes.size(); i++) if (scenes.get(i).getId().equals(id)) return i;
         return -1;
+    }
+
+    private static boolean isPortalTransition(GameScene scene, GameEvent event) {
+        if (event.getTrigger() != GameEvent.Trigger.INTERACT || event.getAction() != GameEvent.Action.GO_TO_SCENE) return false;
+        if (!event.getTargetId().isEmpty()) {
+            GameObject target = scene.findObject(event.getTargetId());
+            return target != null && target.getKind() == GameObject.Kind.PORTAL;
+        }
+        for (GameObject object : scene.getObjects()) if (object.getKind() == GameObject.Kind.PORTAL) return true;
+        return false;
+    }
+
+    private static boolean isRuntimeEventSupported(GameScene scene, GameProject project, GameEvent event) {
+        switch (event.getAction()) {
+            case SHOW_TEXT:
+            case SET_FLAG:
+            case TOGGLE_FLAG:
+            case MOVE_OBJECT:
+            case SET_VARIABLE:
+            case ADD_VARIABLE:
+                break;
+            case GO_TO_SCENE:
+                if (findSceneIndex(project.getScenes(), event.getValue()) < 0) return false;
+                break;
+            default:
+                return false;
+        }
+        if (event.getTrigger() == GameEvent.Trigger.BUTTON && buttonMask(event.getTargetId()) == 0) return false;
+        if (event.getTrigger() == GameEvent.Trigger.INTERACT && !event.getTargetId().isEmpty()
+                && scene.findObject(event.getTargetId()) == null) return false;
+        if (event.getAction() == GameEvent.Action.MOVE_OBJECT) {
+            String objectId = event.getObjectId().isEmpty() ? event.getTargetId() : event.getObjectId();
+            if (findObjectIndex(scene, objectId) < 0 || delta(event.getValue()) == null) return false;
+        }
+        return true;
+    }
+
+    private static void writeEvent(byte[] rom, int offset, GameScene scene, List<GameScene> scenes, GameEvent event) {
+        rom[offset] = (byte) event.getTrigger().ordinal();
+        rom[offset + 1] = (byte) event.getAction().ordinal();
+        rom[offset + 2] = (byte) buttonMask(event.getTargetId());
+        int targetObject = event.getTrigger() == GameEvent.Trigger.INTERACT ? findObjectIndex(scene, event.getTargetId()) : -1;
+        int object = event.getAction() == GameEvent.Action.MOVE_OBJECT
+                ? findObjectIndex(scene, event.getObjectId().isEmpty() ? event.getTargetId() : event.getObjectId()) : -1;
+        rom[offset + 3] = (byte) (targetObject < 0 ? 0xFF : targetObject);
+        rom[offset + 4] = (byte) (object < 0 ? 0xFF : object);
+        int targetScene = event.getAction() == GameEvent.Action.GO_TO_SCENE ? findSceneIndex(scenes, event.getValue()) : -1;
+        rom[offset + 5] = (byte) (targetScene < 0 ? 0xFF : targetScene);
+        int[] movement = event.getAction() == GameEvent.Action.MOVE_OBJECT ? delta(event.getValue()) : null;
+        int number = event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
+                ? parseInteger(event.getValue()) : 0;
+        write16(rom, offset + 8, movement == null ? number : movement[0]);
+        write16(rom, offset + 10, movement == null ? 0 : movement[1]);
+        String key = event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
+                ? event.getValue() : event.getObjectId();
+        write32(rom, offset + 12, hash(key));
+        if (event.getAction() == GameEvent.Action.SHOW_TEXT) {
+            byte[] text = asciiText(event.getText());
+            System.arraycopy(text, 0, rom, offset + 16, Math.min(63, text.length));
+        }
+    }
+
+    private static int buttonMask(String name) {
+        if (name == null) return 0;
+        switch (name.trim().toUpperCase(Locale.ROOT)) {
+            case "A": return 1 << 0;
+            case "B": return 1 << 1;
+            case "SELECT": return 1 << 2;
+            case "START": return 1 << 3;
+            case "RIGHT": return 1 << 4;
+            case "LEFT": return 1 << 5;
+            case "UP": return 1 << 6;
+            case "DOWN": return 1 << 7;
+            default: return 0;
+        }
+    }
+
+    private static int[] delta(String value) {
+        String[] parts = value.split(",");
+        if (parts.length != 2) return null;
+        try { return new int[]{Integer.parseInt(parts[0].trim()), Integer.parseInt(parts[1].trim())}; }
+        catch (NumberFormatException invalid) { return null; }
+    }
+
+    private static int parseInteger(String value) {
+        try { return Integer.parseInt(value.trim()); }
+        catch (RuntimeException invalid) { return 0; }
+    }
+
+    private static int hash(String value) {
+        int result = 0x811C9DC5;
+        for (byte part : value.getBytes(StandardCharsets.UTF_8)) {
+            result ^= part & 0xFF;
+            result *= 0x01000193;
+        }
+        return result;
+    }
+
+    private static byte[] asciiText(String text) {
+        String normalized = Normalizer.normalize(text == null ? "" : text, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").toUpperCase(Locale.ROOT);
+        return normalized.getBytes(StandardCharsets.US_ASCII);
     }
 
     private static void validateProject(GameProject project) {

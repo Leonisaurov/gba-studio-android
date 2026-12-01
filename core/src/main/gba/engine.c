@@ -10,13 +10,28 @@
 #define MAX_OBJECTS 128
 #define MAX_SCENES 64
 #define MAX_TRANSITIONS 64
+#define MAX_TILES 64
+#define MAX_EVENTS 32
+#define TILE_MAP_W 30
+#define TILE_MAP_H 20
+#define TILE_MAP_CELLS (TILE_MAP_W * TILE_MAP_H)
 #define GBA_ROM_GAME ((const struct GameData*) 0x08010000u)
 #define REG_DISPCNT (*(volatile uint16_t*) 0x04000000u)
 #define REG_VCOUNT  (*(volatile uint16_t*) 0x04000006u)
 #define REG_KEYINPUT (*(volatile uint16_t*) 0x04000130u)
 #define VRAM ((volatile uint16_t*) 0x06000000u)
 
-enum { OBJECT_HERO = 0, OBJECT_PORTAL = 5 };
+enum { OBJECT_HERO = 0, OBJECT_PLATFORM = 3, OBJECT_PORTAL = 5 };
+enum { EVENT_ON_START = 0, EVENT_INTERACT = 1, EVENT_BUTTON = 2 };
+enum {
+    ACTION_SHOW_TEXT = 0,
+    ACTION_SET_FLAG = 1,
+    ACTION_TOGGLE_FLAG = 2,
+    ACTION_GO_TO_SCENE = 3,
+    ACTION_MOVE_OBJECT = 4,
+    ACTION_SET_VARIABLE = 8,
+    ACTION_ADD_VARIABLE = 9
+};
 enum {
     KEY_A = 1u << 0,
     KEY_B = 1u << 1,
@@ -40,23 +55,55 @@ struct SceneObject {
     uint8_t sprite[32];
 };
 
+struct TileData {
+    uint16_t color;
+    uint16_t flags;
+    uint8_t sprite[32];
+};
+
+struct SceneEvent {
+    uint8_t trigger;
+    uint8_t action;
+    uint8_t buttonMask;
+    uint8_t targetObject;
+    uint8_t objectIndex;
+    uint8_t sceneIndex;
+    uint16_t reserved;
+    int16_t valueX;
+    int16_t valueY;
+    uint32_t keyHash;
+    char text[64];
+};
+
 struct SceneData {
     uint16_t background;
     uint16_t objectCount;
     uint16_t transitionCount;
-    uint16_t reserved;
+    uint16_t eventCount;
     struct SceneObject objects[MAX_OBJECTS];
     struct SceneTransition {
         uint16_t objectIndex;
         uint16_t sceneIndex;
     } transitions[MAX_TRANSITIONS];
+    uint8_t tileMap[TILE_MAP_CELLS];
+    struct SceneEvent events[MAX_EVENTS];
 };
 
 struct GameData {
     uint16_t sceneCount;
     uint16_t startScene;
+    uint16_t tileCount;
+    uint16_t reserved;
+    struct TileData tiles[MAX_TILES];
     struct SceneData scenes[MAX_SCENES];
 };
+
+struct RuntimeValue {
+    uint32_t keyHash;
+    int32_t value;
+};
+
+#define MAX_RUNTIME_VALUES 32
 
 static void drawColorRectangle(int x, int y, int width, int height, uint16_t color) {
     int left = x < 0 ? 0 : x;
@@ -94,12 +141,90 @@ static void drawObject(const struct SceneObject* object) {
     }
 }
 
-static void restoreHeroUnderlay(const struct SceneData* scene, const struct SceneObject* objects,
+static void drawTile(const struct GameData* game, const struct SceneData* scene,
+                     unsigned column, unsigned row) {
+    unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
+    if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return;
+    const struct TileData* tile = &game->tiles[tileIndex - 1u];
+    int tileX = (int) column * 8;
+    int tileY = (int) row * 8;
+    for (unsigned py = 0; py < 8; ++py) {
+        for (unsigned px = 0; px < 8; ++px) {
+            unsigned packed = tile->sprite[(py * 8u + px) / 2u];
+            unsigned colorIndex = (px & 1u) ? packed >> 4 : packed & 0x0Fu;
+            if (colorIndex == 0) continue;
+            uint16_t color = colorIndex == 12 ? tile->color : SPRITE_PALETTE[colorIndex];
+            drawColorRectangle(tileX + (int) px, tileY + (int) py, 1, 1, color);
+        }
+    }
+}
+
+static void drawTileMapRegion(const struct GameData* game, const struct SceneData* scene,
+                              int x, int y, int width, int height) {
+    int firstColumn = x / 8;
+    int lastColumn = (x + width - 1) / 8;
+    int firstRow = y / 8;
+    int lastRow = (y + height - 1) / 8;
+    for (int row = firstRow; row <= lastRow; ++row) {
+        for (int column = firstColumn; column <= lastColumn; ++column) {
+            if (column < 0 || column >= TILE_MAP_W || row < 0 || row >= TILE_MAP_H) continue;
+            drawTile(game, scene, (unsigned) column, (unsigned) row);
+        }
+    }
+}
+
+static void drawTileMap(const struct GameData* game, const struct SceneData* scene) {
+    drawTileMapRegion(game, scene, 0, 0, SCREEN_W, SCREEN_H);
+}
+
+static const uint8_t FONT_3X5[36][5] = {
+    {2,5,7,5,5}, {6,5,6,5,6}, {3,4,4,4,3}, {6,5,5,5,6}, {7,4,6,4,7}, {7,4,6,4,4},
+    {3,4,5,5,3}, {5,5,7,5,5}, {7,2,2,2,7}, {1,1,1,5,2}, {5,5,6,5,5}, {4,4,4,4,7},
+    {5,7,7,5,5}, {5,7,7,7,5}, {2,5,5,5,2}, {6,5,6,4,4}, {2,5,5,3,1}, {6,5,6,5,5},
+    {3,4,2,1,6}, {7,2,2,2,2}, {5,5,5,5,7}, {5,5,5,5,2}, {5,5,7,7,5}, {5,5,2,5,5},
+    {5,5,2,2,2}, {7,1,2,4,7}, {7,5,5,5,7}, {2,6,2,2,7}, {6,1,2,4,7}, {6,1,2,1,6},
+    {5,5,7,1,1}, {7,4,6,1,6}, {3,4,6,5,2}, {7,1,2,2,2}, {2,5,2,5,2}, {2,5,3,1,6}
+};
+
+static uint8_t glyphRow(char value, unsigned row) {
+    if (value >= 'a' && value <= 'z') value = (char) (value - 'a' + 'A');
+    unsigned index;
+    if (value >= 'A' && value <= 'Z') index = (unsigned) (value - 'A');
+    else if (value >= '0' && value <= '9') index = (unsigned) (value - '0') + 26u;
+    else return 0;
+    return FONT_3X5[index][row];
+}
+
+static void drawMessage(const char* text) {
+    drawColorRectangle(6, 110, 228, 44, 0x1C64);
+    drawColorRectangle(8, 112, 224, 40, 0x0000);
+    drawColorRectangle(6, 110, 228, 1, 0x26FF);
+    drawColorRectangle(6, 153, 228, 1, 0x26FF);
+    drawColorRectangle(6, 110, 1, 44, 0x26FF);
+    drawColorRectangle(233, 110, 1, 44, 0x26FF);
+    for (unsigned i = 0; i < 63 && text[i] != '\0'; ++i) {
+        unsigned line = i / 52u;
+        unsigned column = i % 52u;
+        int x = 14 + (int) column * 4;
+        int y = 120 + (int) line * 10;
+        if (text[i] == ' ') continue;
+        for (unsigned row = 0; row < 5; ++row) {
+            uint8_t bits = glyphRow(text[i], row);
+            for (unsigned pixel = 0; pixel < 3; ++pixel) {
+                if (bits & (1u << (2u - pixel))) drawColorRectangle(x + (int) pixel, y + (int) row, 1, 1, 0x7FFF);
+            }
+        }
+    }
+}
+
+static void restoreHeroUnderlay(const struct GameData* game, const struct SceneData* scene,
+                                const struct SceneObject* objects,
                                 unsigned count, unsigned heroIndex, int x, int y,
                                 int width, int height) {
     drawColorRectangle(x, y, width, height, scene->background);
     int right = x + width;
     int bottom = y + height;
+    drawTileMapRegion(game, scene, x, y, width, height);
     for (unsigned i = 0; i < count; ++i) {
         if (i == heroIndex) continue;
         const struct SceneObject* object = &objects[i];
@@ -113,8 +238,11 @@ static void restoreHeroUnderlay(const struct SceneData* scene, const struct Scen
     }
 }
 
-static void drawScene(const struct SceneData* scene, const struct SceneObject* objects, unsigned count) {
+static void drawScene(const struct GameData* game, unsigned sceneIndex,
+                      const struct SceneObject* objects, unsigned count) {
+    const struct SceneData* scene = &game->scenes[sceneIndex];
     for (unsigned i = 0; i < SCREEN_W * SCREEN_H; ++i) VRAM[i] = scene->background;
+    drawTileMap(game, scene);
     for (unsigned i = 0; i < count; ++i) drawObject(&objects[i]);
 }
 
@@ -126,6 +254,33 @@ static void waitForVBlank(void) {
 static int overlaps(const struct SceneObject* a, const struct SceneObject* b) {
     return a->x < b->x + b->width && a->x + a->width > b->x
         && a->y < b->y + b->height && a->y + a->height > b->y;
+}
+
+static int intersectsAt(int x, int y, int width, int height, const struct SceneObject* object) {
+    return x < object->x + object->width && x + width > object->x
+        && y < object->y + object->height && y + height > object->y;
+}
+
+static int collidesWithWorld(const struct GameData* game, const struct SceneData* scene,
+                             const struct SceneObject* objects, unsigned count,
+                             unsigned heroIndex, int x, int y, int width, int height) {
+    int firstColumn = x / 8;
+    int lastColumn = (x + width - 1) / 8;
+    int firstRow = y / 8;
+    int lastRow = (y + height - 1) / 8;
+    for (int row = firstRow; row <= lastRow; ++row) {
+        for (int column = firstColumn; column <= lastColumn; ++column) {
+            if (column < 0 || column >= TILE_MAP_W || row < 0 || row >= TILE_MAP_H) continue;
+            unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
+            if (tileIndex > 0 && tileIndex <= game->tileCount && tileIndex <= MAX_TILES
+                    && (game->tiles[tileIndex - 1u].flags & 1u)) return 1;
+        }
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        if (i == heroIndex || objects[i].kind != OBJECT_PLATFORM) continue;
+        if (intersectsAt(x, y, width, height, &objects[i])) return 1;
+    }
+    return 0;
 }
 
 static void loadScene(const struct GameData* game, unsigned index,
@@ -150,10 +305,118 @@ static void loadScene(const struct GameData* game, unsigned index,
     }
 }
 
+static struct RuntimeValue* runtimeValue(struct RuntimeValue* values, uint32_t keyHash, int create) {
+    if (keyHash == 0) keyHash = 1;
+    struct RuntimeValue* empty = 0;
+    for (unsigned i = 0; i < MAX_RUNTIME_VALUES; ++i) {
+        if (values[i].keyHash == keyHash) return &values[i];
+        if (values[i].keyHash == 0 && empty == 0) empty = &values[i];
+    }
+    if (!create || empty == 0) return 0;
+    empty->keyHash = keyHash;
+    empty->value = 0;
+    return empty;
+}
+
+static int applyEvent(const struct GameData* game, unsigned* sceneIndex,
+                      struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
+                      struct RuntimeValue* values, int* messageOpen,
+                      const struct SceneEvent* event) {
+    if (event->action == ACTION_SHOW_TEXT) {
+        drawMessage(event->text);
+        *messageOpen = 1;
+    } else if (event->action == ACTION_SET_FLAG || event->action == ACTION_TOGGLE_FLAG) {
+        struct RuntimeValue* value = runtimeValue(values, event->keyHash, 1);
+        if (value != 0) value->value = event->action == ACTION_SET_FLAG ? 1 : !value->value;
+    } else if (event->action == ACTION_SET_VARIABLE || event->action == ACTION_ADD_VARIABLE) {
+        struct RuntimeValue* value = runtimeValue(values, event->keyHash, 1);
+        if (value != 0) value->value = event->action == ACTION_SET_VARIABLE
+                ? event->valueX : value->value + event->valueX;
+    } else if (event->action == ACTION_MOVE_OBJECT) {
+        if (event->objectIndex >= *count) return 0;
+        struct SceneObject* object = &objects[event->objectIndex];
+        int x = object->x + event->valueX;
+        int y = object->y + event->valueY;
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (x > SCREEN_W - object->width) x = SCREEN_W - object->width;
+        if (y > SCREEN_H - object->height) y = SCREEN_H - object->height;
+        const struct SceneData* scene = &game->scenes[*sceneIndex];
+        if (object->kind == OBJECT_HERO && collidesWithWorld(game, scene, objects, *count,
+                event->objectIndex, x, y, object->width, object->height)) return 0;
+        object->x = (int16_t) x;
+        object->y = (int16_t) y;
+        drawScene(game, *sceneIndex, objects, *count);
+    } else if (event->action == ACTION_GO_TO_SCENE && event->sceneIndex < game->sceneCount
+            && event->sceneIndex < MAX_SCENES) {
+        *sceneIndex = event->sceneIndex;
+        loadScene(game, *sceneIndex, objects, count, heroIndex);
+        drawScene(game, *sceneIndex, objects, *count);
+        return 1;
+    }
+    return 0;
+}
+
+static int runEvents(const struct GameData* game, unsigned* sceneIndex,
+                     struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
+                     struct RuntimeValue* values, int* messageOpen,
+                     unsigned trigger, uint16_t pressedKeys, int interactObject) {
+    const struct SceneData* scene = &game->scenes[*sceneIndex];
+    unsigned eventCount = scene->eventCount;
+    if (eventCount > MAX_EVENTS) eventCount = MAX_EVENTS;
+    for (unsigned i = 0; i < eventCount; ++i) {
+        const struct SceneEvent* event = &scene->events[i];
+        if (event->trigger != trigger) continue;
+        if (trigger == EVENT_BUTTON && (event->buttonMask & pressedKeys) == 0) continue;
+        if (trigger == EVENT_INTERACT && event->targetObject != 0xFF
+                && event->targetObject != (unsigned) interactObject) continue;
+        if (applyEvent(game, sceneIndex, objects, count, heroIndex, values, messageOpen, event)) return 1;
+        if (*messageOpen) return 0;
+    }
+    return 0;
+}
+
+static void runStartEvents(const struct GameData* game, unsigned* sceneIndex,
+                           struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
+                           struct RuntimeValue* values, int* messageOpen) {
+    for (unsigned chained = 0; chained < MAX_SCENES; ++chained) {
+        if (!runEvents(game, sceneIndex, objects, count, heroIndex, values, messageOpen,
+                       EVENT_ON_START, 0, -1)) return;
+    }
+}
+
+static int runInteractionEvents(const struct GameData* game, unsigned* sceneIndex,
+                                struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
+                                struct RuntimeValue* values, int* messageOpen) {
+    if (*heroIndex == MAX_OBJECTS) return 0;
+    const struct SceneData* scene = &game->scenes[*sceneIndex];
+    unsigned eventCount = scene->eventCount;
+    if (eventCount > MAX_EVENTS) eventCount = MAX_EVENTS;
+    for (unsigned i = 0; i < eventCount; ++i) {
+        const struct SceneEvent* event = &scene->events[i];
+        if (event->trigger != EVENT_INTERACT) continue;
+        int targetOverlapped = event->targetObject == 0xFF;
+        if (!targetOverlapped && event->targetObject < *count) {
+            targetOverlapped = overlaps(&objects[*heroIndex], &objects[event->targetObject]);
+        }
+        if (!targetOverlapped) continue;
+        if (applyEvent(game, sceneIndex, objects, count, heroIndex, values, messageOpen, event)) return 1;
+        if (*messageOpen) return 0;
+    }
+    return 0;
+}
+
 __attribute__((section(".text.start"), used, noreturn))
 void _start(void) {
     const struct GameData* game = GBA_ROM_GAME;
     struct SceneObject objects[MAX_OBJECTS];
+    struct RuntimeValue values[MAX_RUNTIME_VALUES];
+    int messageOpen = 0;
+    int messageReadyToDismiss = 0;
+    for (unsigned i = 0; i < MAX_RUNTIME_VALUES; ++i) {
+        values[i].keyHash = 0;
+        values[i].value = 0;
+    }
     unsigned sceneCount = game->sceneCount;
     if (sceneCount == 0 || sceneCount > MAX_SCENES) sceneCount = 1;
     unsigned sceneIndex = game->startScene < sceneCount ? game->startScene : 0;
@@ -162,15 +425,43 @@ void _start(void) {
     loadScene(game, sceneIndex, objects, &count, &heroIndex);
 
     REG_DISPCNT = 0x0403;
-    drawScene(&game->scenes[sceneIndex], objects, count);
+    drawScene(game, sceneIndex, objects, count);
+    runStartEvents(game, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
 
     uint16_t previousKeys = 0;
     for (;;) {
         waitForVBlank();
         uint16_t keys = (uint16_t) (~REG_KEYINPUT) & 0x03FF;
-        if ((keys & KEY_A) && !(previousKeys & KEY_A)) {
+        uint16_t newlyPressed = keys & (uint16_t) ~previousKeys;
+        previousKeys = keys;
+        if (messageOpen) {
+            if (keys == 0) messageReadyToDismiss = 1;
+            if (messageReadyToDismiss && keys != 0) {
+                messageOpen = 0;
+                messageReadyToDismiss = 0;
+                drawScene(game, sceneIndex, objects, count);
+            }
+            continue;
+        }
+        if (newlyPressed != 0) {
+            int changedScene = runEvents(game, &sceneIndex, objects, &count, &heroIndex,
+                    values, &messageOpen, EVENT_BUTTON, newlyPressed, -1);
+            if (changedScene) {
+                runStartEvents(game, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                continue;
+            }
+            if (messageOpen) continue;
+        }
+        if ((newlyPressed & KEY_A) != 0) {
             int changedScene = 0;
             if (heroIndex != MAX_OBJECTS) {
+                changedScene = runInteractionEvents(game, &sceneIndex, objects, &count, &heroIndex,
+                        values, &messageOpen);
+                if (changedScene) {
+                    runStartEvents(game, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                    continue;
+                }
+                if (messageOpen) continue;
                 const struct SceneData* scene = &game->scenes[sceneIndex];
                 for (unsigned i = 0; i < count; ++i) {
                     if (objects[i].kind != OBJECT_PORTAL || !overlaps(&objects[heroIndex], &objects[i])) continue;
@@ -179,7 +470,7 @@ void _start(void) {
                                 && scene->transitions[t].sceneIndex < sceneCount) {
                             sceneIndex = scene->transitions[t].sceneIndex;
                             loadScene(game, sceneIndex, objects, &count, &heroIndex);
-                            drawScene(&game->scenes[sceneIndex], objects, count);
+                            drawScene(game, sceneIndex, objects, count);
                             changedScene = 1;
                             break;
                         }
@@ -188,9 +479,11 @@ void _start(void) {
                     break;
                 }
             }
-            if (changedScene) { previousKeys = keys; continue; }
+            if (changedScene) {
+                runStartEvents(game, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                continue;
+            }
         }
-        previousKeys = keys;
         if (heroIndex == MAX_OBJECTS) continue;
         struct SceneObject* hero = &objects[heroIndex];
         int dx = ((keys & KEY_RIGHT) != 0) - ((keys & KEY_LEFT) != 0);
@@ -203,10 +496,15 @@ void _start(void) {
         if (y < 0) y = 0;
         if (x > SCREEN_W - hero->width) x = SCREEN_W - hero->width;
         if (y > SCREEN_H - hero->height) y = SCREEN_H - hero->height;
+        const struct SceneData* scene = &game->scenes[sceneIndex];
+        if (collidesWithWorld(game, scene, objects, count, heroIndex, x, hero->y,
+                              hero->width, hero->height)) x = hero->x;
+        if (collidesWithWorld(game, scene, objects, count, heroIndex, x, y,
+                              hero->width, hero->height)) y = hero->y;
         if (x != hero->x || y != hero->y) {
             int oldX = hero->x;
             int oldY = hero->y;
-            restoreHeroUnderlay(&game->scenes[sceneIndex], objects, count, heroIndex,
+            restoreHeroUnderlay(game, scene, objects, count, heroIndex,
                     oldX, oldY, hero->width, hero->height);
             hero->x = (int16_t) x;
             hero->y = (int16_t) y;

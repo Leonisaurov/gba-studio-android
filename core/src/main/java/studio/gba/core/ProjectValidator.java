@@ -22,11 +22,25 @@ public final class ProjectValidator {
         if (project.getScenes().isEmpty()) issues.add(new Issue(Level.ERROR, "Agrega al menos una escena."));
         if (project.getScenes().size() > 64) issues.add(new Issue(Level.ERROR, "El proyecto supera el límite de 64 escenas de esta versión."));
         if (project.getDataTables().size() > 64) issues.add(new Issue(Level.ERROR, "El proyecto supera el límite de 64 tablas de datos."));
+        if (project.getTiles().size() > GameProject.MAX_TILES) issues.add(new Issue(Level.ERROR, "El proyecto supera el límite de 64 tiles del atlas GBA."));
         if (project.getStartScene() == null) issues.add(new Issue(Level.ERROR, "Selecciona una escena inicial válida."));
+
+        for (GameTile tile : project.getTiles()) {
+            if (tile.getName().trim().isEmpty()) issues.add(new Issue(Level.ERROR, "Hay un tile sin nombre."));
+        }
 
         for (GameScene scene : project.getScenes()) {
             if (scene.getName().trim().isEmpty()) issues.add(new Issue(Level.ERROR, "Hay una escena sin nombre."));
             if (scene.getObjects().size() > 128) issues.add(new Issue(Level.ERROR, scene.getName() + " tiene más de 128 objetos."));
+            if (scene.getEvents().size() > GbaRomExporter.MAX_EVENTS) {
+                issues.add(new Issue(Level.ERROR, scene.getName() + " supera los 32 bloques de evento de la ROM."));
+            }
+            for (int tileIndex : scene.getTileMap()) {
+                if (tileIndex < 0 || tileIndex > project.getTiles().size()) {
+                    issues.add(new Issue(Level.ERROR, "El mapa de «" + scene.getName() + "» usa un tile que no existe."));
+                    break;
+                }
+            }
             for (GameObject object : scene.getObjects()) {
                 if (object.getWidth() < 1 || object.getHeight() < 1) {
                     issues.add(new Issue(Level.ERROR, object.getName() + " necesita un ancho y alto mayores que cero."));

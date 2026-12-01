@@ -5,6 +5,7 @@ import studio.gba.core.GbaRomExporter;
 import studio.gba.core.GameObject;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameEvent;
+import studio.gba.core.GameTile;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,16 +16,32 @@ public final class RomHarness {
     public static void main(String[] args) throws Exception {
         GameProject project = GameProject.blank("ROM Test");
         GameScene start = project.getStartScene();
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SHOW_TEXT, "", "", "Inicio"));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE, "A", "7", "", "puntos"));
         GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 96);
         hero.setColor("#00FF00");
         hero.setSpritePixels("C2011111" + "11111111".repeat(7));
-        GameObject portal = GameObject.create(GameObject.Kind.PORTAL, 80, 96);
+        GameObject portal = GameObject.create(GameObject.Kind.PORTAL, 0, 0);
+        portal.setWidth(GameProject.SCREEN_WIDTH);
+        portal.setHeight(GameProject.SCREEN_HEIGHT);
+        portal.setSpritePixels("0".repeat(64));
         start.getObjects().add(hero);
         start.getObjects().add(portal);
         GameScene next = new GameScene(null, "Destino", "#123456");
         GameObject destinationHero = GameObject.create(GameObject.Kind.HERO, 20, 32);
         destinationHero.setSpritePixels("1111111111111111111111111111111111111111111111111111111111111111");
         next.getObjects().add(destinationHero);
+        next.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
+                GameEvent.Action.SHOW_TEXT, destinationHero.getId(), "", "Listo"));
+        next.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.MOVE_OBJECT, "B", "-4,0", "", destinationHero.getId()));
+        GameTile wall = GameTile.create("Muro");
+        wall.setColor("#F26868");
+        wall.setSolid(true);
+        project.getTiles().add(wall);
+        next.setTileAt(5, 4, 1);
         project.getScenes().add(next);
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
                 GameEvent.Action.GO_TO_SCENE, portal.getId(), next.getId(), ""));
@@ -36,14 +53,44 @@ public final class RomHarness {
         check(read32(rom, 0) == 0xEA00002E, "El vector de entrada debe apuntar a 0x080000C0.");
         check(new String(rom, 0xAC, 4, StandardCharsets.US_ASCII).equals("GBAS"), "El identificador de homebrew debe estar en el encabezado.");
         check(read16(rom, 0x10000) == 2, "La ROM incluye las dos escenas del proyecto.");
-        int firstScene = 0x10000 + 4;
+        check(read16(rom, 0x10000 + 4) == 1, "El atlas de un tile se compila en la cabecera de datos.");
+        int firstScene = 0x10000 + 8 + GbaRomExporter.MAX_TILES * 36;
         check(read16(rom, firstScene + 2) == 2, "La escena inicial incluye sus dos objetos.");
         check(read16(rom, firstScene + 4) == 1, "La transición de portal se compila.");
+        check(read16(rom, firstScene + 6) == 2, "Los eventos de inicio y botón se compilan en el encabezado de escena.");
         int transition = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 48;
         check(read16(rom, transition) == 1 && read16(rom, transition + 2) == 1,
                 "El portal apunta al objeto y escena de destino correctos.");
         check((rom[firstScene + 8 + 16] & 0xFF) == 0x2C, "El sprite 4bpp se serializa con dos índices de color por byte.");
         check(read16(rom, firstScene + 8 + 8) == 0x03E0, "El color principal del sprite se puede cambiar y se compila a BGR555.");
+        int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 48 + GbaRomExporter.MAX_TRANSITIONS * 4
+                + GameScene.TILE_MAP_CELLS + GbaRomExporter.MAX_EVENTS * 80;
+        int destinationScene = firstScene + sceneStride;
+        int map = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 48 + GbaRomExporter.MAX_TRANSITIONS * 4;
+        check((rom[map + 4 * GameScene.TILE_MAP_WIDTH + 5] & 0xFF) == 1, "La celda de mapa se incorpora a los datos de escena.");
+        check(read16(rom, 0x10000 + 8 + 2) == 1, "La bandera de colisión sólida acompaña el tile.");
+        check(read16(rom, destinationScene + 6) == 2, "La interacción y el evento de botón se compilan en el destino.");
+        int destinationEvent = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 48
+                + GbaRomExporter.MAX_TRANSITIONS * 4 + GameScene.TILE_MAP_CELLS;
+        int interactEvent = destinationEvent;
+        int buttonEvent = destinationEvent + 80;
+        check((rom[interactEvent] & 0xFF) == GameEvent.Trigger.INTERACT.ordinal()
+                        && (rom[interactEvent + 1] & 0xFF) == GameEvent.Action.SHOW_TEXT.ordinal()
+                        && (rom[interactEvent + 3] & 0xFF) == 0,
+                "La interacción de la escena destino apunta al héroe.");
+        check((rom[buttonEvent] & 0xFF) == GameEvent.Trigger.BUTTON.ordinal()
+                        && (rom[buttonEvent + 1] & 0xFF) == GameEvent.Action.MOVE_OBJECT.ordinal()
+                        && (rom[buttonEvent + 2] & 0xFF) == 2
+                        && (rom[buttonEvent + 4] & 0xFF) == 0
+                        && read16(rom, buttonEvent + 8) == 0xFFFC,
+                "El evento B mueve el objeto destino cuatro píxeles a la izquierda.");
+        int startButtonEvent = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 48
+                + GbaRomExporter.MAX_TRANSITIONS * 4 + GameScene.TILE_MAP_CELLS + 80;
+        check((rom[startButtonEvent] & 0xFF) == GameEvent.Trigger.BUTTON.ordinal()
+                        && (rom[startButtonEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
+                        && read16(rom, startButtonEvent + 8) == 7
+                        && read32(rom, startButtonEvent + 12) != 0,
+                "El evento de botón compila una variable numérica con clave estable.");
         check((rom[0x04] & 0xFF) == 0x24 && (rom[0x05] & 0xFF) == 0xFF,
                 "El encabezado lleva el logo GBA requerido.");
         check(rom[0xC0] != 0 || rom[0xC1] != 0, "La ROM incluye el runtime ARM7TDMI compilado.");
@@ -52,7 +99,7 @@ public final class RomHarness {
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
         check(!exporter.validate(broken).isEmpty(), "La suma de comprobación alterada debe detectarse.");
-        System.out.println("RomHarness: OK — encabezado GBA, runtime ARM, 2 escenas y transición de portal.");
+        System.out.println("RomHarness: OK — encabezado GBA, runtime, tiles, 2 escenas, portal y eventos compilados.");
     }
 
     private static int read32(byte[] bytes, int offset) {

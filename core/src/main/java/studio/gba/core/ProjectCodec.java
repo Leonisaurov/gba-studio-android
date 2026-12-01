@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 3;
+    private static final int FORMAT_VERSION = 4;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -19,6 +19,17 @@ public final class ProjectCodec {
         root.put("screenHeight", GameProject.SCREEN_HEIGHT);
         root.put("startSceneId", project.getStartSceneId());
         root.put("template", project.getTemplate().name());
+        List<Object> tiles = new ArrayList<>();
+        for (GameTile tile : project.getTiles()) {
+            Map<String, Object> tileJson = map();
+            tileJson.put("id", tile.getId());
+            tileJson.put("name", tile.getName());
+            tileJson.put("color", tile.getColor());
+            tileJson.put("spritePixels", tile.getSpritePixels());
+            tileJson.put("solid", tile.isSolid());
+            tiles.add(tileJson);
+        }
+        root.put("tiles", tiles);
         List<Object> scenes = new ArrayList<>();
         for (GameScene scene : project.getScenes()) {
             Map<String, Object> sceneJson = map();
@@ -41,6 +52,9 @@ public final class ProjectCodec {
                 objects.add(objectJson);
             }
             sceneJson.put("objects", objects);
+            List<Object> tileMap = new ArrayList<>(GameScene.TILE_MAP_CELLS);
+            for (int tileIndex : scene.getTileMap()) tileMap.add(tileIndex);
+            sceneJson.put("tileMap", tileMap);
             List<Object> events = new ArrayList<>();
             for (GameEvent event : scene.getEvents()) {
                 Map<String, Object> eventJson = map();
@@ -83,9 +97,23 @@ public final class ProjectCodec {
         if (version > FORMAT_VERSION) throw new IllegalArgumentException("Este archivo usa una versión de proyecto más nueva.");
         GameProject.Template template = enumValue(GameProject.Template.class, string(root.get("template"), "BLANK"), GameProject.Template.BLANK);
         GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""), template);
+        for (Object rawTile : array(root.get("tiles"))) {
+            Map<String, Object> tileJson = object(rawTile, "tile");
+            project.getTiles().add(new GameTile(
+                    string(tileJson.get("id"), ""), string(tileJson.get("name"), "Tile"),
+                    string(tileJson.get("color"), "#4C9C60"), string(tileJson.get("spritePixels"), "C".repeat(64)),
+                    bool(tileJson.get("solid"), false)));
+        }
         for (Object rawScene : array(root.get("scenes"))) {
             Map<String, Object> sceneJson = object(rawScene, "escena");
             GameScene scene = new GameScene(string(sceneJson.get("id"), ""), string(sceneJson.get("name"), "Escena"), string(sceneJson.get("backgroundColor"), "#17122A"));
+            List<Object> tileMap = array(sceneJson.get("tileMap"));
+            for (int cell = 0; cell < Math.min(tileMap.size(), GameScene.TILE_MAP_CELLS); cell++) {
+                int tileIndex = integer(tileMap.get(cell), 0);
+                if (tileIndex >= 0 && tileIndex <= GameProject.MAX_TILES) {
+                    scene.setTileAt(cell % GameScene.TILE_MAP_WIDTH, cell / GameScene.TILE_MAP_WIDTH, tileIndex);
+                }
+            }
             for (Object rawObject : array(sceneJson.get("objects"))) {
                 Map<String, Object> objectJson = object(rawObject, "objeto");
                 GameObject.Kind kind = enumValue(GameObject.Kind.class, string(objectJson.get("kind"), "DECORATION"), GameObject.Kind.DECORATION);
@@ -143,6 +171,7 @@ public final class ProjectCodec {
     }
     private static String string(Object value, String fallback) { return value instanceof String ? (String) value : fallback; }
     private static int integer(Object value, int fallback) { return value instanceof Number ? ((Number) value).intValue() : fallback; }
+    private static boolean bool(Object value, boolean fallback) { return value instanceof Boolean ? (Boolean) value : fallback; }
     private static <T extends Enum<T>> T enumValue(Class<T> type, String value, T fallback) {
         try { return Enum.valueOf(type, value); }
         catch (IllegalArgumentException badValue) { return fallback; }

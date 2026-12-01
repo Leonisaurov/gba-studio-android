@@ -6,11 +6,13 @@ Editor Android en español para crear juegos originales de Game Boy Advance. Un 
 
 **Probar** compila el proyecto en ese momento y entrega los mismos bytes `.gba` al núcleo nativo mGBA que incluye la app. mGBA ejecuta el programa ARM7TDMI real de la ROM, recibe los botones GBA y devuelve imagen y audio emulados. No se usa una escena simulada aparte para la prueba.
 
-El exportador genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. El runtime de esta versión permite mover el primer objeto Héroe con la cruceta y cambiar de escena con A al solaparse con un Portal que tenga un evento **Interactuar → Cambiar de escena**.
+El exportador genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. El runtime mueve al primer Héroe con la cruceta, dibuja el mapa de tiles de cada escena y detiene al jugador ante tiles sólidos o plataformas. Ejecuta diálogos de inicio e interacción, acciones de botón, movimientos sencillos y cambios de escena; un Portal con **Interactuar → Cambiar de escena** abre la siguiente escena al pulsar A.
 
-La ROM actual compila sprites de 8×8 píxeles con transparencia y una paleta retro compartida de 16 colores; cada sprite se escala al tamaño del objeto y se dibuja también en la vista de prueba con mGBA. Todavía no compila mapas de tiles, colisiones, físicas, animaciones, audio de juego, guardado ni la mayoría de las acciones de evento. Las tablas de datos permanecen en el proyecto editable. Antes de exportar, la app enumera las funciones que esa ROM no incluirá; no se anuncian como ejecutables.
+La ROM compila sprites de objeto y tiles de 8×8 píxeles con transparencia y una paleta retro compartida de 16 colores. Cada escena tiene un mapa de 30×20 celdas; los tiles pueden bloquear el paso. Aún faltan gravedad y físicas avanzadas, animación, audio, partidas guardadas, ramas condicionales, persistencia de variables, combate e inventario. Las tablas de datos permanecen en el proyecto editable. Antes de exportar, la app enumera las funciones que esa ROM no incluirá.
 
 Para editar arte, selecciona un objeto en la escena y abre **Dibujar sprite 8×8**. Toca o arrastra sobre la cuadrícula y elige uno de los 15 colores o transparencia. Los objetos empiezan con un sprite pixelado editable, y el archivo de proyecto conserva los píxeles.
+
+La pestaña **Tiles** permite crear tiles, editar su dibujo y decidir si bloquean el movimiento. Elige un tile y pinta o arrastra en el mapa; el botón de borrador limpia celdas. El atlas y los mapas de cada escena se guardan en el proyecto y se compilan en la ROM.
 
 El runtime usa las reglas de pantalla de GBA de 240 × 160 y ejecuta la escena inicial del proyecto. mGBA usa arranque HLE sin incluir una BIOS comercial. No se incluyen ROMs de juegos existentes.
 
@@ -25,7 +27,7 @@ Con Android SDK, NDK 27.2.12479018, CMake 3.22.1 y Java 21:
 ./gradlew assembleDebug
 ```
 
-`run-mgba-rom-harness.sh` exporta una ROM de dos escenas y la ejecuta con el mismo núcleo mGBA: comprueba dibujo, movimiento por cruceta y transición con A. No necesita Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA para ARM64, ARM de 32 bits y x86_64.
+`run-mgba-rom-harness.sh` exporta una ROM de dos escenas y la ejecuta con el mismo núcleo mGBA: comprueba sprites, mapas, colisión sólida, movimiento por cruceta, diálogos de inicio/interacción, acción de botón y transición. No necesita Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA para ARM64, ARM de 32 bits y x86_64.
 
 APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 

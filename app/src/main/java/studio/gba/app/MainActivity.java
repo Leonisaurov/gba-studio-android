@@ -12,6 +12,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.CheckBox;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -23,6 +24,7 @@ import studio.gba.core.GameDataTable;
 import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
 import studio.gba.core.GameScene;
+import studio.gba.core.GameTile;
 import studio.gba.core.GbaRomExporter;
 import studio.gba.core.ProjectCodec;
 import studio.gba.core.ProjectValidator;
@@ -65,6 +67,7 @@ public final class MainActivity extends Activity {
     private PixelCanvasView sceneCanvas;
     private NativeGbaEmulator previewEmulator;
     private boolean previewMode;
+    private int selectedTileIndex;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -245,10 +248,11 @@ public final class MainActivity extends Activity {
         LinearLayout body = column();
         if (section == 0) buildSceneSection(body);
         else if (section == 1) buildObjectsSection(body);
-        else if (section == 2) buildDataSection(body);
-        else if (section == 3) buildLogicSection(body);
+        else if (section == 2) buildTileMapSection(body);
+        else if (section == 3) buildDataSection(body);
+        else if (section == 4) buildLogicSection(body);
         else buildExportSection(body);
-        if (section == 0) {
+        if (section == 0 || section == 2) {
             root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
             body.post(() -> enableSceneScrollOnlyIfNeeded(body));
         } else {
@@ -265,7 +269,7 @@ public final class MainActivity extends Activity {
     }
 
     private void enableSceneScrollOnlyIfNeeded(LinearLayout body) {
-        if (section != 0 || body.getParent() != root || body.getChildCount() == 0 || body.getHeight() == 0) return;
+        if ((section != 0 && section != 2) || body.getParent() != root || body.getChildCount() == 0 || body.getHeight() == 0) return;
         int availableHeight = body.getHeight();
         int availableWidth = body.getWidth();
         body.measure(View.MeasureSpec.makeMeasureSpec(availableWidth, View.MeasureSpec.EXACTLY),
@@ -288,7 +292,7 @@ public final class MainActivity extends Activity {
 
     private View sectionTabs() {
         LinearLayout tabs = row();
-        String[] labels = {"Escenas", "Objetos", "Datos", "Eventos", "ROM"};
+        String[] labels = {"Escenas", "Objetos", "Tiles", "Datos", "Eventos", "ROM"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             TextView tab = pixelText(labels[i], 6, i == section ? INK : MUTED);
@@ -339,7 +343,7 @@ public final class MainActivity extends Activity {
         sceneCanvas = new PixelCanvasView(this);
         sceneCanvas.setBackground(drawable(0xFF110D22, 1));
         sceneCanvas.setContentDescription("Lienzo de " + scene.getName() + ". Arrastra un elemento para moverlo.");
-        sceneCanvas.setScene(scene, selectedObjectId, new PixelCanvasView.Listener() {
+        sceneCanvas.setScene(scene, project, selectedObjectId, new PixelCanvasView.Listener() {
             @Override public void onPlace(int x, int y) {
                 if (pendingPlacementKind == null) {
                     Toast.makeText(MainActivity.this, "Elige un tipo de elemento abajo y luego toca el lienzo.", Toast.LENGTH_SHORT).show();
@@ -364,6 +368,9 @@ public final class MainActivity extends Activity {
                 object.setY(Math.min(GameProject.SCREEN_HEIGHT - object.getHeight(), y));
                 if (sceneCanvas != null) sceneCanvas.invalidate();
             }
+            @Override public boolean isTilePaintMode() { return false; }
+            @Override public void onPaintTile(int column, int row) { }
+            @Override public void onTileStrokeComplete() { }
         });
         body.addView(sceneCanvas, spaced(0, 6, 0, 0));
 
@@ -422,6 +429,177 @@ public final class MainActivity extends Activity {
         if (selected == null) editObject.setAlpha(0.55f);
         editObject.setOnClickListener(v -> editSelectedObject());
         body.addView(editObject, new LinearLayout.LayoutParams(-1, dp(40)));
+    }
+
+    private void buildTileMapSection(LinearLayout body) {
+        GameScene scene = currentScene();
+        if (scene == null) return;
+
+        LinearLayout sceneRow = row();
+        TextView chooseScene = actionButton(scenePickerLabel(scene), false);
+        chooseScene.setTextSize(7);
+        chooseScene.setSingleLine(true);
+        chooseScene.setEllipsize(TextUtils.TruncateAt.END);
+        chooseScene.setOnClickListener(v -> showScenePicker());
+        sceneRow.addView(chooseScene, new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView addTile = actionButton("＋ Tile", project.getTiles().size() < GameProject.MAX_TILES);
+        addTile.setOnClickListener(v -> openTileEditor(null));
+        LinearLayout.LayoutParams addTileParams = new LinearLayout.LayoutParams(-2, dp(40));
+        addTileParams.leftMargin = dp(7);
+        sceneRow.addView(addTile, addTileParams);
+        body.addView(sceneRow, new LinearLayout.LayoutParams(-1, dp(40)));
+
+        int tileCount = project.getTiles().size();
+        if (tileCount > 0) selectedTileIndex = Math.max(0, Math.min(selectedTileIndex, tileCount));
+        else selectedTileIndex = 0;
+        LinearLayout tileTools = row();
+        TextView picker = actionButton(tilePickerLabel(), false);
+        picker.setTextSize(10);
+        picker.setSingleLine(true);
+        picker.setEllipsize(TextUtils.TruncateAt.END);
+        picker.setOnClickListener(v -> showTilePicker());
+        tileTools.addView(picker, new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView edit = actionButton("✎", selectedTileIndex > 0);
+        edit.setEnabled(selectedTileIndex > 0);
+        edit.setOnClickListener(v -> {
+            if (selectedTileIndex > 0 && selectedTileIndex <= project.getTiles().size()) {
+                openTileEditor(project.getTiles().get(selectedTileIndex - 1));
+            }
+        });
+        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+        editParams.leftMargin = dp(5);
+        tileTools.addView(edit, editParams);
+        TextView erase = actionButton("⌫", selectedTileIndex == 0);
+        erase.setContentDescription("Seleccionar borrador de tiles");
+        erase.setOnClickListener(v -> { selectedTileIndex = 0; refreshEditor(); });
+        LinearLayout.LayoutParams eraseParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+        eraseParams.leftMargin = dp(5);
+        tileTools.addView(erase, eraseParams);
+        body.addView(tileTools, spaced(0, 5, 0, 0));
+
+        PixelCanvasView mapCanvas = new PixelCanvasView(this);
+        mapCanvas.setBackground(drawable(0xFF110D22, 1));
+        mapCanvas.setContentDescription("Mapa de tiles de " + scene.getName() + ". Toca o arrastra para pintar.");
+        mapCanvas.setScene(scene, project, selectedObjectId, new PixelCanvasView.Listener() {
+            @Override public void onPlace(int x, int y) { }
+            @Override public void onSelect(GameObject object) { }
+            @Override public void onMove(GameObject object, int x, int y) { }
+            @Override public boolean isTilePaintMode() { return true; }
+            @Override public void onPaintTile(int column, int row) {
+                scene.setTileAt(column, row, selectedTileIndex);
+                mapCanvas.invalidate();
+            }
+            @Override public void onTileStrokeComplete() { persistProject(); }
+        });
+        sceneCanvas = mapCanvas;
+        body.addView(mapCanvas, spaced(0, 7, 0, 0));
+
+        TextView instructions = text("Mapa " + GameScene.TILE_MAP_WIDTH + "×" + GameScene.TILE_MAP_HEIGHT
+                + " · arrastra para pintar · los tiles sólidos bloquean al héroe", 10, MUTED, false);
+        instructions.setSingleLine(true);
+        instructions.setEllipsize(TextUtils.TruncateAt.END);
+        body.addView(instructions, spaced(0, 5, 0, 0));
+    }
+
+    private String tilePickerLabel() {
+        if (selectedTileIndex <= 0 || selectedTileIndex > project.getTiles().size()) return "Selecciona tile para pintar  ▼";
+        GameTile tile = project.getTiles().get(selectedTileIndex - 1);
+        return "Pintar: " + tile.getName() + (tile.isSolid() ? " · sólido" : " · atravesable") + "  ▼";
+    }
+
+    private void showTilePicker() {
+        String[] labels = new String[project.getTiles().size() + 1];
+        labels[0] = "Borrador · borrar tile";
+        for (int i = 0; i < project.getTiles().size(); i++) {
+            GameTile tile = project.getTiles().get(i);
+            labels[i + 1] = (i + 1) + ". " + tile.getName() + (tile.isSolid() ? " · sólido" : " · atravesable");
+        }
+        new AlertDialog.Builder(this).setTitle("Tile para pintar").setItems(labels, (dialog, which) -> {
+            selectedTileIndex = which;
+            refreshEditor();
+        }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void openTileEditor(GameTile tile) {
+        if (tile == null && project.getTiles().size() >= GameProject.MAX_TILES) {
+            Toast.makeText(this, "El atlas admite hasta 64 tiles.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean creating = tile == null;
+        GameTile target = creating ? GameTile.create("Tile " + (project.getTiles().size() + 1)) : tile;
+        LinearLayout form = column();
+        EditText name = editText(target.getName(), "Nombre del tile");
+        name.setSingleLine(true);
+        form.addView(name, spaced(0, 3, 0, 7));
+        form.addView(text("Dibuja el tile de 8×8 píxeles. El color 0 es transparente.", 11, MUTED, false), spaced(0, 0, 0, 5));
+        PixelSpriteEditorView sprite = new PixelSpriteEditorView(this, target.getSpritePixels());
+        form.addView(sprite, new LinearLayout.LayoutParams(-1, dp(176)));
+
+        form.addView(text("COLOR PRINCIPAL", 9, ACCENT, true), spaced(0, 5, 0, 5));
+        LinearLayout colors = row();
+        String[] swatchColors = {"#52DAC7", "#F26868", "#FFBE4A", "#9B69D0", "#62AEDD", "#4C9C60", "#FAF2E0"};
+        String[] chosenColor = {target.getColor()};
+        List<View> colorOptions = new ArrayList<>();
+        for (String color : swatchColors) {
+            View swatch = colorSwatch("Color " + color, color, color.equalsIgnoreCase(chosenColor[0]), () -> {
+                chosenColor[0] = color;
+                for (int i = 0; i < colorOptions.size(); i++) {
+                    updateColorSwatch(colorOptions.get(i), swatchColors[i], swatchColors[i].equalsIgnoreCase(color));
+                }
+            });
+            colorOptions.add(swatch);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(30), dp(30));
+            params.rightMargin = dp(7);
+            colors.addView(swatch, params);
+        }
+        form.addView(colors);
+        CheckBox solid = new CheckBox(this);
+        solid.setText("Bloquea el movimiento del héroe");
+        solid.setTextColor(WHITE);
+        solid.setTextSize(12);
+        solid.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        solid.setChecked(target.isSolid());
+        form.addView(solid, spaced(0, 3, 0, 0));
+
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(creating ? "Crear tile" : "Editar tile")
+                .setView(form)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar", (ignored, which) -> {
+                    String value = name.getText().toString().trim();
+                    if (value.isEmpty()) value = "Tile";
+                    target.setName(value);
+                    target.setColor(chosenColor[0]);
+                    target.setSpritePixels(sprite.getSpritePixels());
+                    target.setSolid(solid.isChecked());
+                    if (creating) project.getTiles().add(target);
+                    selectedTileIndex = project.getTiles().indexOf(target) + 1;
+                    persistProject();
+                    refreshEditor();
+                });
+        if (!creating) dialog.setNeutralButton("Eliminar", (ignored, which) -> confirmDeleteTile(target));
+        dialog.show();
+    }
+
+    private void confirmDeleteTile(GameTile tile) {
+        int tileIndex = project.getTiles().indexOf(tile) + 1;
+        if (tileIndex <= 0) return;
+        new AlertDialog.Builder(this).setTitle("Eliminar «" + tile.getName() + "»")
+                .setMessage("Las celdas que lo usan se borrarán del mapa.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Eliminar", (dialog, which) -> {
+                    for (GameScene scene : project.getScenes()) {
+                        int[] cells = scene.getTileMap();
+                        for (int cell = 0; cell < cells.length; cell++) {
+                            if (cells[cell] == tileIndex) cells[cell] = 0;
+                            else if (cells[cell] > tileIndex) cells[cell]--;
+                        }
+                    }
+                    project.getTiles().remove(tileIndex - 1);
+                    selectedTileIndex = 0;
+                    persistProject();
+                    refreshEditor();
+                }).show();
     }
 
     private String scenePickerLabel(GameScene scene) {
@@ -741,7 +919,7 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     project.getDataTables().add(new GameDataTable(null, tableName, columnNames));
-                    persistProject(); showEditor(2);
+                    persistProject(); showEditor(3);
                 }).show();
     }
 
@@ -752,7 +930,7 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Guardar", (dialog, which) -> {
                     table.setName(name.getText().toString());
-                    persistProject(); showEditor(2);
+                    persistProject(); showEditor(3);
                 }).show();
     }
 
@@ -766,7 +944,7 @@ public final class MainActivity extends Activity {
                         Toast.makeText(this, "Ese campo ya existe o está vacío.", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    persistProject(); showEditor(2);
+                    persistProject(); showEditor(3);
                 }).show();
     }
 
@@ -793,7 +971,7 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Cancelar", (d, which) -> { if (newRecord) table.getRecords().remove(record); })
                 .setPositiveButton("Guardar", (d, which) -> {
                     for (Map.Entry<String, EditText> entry : inputs.entrySet()) record.put(entry.getKey(), entry.getValue().getText().toString().trim());
-                    persistProject(); showEditor(2);
+                    persistProject(); showEditor(3);
                 }).create();
         dialog.setOnCancelListener(d -> { if (newRecord) table.getRecords().remove(record); });
         dialog.show();
@@ -805,7 +983,7 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Eliminar", (dialog, which) -> {
                     project.getDataTables().remove(table);
-                    persistProject(); showEditor(2);
+                    persistProject(); showEditor(3);
                 }).show();
     }
 
@@ -925,7 +1103,7 @@ public final class MainActivity extends Activity {
                 block.addView(details, p);
                 TextView delete = text("×", 20, MUTED, true);
                 delete.setGravity(Gravity.CENTER);
-                delete.setOnClickListener(v -> { scene.getEvents().remove(event); persistProject(); showEditor(3); });
+                delete.setOnClickListener(v -> { scene.getEvents().remove(event); persistProject(); showEditor(4); });
                 block.addView(delete, new LinearLayout.LayoutParams(dp(26), dp(32)));
                 events.addView(block, spaced(0, 5, 0, 0));
             }
@@ -965,7 +1143,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM incluye sprites pixelados 8×8, movimiento del primer héroe y transiciones de portal. Mapas de tiles, colisiones, animación, audio y la mayoría de eventos aún no se ejecutan; las limitaciones aparecen antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM compila sprites, mapas, colisiones sólidas, diálogos, cambios de escena y algunos eventos. Física avanzada, animaciones, audio, guardado, combate e inventario aún no se compilan; las limitaciones aparecen antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -995,33 +1173,36 @@ public final class MainActivity extends Activity {
                 "Al tocar → añadir criatura al equipo",
                 "Al pulsar A → dar un objeto",
                 "Al pulsar A → definir variable",
-                "Al pulsar A → sumar a variable"
+                "Al pulsar A → sumar a variable",
+                "Al pulsar A → mostrar diálogo"
         };
         new AlertDialog.Builder(this).setTitle("Elige un bloque").setItems(choices, (dialog, which) -> {
             if (which == 0) promptEventText(scene, GameEvent.Trigger.ON_START, GameEvent.Action.SHOW_TEXT, "", "");
             else if (which == 1) promptEventText(scene, GameEvent.Trigger.INTERACT, GameEvent.Action.SHOW_TEXT, eventTarget(), "");
             else if (which == 2) {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SET_FLAG, "A", "llave", ""));
-                persistProject(); showEditor(3);
+                persistProject(); showEditor(4);
             } else if (which == 3) chooseDestination(scene);
             else if (which == 4) {
                 GameObject hero = findHero(scene);
                 if (hero == null) Toast.makeText(this, "Añade un personaje primero.", Toast.LENGTH_SHORT).show();
                 else {
                     scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.MOVE_OBJECT, "B", "8,0", "", hero.getId()));
-                    persistProject(); showEditor(3);
+                    persistProject(); showEditor(4);
                 }
             } else if (which == 5) {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.START_BATTLE, eventTarget(), "", ""));
-                persistProject(); showEditor(3);
+                persistProject(); showEditor(4);
             } else if (which == 6) {
                 promptEventObject(scene, GameEvent.Trigger.INTERACT, GameEvent.Action.ADD_CREATURE, eventTarget(), "Nombre de la criatura", "Criatura nueva", "");
             } else if (which == 7) {
                 promptEventObject(scene, GameEvent.Trigger.BUTTON, GameEvent.Action.GIVE_ITEM, "A", "Nombre del objeto", "Poción", "1");
             } else if (which == 8) {
                 promptEventVariable(scene, GameEvent.Action.SET_VARIABLE);
-            } else {
+            } else if (which == 9) {
                 promptEventVariable(scene, GameEvent.Action.ADD_VARIABLE);
+            } else {
+                promptEventText(scene, GameEvent.Trigger.BUTTON, GameEvent.Action.SHOW_TEXT, "A", "");
             }
         }).show();
     }
@@ -1042,7 +1223,7 @@ public final class MainActivity extends Activity {
                     if (variable.isEmpty()) variable = "puntos";
                     if (amount.isEmpty()) amount = "1";
                     scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, action, "A", amount, "", variable));
-                    persistProject(); showEditor(3);
+                    persistProject(); showEditor(4);
                 }).show();
     }
 
@@ -1056,7 +1237,7 @@ public final class MainActivity extends Activity {
                     String object = input.getText().toString().trim();
                     if (object.isEmpty()) object = defaultName;
                     scene.getEvents().add(new GameEvent(null, trigger, action, triggerTarget, value, "", object));
-                    persistProject(); showEditor(3);
+                    persistProject(); showEditor(4);
                 }).show();
     }
 
@@ -1068,7 +1249,7 @@ public final class MainActivity extends Activity {
                     String body = input.getText().toString().trim();
                     if (body.isEmpty()) body = "Hola, viajero.";
                     scene.getEvents().add(new GameEvent(null, trigger, action, target, value, body));
-                    persistProject(); showEditor(3);
+                    persistProject(); showEditor(4);
                 }).show();
     }
 
@@ -1076,7 +1257,7 @@ public final class MainActivity extends Activity {
         for (GameScene destination : project.getScenes()) {
             if (!destination.getId().equals(scene.getId())) {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.GO_TO_SCENE, eventTarget(), destination.getId(), ""));
-                persistProject(); showEditor(3);
+                persistProject(); showEditor(4);
                 return;
             }
         }
