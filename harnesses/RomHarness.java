@@ -270,13 +270,21 @@ public final class RomHarness {
                 GameEvent.Action.OPEN_INVENTORY, "SELECT", "", ""));
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
                 GameEvent.Action.START_BATTLE, hero.getId(), "8,4,1", "", "Rival"));
+        GameEvent choices = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SHOW_CHOICES, "B", "Elige", "Seguir\nSalir", "selection");
+        choices.setCondition(GameEvent.Condition.VARIABLE_GREATER, "power", 20);
+        scene.getEvents().add(choices);
+        GameEvent selectedBranch = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE, "B", "1", "", "menu_follow");
+        selectedBranch.setCondition(GameEvent.Condition.VARIABLE_EQUALS, "selection", 2);
+        scene.getEvents().add(selectedBranch);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de sistemas debe incluir condiciones, tabla, combate y autosave.");
         int eventOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
                 + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS;
         int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
-        check(read16(rom, sceneHeader + 6) == 9, "La escena de sistemas compila sus nueve eventos.");
+        check(read16(rom, sceneHeader + 6) == 11, "La escena de sistemas compila sus once eventos.");
         check((rom[eventOffset + 80 + 6] & 0xFF) == GameEvent.Condition.VARIABLE_ZERO.ordinal()
                         && read32(rom, eventOffset + 80 + 12) != 0,
                 "La condición se almacena en el evento sin perder su clave.");
@@ -295,6 +303,14 @@ public final class RomHarness {
                         && read16(rom, battleEvent + 8) == 8 && read16(rom, battleEvent + 10) == 4
                         && (rom[battleEvent + 4] & 0xFF) == 1,
                 "El combate compila PS, daño propio y contraataque.");
+        int choicesEvent = eventOffset + 9 * 80;
+        check((rom[choicesEvent + 1] & 0xFF) == GameEvent.Action.SHOW_CHOICES.ordinal()
+                        && read16(rom, choicesEvent + 8) == 2
+                        && (rom[choicesEvent + 6] & 0xFF) == GameEvent.Condition.VARIABLE_GREATER.ordinal()
+                        && read16(rom, choicesEvent + 16) == 20
+                        && (rom[choicesEvent + 22] & 0xFF) == 'E' && rom[choicesEvent + 27] == 0
+                        && (rom[choicesEvent + 28] & 0xFF) == 'S' && read32(rom, choicesEvent + 12) != 0,
+                "El menú compila pregunta, opciones separadas y variable de selección.");
         return rom;
     }
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

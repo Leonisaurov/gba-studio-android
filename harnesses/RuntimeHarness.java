@@ -129,10 +129,35 @@ public final class RuntimeHarness {
         check(logicRuntime.getVariable("rechazado").isEmpty(),
                 "Una comparación numérica falsa debe saltar su bloque.");
 
+        GameProject menuProject = GameProject.blank("Menú de decisión");
+        GameScene menuScene = menuProject.getStartScene();
+        menuScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SHOW_CHOICES, "B", "Elegir pantalla", "Código\nArchivos", "pantalla"));
+        menuScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE, "B", "99", "", "bloque_siguiente"));
+        GameEvent afterChoice = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE, "B", "1", "", "abrir_archivos");
+        afterChoice.setCondition(GameEvent.Condition.VARIABLE_EQUALS, "pantalla", 2);
+        menuScene.getEvents().add(afterChoice);
+        GameRuntime menuRuntime = new GameRuntime(menuProject);
+        menuRuntime.pressButton("B");
+        check("Elegir pantalla".equals(menuRuntime.getLastMessage())
+                        && menuRuntime.getPendingChoices().equals(java.util.Arrays.asList("Código", "Archivos"))
+                        && menuRuntime.getVariable("bloque_siguiente").isEmpty(),
+                "El menú debe pausar los bloques siguientes y mostrar sus opciones.");
+        check(menuRuntime.chooseOption(1) && "2".equals(menuRuntime.getVariable("pantalla")),
+                "La elección debe guardarse como número de opción en la variable configurada.");
+        check("99".equals(menuRuntime.getVariable("bloque_siguiente"))
+                        && "1".equals(menuRuntime.getVariable("abrir_archivos")),
+                "Al elegir, el runtime debe continuar el mismo flujo y ramificar según la opción.");
+        menuRuntime.pressButton("B");
+        check(menuRuntime.cancelChoices() && "0".equals(menuRuntime.getVariable("pantalla")),
+                "Cancelar un menú debe guardar cero y limpiar las opciones pendientes.");
+
         ProjectValidator validator = new ProjectValidator();
         hero.setX(GameProject.SCREEN_WIDTH + 1);
         check(validator.hasErrors(project), "El validador debe detectar objetos fuera de pantalla.");
-        System.out.println("RuntimeHarness: OK — eventos, comparaciones numéricas, tablas, guardado automático, transición y validación.");
+        System.out.println("RuntimeHarness: OK — menús, comparaciones numéricas, tablas, guardado automático, transición y validación.");
     }
 
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

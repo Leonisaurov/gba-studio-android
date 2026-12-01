@@ -55,7 +55,8 @@ enum {
     ACTION_PLAY_SAMPLE = 13,
     ACTION_ENABLE_AUTOSAVE = 14,
     ACTION_OPEN_INVENTORY = 15,
-    ACTION_OPEN_PARTY = 16
+    ACTION_OPEN_PARTY = 16,
+    ACTION_SHOW_CHOICES = 17
 };
 enum { CONDITION_NONE = 0, CONDITION_FLAG_TRUE = 1, CONDITION_FLAG_FALSE = 2,
        CONDITION_VARIABLE_NONZERO = 3, CONDITION_VARIABLE_ZERO = 4, CONDITION_ITEM_AVAILABLE = 5,
@@ -189,6 +190,13 @@ struct BattleState {
 struct RuntimeState {
     struct MusicPlayer music[2];
     struct BattleState battle;
+    const struct SceneEvent* choiceEvent;
+    unsigned choiceIndex;
+    unsigned choiceCount;
+    unsigned choiceNextEventIndex;
+    unsigned choiceTrigger;
+    uint16_t choicePressedKeys;
+    int choiceInteractObject;
 };
 
 struct PersistentSave {
@@ -720,7 +728,8 @@ static int eventHasActionKeyPrefix(const struct SceneEvent* event) {
     return event->action == ACTION_SET_FLAG || event->action == ACTION_TOGGLE_FLAG
             || event->action == ACTION_SET_VARIABLE || event->action == ACTION_ADD_VARIABLE
             || event->action == ACTION_GIVE_ITEM || event->action == ACTION_ADD_CREATURE
-            || event->action == ACTION_START_BATTLE || event->action == ACTION_PLAY_SAMPLE;
+            || event->action == ACTION_START_BATTLE || event->action == ACTION_PLAY_SAMPLE
+            || event->action == ACTION_SHOW_CHOICES;
 }
 
 static const char* eventLabel(const struct SceneEvent* event) {
@@ -728,6 +737,44 @@ static const char* eventLabel(const struct SceneEvent* event) {
     unsigned offset = condition >= CONDITION_VARIABLE_EQUALS ? 2u : 0u;
     if (eventHasActionKeyPrefix(event)) offset += 4u;
     return event->text + offset;
+}
+
+static void drawTextAt(const char* text, int x, int y, unsigned maxCharacters) {
+    for (unsigned i = 0; i < maxCharacters && text[i] != '\0'; ++i) {
+        if (text[i] == ' ') continue;
+        for (unsigned row = 0; row < 5; ++row) {
+            uint8_t bits = glyphRow(text[i], row);
+            for (unsigned pixel = 0; pixel < 3; ++pixel) {
+                if (bits & (1u << (2u - pixel))) {
+                    drawColorRectangle(x + (int) (i * 4u + pixel), y + (int) row, 1, 1, 0x7FFF);
+                }
+            }
+        }
+    }
+}
+
+static void drawChoiceMenu(const struct SceneEvent* event, unsigned selected) {
+    const char* prompt = eventLabel(event);
+    drawColorRectangle(6, 108, 228, 46, 0x1C64);
+    drawColorRectangle(8, 110, 224, 42, 0x0000);
+    drawColorRectangle(6, 108, 228, 1, 0x26FF);
+    drawColorRectangle(6, 153, 228, 1, 0x26FF);
+    drawColorRectangle(6, 108, 1, 46, 0x26FF);
+    drawColorRectangle(233, 108, 1, 46, 0x26FF);
+    drawTextAt(prompt, 14, 114, 52);
+    const char* option = prompt;
+    while (*option != '\0') ++option;
+    ++option;
+    unsigned count = event->valueX > 0 ? (unsigned) event->valueX : 0;
+    if (count == 0) count = 1;
+    if (count > 3) count = 3;
+    for (unsigned i = 0; i < count; ++i) {
+        int y = 125 + (int) i * 9;
+        drawColorRectangle(10, y + 1, 3, 3, i == selected ? 0x7FFF : 0x0000);
+        drawTextAt(option, 17, y, 51);
+        while (*option != '\0') ++option;
+        ++option;
+    }
 }
 
 static void drawCollection(const struct GameData* game, struct RuntimeValue* values,
@@ -841,6 +888,13 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
     if (event->action == ACTION_SHOW_TEXT) {
         drawMessage(eventLabel(event));
         *messageOpen = 1;
+    } else if (event->action == ACTION_SHOW_CHOICES) {
+        state->choiceEvent = event;
+        state->choiceIndex = 0;
+        state->choiceCount = event->valueX > 0 ? (unsigned) event->valueX : 1;
+        if (state->choiceCount > 3) state->choiceCount = 3;
+        drawChoiceMenu(event, state->choiceIndex);
+        *messageOpen = 1;
     } else if (event->action == ACTION_SET_FLAG || event->action == ACTION_TOGGLE_FLAG) {
         struct RuntimeValue* value = runtimeValue(values, actionKeyHash(event), 1);
         if (value != 0) value->value = event->action == ACTION_SET_FLAG ? 1 : !value->value;
@@ -896,14 +950,14 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
     return 0;
 }
 
-static int runEvents(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
-                     struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
-                     struct RuntimeValue* values, int* messageOpen,
-                     unsigned trigger, uint16_t pressedKeys, int interactObject) {
+static int runEventsFrom(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
+                         struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
+                         struct RuntimeValue* values, int* messageOpen,
+                         unsigned trigger, uint16_t pressedKeys, int interactObject, unsigned firstEvent) {
     const struct SceneData* scene = &game->scenes[*sceneIndex];
     unsigned eventCount = scene->eventCount;
     if (eventCount > MAX_EVENTS) eventCount = MAX_EVENTS;
-    for (unsigned i = 0; i < eventCount; ++i) {
+    for (unsigned i = firstEvent; i < eventCount; ++i) {
         const struct SceneEvent* event = &scene->events[i];
         if (event->trigger != trigger) continue;
         if (!conditionMatches(event, values)) continue;
@@ -912,9 +966,23 @@ static int runEvents(const struct GameData* game, struct RuntimeState* state, un
                 && event->targetObject != (unsigned) interactObject) continue;
         int result = applyEvent(game, state, sceneIndex, objects, count, heroIndex, values, messageOpen, event);
         if (result != 0) return result;
+        if (event->action == ACTION_SHOW_CHOICES && *messageOpen) {
+            state->choiceNextEventIndex = i + 1u;
+            state->choiceTrigger = trigger;
+            state->choicePressedKeys = pressedKeys;
+            state->choiceInteractObject = interactObject;
+        }
         if (*messageOpen) return 0;
     }
     return 0;
+}
+
+static int runEvents(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
+                     struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
+                     struct RuntimeValue* values, int* messageOpen,
+                     unsigned trigger, uint16_t pressedKeys, int interactObject) {
+    return runEventsFrom(game, state, sceneIndex, objects, count, heroIndex, values, messageOpen,
+            trigger, pressedKeys, interactObject, 0);
 }
 
 static void runStartEvents(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
@@ -1074,6 +1142,13 @@ void _start(void) {
         state.music[track].loop = 0;
     }
     state.battle.active = 0;
+    state.choiceEvent = 0;
+    state.choiceIndex = 0;
+    state.choiceCount = 0;
+    state.choiceNextEventIndex = 0;
+    state.choiceTrigger = EVENT_BUTTON;
+    state.choicePressedKeys = 0;
+    state.choiceInteractObject = -1;
     int messageOpen = 0;
     int messageReadyToDismiss = 0;
     for (unsigned i = 0; i < MAX_RUNTIME_VALUES; ++i) {
@@ -1111,6 +1186,44 @@ void _start(void) {
         uint16_t newlyPressed = keys & (uint16_t) ~previousKeys;
         previousKeys = keys;
         if (messageOpen) {
+            if (state.choiceEvent != 0) {
+                if (keys == 0) messageReadyToDismiss = 1;
+                if (messageReadyToDismiss && (newlyPressed & KEY_UP) != 0) {
+                    state.choiceIndex = state.choiceIndex == 0 ? state.choiceCount - 1u : state.choiceIndex - 1u;
+                    drawChoiceMenu(state.choiceEvent, state.choiceIndex);
+                } else if (messageReadyToDismiss && (newlyPressed & KEY_DOWN) != 0) {
+                    ++state.choiceIndex;
+                    if (state.choiceIndex >= state.choiceCount) state.choiceIndex = 0;
+                    drawChoiceMenu(state.choiceEvent, state.choiceIndex);
+                } else if (messageReadyToDismiss && (newlyPressed & (KEY_A | KEY_B)) != 0) {
+                    unsigned firstEvent = state.choiceNextEventIndex;
+                    unsigned trigger = state.choiceTrigger;
+                    uint16_t triggerKeys = state.choicePressedKeys;
+                    int interactObject = state.choiceInteractObject;
+                    struct RuntimeValue* result = runtimeValue(values, actionKeyHash(state.choiceEvent), 1);
+                    if (result != 0) result->value = (newlyPressed & KEY_B) != 0
+                            ? 0 : (int32_t) state.choiceIndex + 1;
+                    state.choiceEvent = 0;
+                    state.choiceIndex = 0;
+                    state.choiceCount = 0;
+                    messageOpen = 0;
+                    messageReadyToDismiss = 0;
+                    drawScene(game, sceneIndex, objects, count);
+                    int eventResult = runEventsFrom(game, &state, &sceneIndex, objects, &count, &heroIndex,
+                            values, &messageOpen, trigger, triggerKeys, interactObject, firstEvent);
+                    if (eventResult == 1) {
+                        runStartEvents(game, &state, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                        saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
+                        continue;
+                    }
+                    if (eventResult == 2) {
+                        saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
+                        continue;
+                    }
+                    saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
+                }
+                continue;
+            }
             if (keys == 0) messageReadyToDismiss = 1;
             if (messageReadyToDismiss && keys != 0) {
                 messageOpen = 0;

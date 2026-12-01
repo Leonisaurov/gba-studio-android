@@ -1320,7 +1320,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM compila sprites, tiles, colisiones, física de plataformas, eventos condicionales, comparaciones numéricas, tablas numéricas, guardado SRAM, inventario, equipo, combates, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM compila sprites, tiles, colisiones, física de plataformas, menús de elección, eventos condicionales, comparaciones numéricas, tablas numéricas, guardado SRAM, inventario, equipo, combates, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -1360,12 +1360,13 @@ public final class MainActivity extends Activity {
                 "Al iniciar → activar guardado automático",
                 "Al pulsar SELECT → abrir inventario",
                 "Al pulsar START → abrir equipo",
-                "Al pulsar A → leer un dato de tabla"
+                "Al pulsar A → leer un dato de tabla",
+                "Al pulsar A → elegir una opción"
         };
         String[] categories = {"Diálogos y escenas", "Movimiento", "Variables y guardado",
                 "Inventario y equipo", "Combate", "Audio", "Tablas de datos"};
         int[][] mappings = {
-                {0, 1, 3, 10}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18}, {5}, {11, 12, 13, 14}, {19}
+                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18}, {5}, {11, 12, 13, 14}, {19}
         };
         new AlertDialog.Builder(this).setTitle("Elige una categoría")
                 .setItems(categories, (dialog, category) -> {
@@ -1426,10 +1427,53 @@ public final class MainActivity extends Activity {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                         GameEvent.Action.OPEN_PARTY, "START", "", ""));
                 persistProject(); showEditor(4);
+            } else if (which == 20) {
+                promptEventChoices(scene);
             } else {
                 chooseTableValue(scene);
             }
         }
+    }
+
+    private void promptEventChoices(GameScene scene) {
+        LinearLayout form = column();
+        EditText prompt = editText("¿Qué harás?", "Pregunta · hasta 52 caracteres");
+        prompt.setSingleLine(true);
+        EditText options = editText("Explorar\nEntrar al edificio\nVolver", "Una opción por línea · 2 o 3");
+        options.setSingleLine(false);
+        options.setMinLines(3);
+        options.setMaxLines(3);
+        options.setGravity(Gravity.TOP | Gravity.START);
+        options.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText result = editText("opcion", "Variable para guardar la elección");
+        result.setSingleLine(true);
+        form.addView(prompt, spaced(0, 4, 0, 8));
+        form.addView(options, spaced(0, 0, 0, 8));
+        form.addView(result);
+        new AlertDialog.Builder(this).setTitle("Menú de opciones · A")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Crear menú", (dialog, which) -> {
+                    String question = prompt.getText().toString().trim();
+                    String variable = result.getText().toString().trim();
+                    List<String> labels = new ArrayList<>();
+                    for (String line : options.getText().toString().split("\\r?\\n")) {
+                        if (!line.trim().isEmpty()) labels.add(line.trim());
+                    }
+                    if (question.isEmpty()) question = "Elige una opción";
+                    if (variable.isEmpty()) variable = "opcion";
+                    if (labels.size() < 2 || labels.size() > 3 || question.length() > 52) {
+                        Toast.makeText(this, "Usa una pregunta breve y de 2 a 3 opciones.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    for (String label : labels) if (label.length() > 51) {
+                        Toast.makeText(this, "Cada opción debe caber en la pantalla GBA (51 caracteres).", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                            GameEvent.Action.SHOW_CHOICES, "A", question, String.join("\n", labels), variable));
+                    persistProject(); showEditor(4);
+                }).show();
     }
 
     private void promptEventBattle(GameScene scene) {
@@ -2057,6 +2101,7 @@ public final class MainActivity extends Activity {
         String action;
         switch (event.getAction()) {
             case SHOW_TEXT: action = "mostrar diálogo"; break;
+            case SHOW_CHOICES: action = "mostrar opciones"; break;
             case SET_FLAG: action = "activar bandera"; break;
             case TOGGLE_FLAG: action = "alternar bandera"; break;
             case GO_TO_SCENE: action = "cambiar de escena"; break;
@@ -2102,6 +2147,11 @@ public final class MainActivity extends Activity {
     }
 
     private String eventDetail(GameEvent event) {
+        if (event.getAction() == GameEvent.Action.SHOW_CHOICES) {
+            int count = 0;
+            for (String option : event.getText().split("\\n")) if (!option.trim().isEmpty()) count++;
+            return "Variable «" + event.getObjectId() + "» · " + count + " opciones";
+        }
         if (event.getAction() == GameEvent.Action.PLAY_MUSIC) {
             String[] music = event.getValue().split("\\|", 2);
             int notes = music.length == 2 && !music[1].isEmpty() ? music[1].split(",").length : 0;

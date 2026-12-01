@@ -87,11 +87,17 @@ public final class GbaRomExporter {
             for (GameEvent event : scene.getEvents()) {
                 if (event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
                         || event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
-                        || event.getAction() == GameEvent.Action.GIVE_ITEM || event.getAction() == GameEvent.Action.ADD_CREATURE) {
+                        || event.getAction() == GameEvent.Action.GIVE_ITEM || event.getAction() == GameEvent.Action.ADD_CREATURE
+                        || event.getAction() == GameEvent.Action.SHOW_CHOICES) {
                     hasVolatileState = true;
                 }
                 if (event.getAction() == GameEvent.Action.SAVE_GAME
                         || event.getAction() == GameEvent.Action.ENABLE_AUTOSAVE) hasSaveEvent = true;
+                if (event.getAction() == GameEvent.Action.SHOW_CHOICES
+                        && !isRuntimeEventSupported(scene, project, event)) {
+                    warnings.add("El menú de «" + scene.getName() + "» necesita un botón, una variable de resultado, una pregunta y de 2 a 3 opciones que quepan en la pantalla GBA.");
+                    break;
+                }
                 if (isPortalTransition(scene, event) || isRuntimeEventSupported(scene, project, event)) continue;
                 warnings.add("La ROM aún no ejecuta eventos " + event.getTrigger() + " → " + event.getAction()
                         + " de «" + scene.getName() + "».");
@@ -279,6 +285,16 @@ public final class GbaRomExporter {
             case ADD_VARIABLE:
             case SAVE_GAME:
                 break;
+            case SHOW_CHOICES:
+                String[] options = choiceOptions(event);
+                if (event.getTrigger() != GameEvent.Trigger.BUTTON || event.getObjectId().trim().isEmpty()
+                        || event.getValue().trim().isEmpty() || options.length < 2 || options.length > 3
+                        || asciiText(event.getValue()).length > 52) return false;
+                for (String option : options) if (option.length() > 51 || asciiText(option).length == 0) return false;
+                int dataCapacity = 64 - (event.getCondition().comparesVariable() ? 2 : 0)
+                        - (event.getCondition() == GameEvent.Condition.NONE ? 0 : 4);
+                if (choicePayloadLength(event, options) > dataCapacity) return false;
+                break;
             case PLAY_TONE:
                 if (toneParameters(event.getValue()) == null) return false;
                 break;
@@ -355,6 +371,7 @@ public final class GbaRomExporter {
         else if (battle != null) { valueX = battle[0]; valueY = battle[1]; }
         else if (event.getAction() == GameEvent.Action.GIVE_ITEM) valueX = itemAmount(event.getValue());
         else if (event.getAction() == GameEvent.Action.ADD_CREATURE) valueX = 1;
+        else if (event.getAction() == GameEvent.Action.SHOW_CHOICES) valueX = Math.min(3, Math.max(1, choiceOptions(event).length));
         else if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE && tableValue != null) valueX = tableValue;
         else if (event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE) valueX = parseInteger(event.getValue());
         write16(rom, offset + 8, valueX);
@@ -386,6 +403,16 @@ public final class GbaRomExporter {
             int capacity = offset + EVENT_DATA_SIZE - dataOffset;
             int textLimit = Math.max(0, Math.min(63, capacity - 1));
             System.arraycopy(text, 0, rom, dataOffset, Math.min(textLimit, text.length));
+        } else if (event.getAction() == GameEvent.Action.SHOW_CHOICES) {
+            String[] options = choiceOptions(event);
+            int count = Math.min(3, Math.max(1, options.length));
+            int end = offset + EVENT_DATA_SIZE;
+            dataOffset += writeAsciiTerminated(rom, dataOffset, end, event.getValue(), count);
+            for (int i = 0; i < count; i++) {
+                int remainingOptions = count - i - 1;
+                dataOffset += writeAsciiTerminated(rom, dataOffset, end,
+                        i < options.length ? options[i] : "", remainingOptions);
+            }
         } else if (music != null) {
             for (int i = 0; i < Math.min(music.notes.length, musicNoteLimit(event)); i++) {
                 write16(rom, dataOffset + i * 3, music.notes[i][0]);
@@ -404,6 +431,28 @@ public final class GbaRomExporter {
         return MAX_MUSIC_NOTES - (event.getCondition().comparesVariable() ? 1 : 0);
     }
 
+    private static String[] choiceOptions(GameEvent event) {
+        String[] raw = event.getText().split("\\n", -1);
+        List<String> options = new ArrayList<>();
+        for (String option : raw) if (!option.trim().isEmpty()) options.add(option.trim());
+        return options.toArray(new String[0]);
+    }
+
+    private static int choicePayloadLength(GameEvent event, String[] options) {
+        int length = asciiText(event.getValue()).length + 1;
+        for (String option : options) length += asciiText(option).length + 1;
+        return length;
+    }
+
+    private static int writeAsciiTerminated(byte[] target, int offset, int end, String value, int reservedAfter) {
+        int available = end - offset;
+        byte[] bytes = asciiText(value);
+        int copyLength = Math.max(0, Math.min(bytes.length, available - reservedAfter - 1));
+        if (copyLength > 0) System.arraycopy(bytes, 0, target, offset, copyLength);
+        target[offset + copyLength] = 0;
+        return copyLength + 1;
+    }
+
     private static boolean eventUsesActionKey(GameEvent.Action action) {
         switch (action) {
             case SET_FLAG:
@@ -413,6 +462,7 @@ public final class GbaRomExporter {
             case ADD_VARIABLE:
             case GIVE_ITEM:
             case ADD_CREATURE:
+            case SHOW_CHOICES:
             case SET_VARIABLE_FROM_TABLE:
                 return true;
             default:

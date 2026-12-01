@@ -20,6 +20,11 @@ public final class GameRuntime {
     private String currentSceneId;
     private String savedSceneId;
     private String lastMessage = "";
+    private String pendingChoiceVariable = "";
+    private List<String> pendingChoices = new ArrayList<>();
+    private int pendingChoiceNextEvent;
+    private GameEvent.Trigger pendingChoiceTrigger = GameEvent.Trigger.BUTTON;
+    private String pendingChoiceTarget = "";
     private boolean battleRequested;
     private int lastToneFrequencyHz;
     private int lastToneDurationFrames;
@@ -38,6 +43,7 @@ public final class GameRuntime {
 
     public String getCurrentSceneId() { return currentSceneId; }
     public String getLastMessage() { return lastMessage; }
+    public List<String> getPendingChoices() { return new ArrayList<>(pendingChoices); }
     public boolean getFlag(String name) { return Boolean.TRUE.equals(flags.get(name)); }
     public String getVariable(String name) { return variables.getOrDefault(name, ""); }
     public int getItemCount(String name) { return inventory.getOrDefault(name, 0); }
@@ -50,6 +56,33 @@ public final class GameRuntime {
     public String getLastSampleWaveform() { return lastSampleWaveform; }
     public boolean isAutoSaveEnabled() { return autoSaveEnabled; }
     public boolean consumeBattleRequest() { boolean requested = battleRequested; battleRequested = false; return requested; }
+
+    /** Applies a zero-based menu choice and stores its one-based number in the configured variable. */
+    public boolean chooseOption(int zeroBasedIndex) {
+        if (zeroBasedIndex < 0 || zeroBasedIndex >= pendingChoices.size()) return false;
+        variables.put(pendingChoiceVariable, String.valueOf(zeroBasedIndex + 1));
+        lastMessage = pendingChoices.get(zeroBasedIndex);
+        resumeAfterChoice();
+        return true;
+    }
+
+    /** Cancels the pending menu and stores zero in its result variable. */
+    public boolean cancelChoices() {
+        if (pendingChoices.isEmpty()) return false;
+        variables.put(pendingChoiceVariable, "0");
+        resumeAfterChoice();
+        return true;
+    }
+
+    private void resumeAfterChoice() {
+        int firstEvent = pendingChoiceNextEvent;
+        GameEvent.Trigger trigger = pendingChoiceTrigger;
+        String target = pendingChoiceTarget;
+        pendingChoices.clear();
+        pendingChoiceVariable = "";
+        pendingChoiceNextEvent = 0;
+        fireFrom(trigger, target, firstEvent);
+    }
 
     /** Restores the last SAVE_GAME event in this in-memory simulation. */
     public boolean restoreSavedGame() {
@@ -80,13 +113,24 @@ public final class GameRuntime {
     }
 
     private void fire(GameEvent.Trigger trigger, String target) {
+        fireFrom(trigger, target, 0);
+    }
+
+    private void fireFrom(GameEvent.Trigger trigger, String target, int firstEvent) {
         GameScene scene = currentScene();
         if (scene == null) return;
-        for (GameEvent event : scene.getEvents()) {
+        for (int index = firstEvent; index < scene.getEvents().size(); index++) {
+            GameEvent event = scene.getEvents().get(index);
             if (event.getTrigger() != trigger) continue;
             if (!event.getTargetId().isEmpty() && !event.getTargetId().equals(target)) continue;
             if (!passesCondition(event)) continue;
             apply(event);
+            if (event.getAction() == GameEvent.Action.SHOW_CHOICES) {
+                pendingChoiceNextEvent = index + 1;
+                pendingChoiceTrigger = trigger;
+                pendingChoiceTarget = target;
+                return;
+            }
             if (!currentSceneId.equals(scene.getId())) return;
         }
         if (autoSaveEnabled) saveSnapshot();
@@ -132,6 +176,15 @@ public final class GameRuntime {
         switch (event.getAction()) {
             case SHOW_TEXT:
                 lastMessage = event.getText();
+                break;
+            case SHOW_CHOICES:
+                lastMessage = event.getValue();
+                pendingChoiceVariable = event.getObjectId();
+                pendingChoices.clear();
+                for (String option : event.getText().split("\\n")) {
+                    String normalized = option.trim();
+                    if (!normalized.isEmpty()) pendingChoices.add(normalized);
+                }
                 break;
             case SET_FLAG:
                 flags.put(event.getValue(), true);

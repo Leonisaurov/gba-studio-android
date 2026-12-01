@@ -37,6 +37,8 @@ public final class ProjectHarness {
                 GameEvent.Action.SET_VARIABLE, "A", "1", "", "barrera");
         compared.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST, "experiencia", -5);
         original.getStartScene().getEvents().add(compared);
+        original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SHOW_CHOICES, "A", "¿Qué haces?", "Mirar\nSalir", "opcion"));
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
         grass.setFriction(4);
@@ -85,7 +87,9 @@ public final class ProjectHarness {
                         && restored.getStartScene().getEvents().get(2).getConditionKey().equals("llave")
                         && restored.getStartScene().getEvents().get(4).getCondition() == GameEvent.Condition.VARIABLE_AT_LEAST
                         && restored.getStartScene().getEvents().get(4).getConditionKey().equals("experiencia")
-                        && restored.getStartScene().getEvents().get(4).getConditionValue() == -5,
+                        && restored.getStartScene().getEvents().get(4).getConditionValue() == -5
+                        && restored.getStartScene().getEvents().get(5).getAction() == GameEvent.Action.SHOW_CHOICES
+                        && restored.getStartScene().getEvents().get(5).getText().equals("Mirar\nSalir"),
                 "Las melodías, formas de onda y condiciones deben conservarse en el proyecto editable.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");

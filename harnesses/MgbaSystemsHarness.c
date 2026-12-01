@@ -120,8 +120,20 @@ int main(int argc, char** argv) {
         fprintf(stderr, "El bloque Abrir inventario no dibujó la ventana.\n");
         return 1;
     }
+    tap(core, 1u << 0); /* Dismiss inventory */
+    tap(core, 1u << 1); /* Open the choice menu */
+    tap(core, 1u << 7); /* Move selection to option 2 */
+    tap(core, 1u << 0); /* Store option 2 */
+    if (!savedValue(core, "selection", &value) || value != 2) {
+        fprintf(stderr, "El menú no guardó la segunda opción en SRAM.\n");
+        return 1;
+    }
+    if (!savedValue(core, "menu_follow", &value) || value != 1) {
+        fprintf(stderr, "El menú no continuó los bloques ni ramificó con la opción elegida.\n");
+        return 1;
+    }
     mCoreConfigDeinit(&core->config);
     core->deinit(core);
-    puts("MgbaSystemsHarness: OK — comparaciones, tabla, inventario, combate y autosave en mGBA.");
+    puts("MgbaSystemsHarness: OK — menús de elección, comparaciones, tabla, combate y autosave en mGBA.");
     return 0;
 }
