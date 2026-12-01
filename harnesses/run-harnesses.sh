@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+set -eu
+
+ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+BUILD_DIR="$ROOT_DIR/build/harnesses"
+CORE_CLASSES="$BUILD_DIR/core"
+HARNESS_CLASSES="$BUILD_DIR/harness"
+
+rm -rf "$BUILD_DIR"
+mkdir -p "$CORE_CLASSES" "$HARNESS_CLASSES"
+find "$ROOT_DIR/core/src/main/java" -name '*.java' -print > "$BUILD_DIR/core-sources.txt"
+javac -encoding UTF-8 --release 17 -d "$CORE_CLASSES" @"$BUILD_DIR/core-sources.txt"
+javac -encoding UTF-8 --release 17 -cp "$CORE_CLASSES" -d "$HARNESS_CLASSES" "$ROOT_DIR"/harnesses/*Harness.java
+
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.ProjectHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.RuntimeHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.RomHarness

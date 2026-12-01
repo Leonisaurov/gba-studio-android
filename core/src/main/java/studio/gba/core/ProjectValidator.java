@@ -1,0 +1,59 @@
+package studio.gba.core;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class ProjectValidator {
+    public enum Level { ERROR, WARNING }
+
+    public static final class Issue {
+        public final Level level;
+        public final String message;
+        public Issue(Level level, String message) { this.level = level; this.message = message; }
+    }
+
+    public List<Issue> validate(GameProject project) {
+        List<Issue> issues = new ArrayList<>();
+        if (project == null) {
+            issues.add(new Issue(Level.ERROR, "No hay un proyecto para exportar."));
+            return issues;
+        }
+        if (project.getName().trim().isEmpty()) issues.add(new Issue(Level.ERROR, "Escribe un nombre para el juego."));
+        if (project.getScenes().isEmpty()) issues.add(new Issue(Level.ERROR, "Agrega al menos una escena."));
+        if (project.getScenes().size() > 64) issues.add(new Issue(Level.ERROR, "El proyecto supera el límite de 64 escenas de esta versión."));
+        if (project.getStartScene() == null) issues.add(new Issue(Level.ERROR, "Selecciona una escena inicial válida."));
+
+        for (GameScene scene : project.getScenes()) {
+            if (scene.getName().trim().isEmpty()) issues.add(new Issue(Level.ERROR, "Hay una escena sin nombre."));
+            if (scene.getObjects().size() > 128) issues.add(new Issue(Level.ERROR, scene.getName() + " tiene más de 128 objetos."));
+            for (GameObject object : scene.getObjects()) {
+                if (object.getWidth() < 1 || object.getHeight() < 1) {
+                    issues.add(new Issue(Level.ERROR, object.getName() + " necesita un ancho y alto mayores que cero."));
+                }
+                if (object.getX() < 0 || object.getY() < 0 || object.getX() >= GameProject.SCREEN_WIDTH || object.getY() >= GameProject.SCREEN_HEIGHT) {
+                    issues.add(new Issue(Level.ERROR, object.getName() + " está fuera del área de juego."));
+                }
+                if (object.getKind() == GameObject.Kind.HERO && object.getSpeed() < 0) {
+                    issues.add(new Issue(Level.ERROR, "La velocidad de " + object.getName() + " no puede ser negativa."));
+                }
+            }
+            for (GameEvent event : scene.getEvents()) {
+                if (event.getAction() == GameEvent.Action.GO_TO_SCENE && project.findScene(event.getValue()) == null) {
+                    issues.add(new Issue(Level.ERROR, "Un evento intenta ir a una escena que no existe."));
+                }
+                if (event.getAction() == GameEvent.Action.SHOW_TEXT && event.getText().trim().isEmpty()) {
+                    issues.add(new Issue(Level.WARNING, "Hay un diálogo sin texto en " + scene.getName() + "."));
+                }
+            }
+        }
+        if (issues.isEmpty() && project.getScenes().size() == 1) {
+            issues.add(new Issue(Level.WARNING, "El juego tiene una escena. Puedes añadir más desde el editor."));
+        }
+        return issues;
+    }
+
+    public boolean hasErrors(GameProject project) {
+        for (Issue issue : validate(project)) if (issue.level == Level.ERROR) return true;
+        return false;
+    }
+}

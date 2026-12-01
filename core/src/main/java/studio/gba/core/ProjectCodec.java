@@ -1,0 +1,109 @@
+package studio.gba.core;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
+public final class ProjectCodec {
+    private static final int FORMAT_VERSION = 1;
+
+    public String encode(GameProject project) {
+        if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
+        Map<String, Object> root = map();
+        root.put("formatVersion", FORMAT_VERSION);
+        root.put("id", project.getId());
+        root.put("name", project.getName());
+        root.put("screenWidth", GameProject.SCREEN_WIDTH);
+        root.put("screenHeight", GameProject.SCREEN_HEIGHT);
+        root.put("startSceneId", project.getStartSceneId());
+        List<Object> scenes = new ArrayList<>();
+        for (GameScene scene : project.getScenes()) {
+            Map<String, Object> sceneJson = map();
+            sceneJson.put("id", scene.getId());
+            sceneJson.put("name", scene.getName());
+            sceneJson.put("backgroundColor", scene.getBackgroundColor());
+            List<Object> objects = new ArrayList<>();
+            for (GameObject object : scene.getObjects()) {
+                Map<String, Object> objectJson = map();
+                objectJson.put("id", object.getId());
+                objectJson.put("name", object.getName());
+                objectJson.put("kind", object.getKind().name());
+                objectJson.put("x", object.getX());
+                objectJson.put("y", object.getY());
+                objectJson.put("width", object.getWidth());
+                objectJson.put("height", object.getHeight());
+                objectJson.put("color", object.getColor());
+                objectJson.put("speed", object.getSpeed());
+                objects.add(objectJson);
+            }
+            sceneJson.put("objects", objects);
+            List<Object> events = new ArrayList<>();
+            for (GameEvent event : scene.getEvents()) {
+                Map<String, Object> eventJson = map();
+                eventJson.put("id", event.getId());
+                eventJson.put("trigger", event.getTrigger().name());
+                eventJson.put("action", event.getAction().name());
+                eventJson.put("targetId", event.getTargetId());
+                eventJson.put("objectId", event.getObjectId());
+                eventJson.put("value", event.getValue());
+                eventJson.put("text", event.getText());
+                events.add(eventJson);
+            }
+            sceneJson.put("events", events);
+            scenes.add(sceneJson);
+        }
+        root.put("scenes", scenes);
+        return MiniJson.stringify(root);
+    }
+
+    public GameProject decode(String json) {
+        Map<String, Object> root = object(MiniJson.parse(json), "proyecto");
+        int version = integer(root.get("formatVersion"), 1);
+        if (version > FORMAT_VERSION) throw new IllegalArgumentException("Este archivo usa una versión de proyecto más nueva.");
+        GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""));
+        for (Object rawScene : array(root.get("scenes"))) {
+            Map<String, Object> sceneJson = object(rawScene, "escena");
+            GameScene scene = new GameScene(string(sceneJson.get("id"), ""), string(sceneJson.get("name"), "Escena"), string(sceneJson.get("backgroundColor"), "#1D2A42"));
+            for (Object rawObject : array(sceneJson.get("objects"))) {
+                Map<String, Object> objectJson = object(rawObject, "objeto");
+                GameObject.Kind kind = enumValue(GameObject.Kind.class, string(objectJson.get("kind"), "DECORATION"), GameObject.Kind.DECORATION);
+                scene.getObjects().add(new GameObject(
+                        string(objectJson.get("id"), ""), string(objectJson.get("name"), "Objeto"), kind,
+                        integer(objectJson.get("x"), 0), integer(objectJson.get("y"), 0),
+                        integer(objectJson.get("width"), 16), integer(objectJson.get("height"), 16),
+                        string(objectJson.get("color"), "#E7B45A"), integer(objectJson.get("speed"), 0)));
+            }
+            for (Object rawEvent : array(sceneJson.get("events"))) {
+                Map<String, Object> eventJson = object(rawEvent, "evento");
+                scene.getEvents().add(new GameEvent(
+                        string(eventJson.get("id"), ""),
+                        enumValue(GameEvent.Trigger.class, string(eventJson.get("trigger"), "INTERACT"), GameEvent.Trigger.INTERACT),
+                        enumValue(GameEvent.Action.class, string(eventJson.get("action"), "SHOW_TEXT"), GameEvent.Action.SHOW_TEXT),
+                        string(eventJson.get("targetId"), ""), string(eventJson.get("value"), ""), string(eventJson.get("text"), ""),
+                        string(eventJson.get("objectId"), "")));
+            }
+            project.getScenes().add(scene);
+        }
+        return project;
+    }
+
+    private static Map<String, Object> map() { return new LinkedHashMap<>(); }
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> object(Object value, String label) {
+        if (!(value instanceof Map)) throw new IllegalArgumentException("Formato inválido: falta " + label + ".");
+        return (Map<String, Object>) value;
+    }
+    @SuppressWarnings("unchecked")
+    private static List<Object> array(Object value) {
+        if (!(value instanceof List)) return new ArrayList<>();
+        return (List<Object>) value;
+    }
+    private static String string(Object value, String fallback) { return value instanceof String ? (String) value : fallback; }
+    private static int integer(Object value, int fallback) { return value instanceof Number ? ((Number) value).intValue() : fallback; }
+    private static <T extends Enum<T>> T enumValue(Class<T> type, String value, T fallback) {
+        try { return Enum.valueOf(type, value); }
+        catch (IllegalArgumentException badValue) { return fallback; }
+    }
+}
