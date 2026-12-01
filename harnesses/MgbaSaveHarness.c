@@ -46,6 +46,8 @@ int main(int argc, char** argv) {
     }
 
     core->reset(core);
+    /* Avoid inheriting SRAM from an earlier harness run. */
+    for (unsigned i = 0; i < 4; ++i) core->busWrite8(core, SRAM_BASE + i, 0);
     runFrames(core, 12);
     uint32_t firstBackground = pixels[0];
     core->setKeys(core, 1u << 0); /* A suma y guarda monedas */

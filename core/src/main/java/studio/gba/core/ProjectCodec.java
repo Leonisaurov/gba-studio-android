@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 9;
+    private static final int FORMAT_VERSION = 10;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -19,6 +19,8 @@ public final class ProjectCodec {
         root.put("screenHeight", GameProject.SCREEN_HEIGHT);
         root.put("startSceneId", project.getStartSceneId());
         root.put("template", project.getTemplate().name());
+        root.put("cSource", project.getCSource());
+        root.put("cModeEnabled", project.isCModeEnabled());
         List<Object> tiles = new ArrayList<>();
         for (GameTile tile : project.getTiles()) {
             Map<String, Object> tileJson = map();
@@ -112,6 +114,8 @@ public final class ProjectCodec {
         if (version > FORMAT_VERSION) throw new IllegalArgumentException("Este archivo usa una versión de proyecto más nueva.");
         GameProject.Template template = enumValue(GameProject.Template.class, string(root.get("template"), "BLANK"), GameProject.Template.BLANK);
         GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""), template);
+        project.setCSource(string(root.get("cSource"), ""));
+        project.setCModeEnabled(bool(root.get("cModeEnabled"), false));
         for (Object rawTile : array(root.get("tiles"))) {
             Map<String, Object> tileJson = object(rawTile, "tile");
             project.getTiles().add(new GameTile(

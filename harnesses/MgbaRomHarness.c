@@ -42,6 +42,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     core->reset(core);
+    /* Ignore any .sav left by a previous run so positions and transitions start deterministically. */
+    for (unsigned i = 0; i < 4; ++i) core->busWrite8(core, 0x0E000000u + i, 0);
     for (int i = 0; i < 8; ++i) core->runFrame(core);
     uint32_t background = pixels[0];
     if (!checkRegionChanged(pixels, 41, 97, background)) {

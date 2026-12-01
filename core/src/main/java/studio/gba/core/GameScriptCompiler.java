@@ -10,10 +10,14 @@ import java.nio.charset.StandardCharsets;
 
 /** Compila el pequeño lenguaje de reglas en instrucciones portables para ambos runtimes. */
 public final class GameScriptCompiler {
-    public static final int MAX_INSTRUCTIONS = 32;
+    /** One 1 KiB event payload can contain at most 128 eight-byte instructions. */
+    public static final int MAX_INSTRUCTIONS = 128;
+    public static final int MAX_SCRIPT_BYTES = 1024;
+    public static final int MAX_STEPS = 4096;
 
     public enum Op {
-        SET(1), ADD(2), SUB(3), MUL(4), DIV(5), FLAG(6), TOGGLE(7), GIVE(8), SCENE(9), JUMP(10), JUMP_IF(11), MOVE(12), SETPOS(13), SPAWN(14), REMOVE(15);
+        SET(1), ADD(2), SUB(3), MUL(4), DIV(5), FLAG(6), TOGGLE(7), GIVE(8), SCENE(9), JUMP(10), JUMP_IF(11), MOVE(12), SETPOS(13), SPAWN(14), REMOVE(15),
+        JUMP_IF_EQ(16), JUMP_IF_NE(17), JUMP_IF_GT(18), JUMP_IF_LT(19), JUMP_IF_GE(20), JUMP_IF_LE(21);
         public final int id;
         Op(int id) { this.id = id; }
     }
@@ -178,9 +182,22 @@ public final class GameScriptCompiler {
                 if (resolved >= pending.size()) fail(item.line, "la etiqueta debe apuntar a una instrucción.");
                 target = resolved;
             }
-            result.add(new Instruction(item.op, item.key, item.scene, item.value, item.valueY, target, item.comparison));
+            Op op = item.op == Op.JUMP_IF && target >= 32 ? longJumpOp(item.comparison) : item.op;
+            result.add(new Instruction(op, item.key, item.scene, item.value, item.valueY, target, item.comparison));
         }
         return new Program(result);
+    }
+
+    private static Op longJumpOp(Comparison comparison) {
+        switch (comparison) {
+            case EQ: return Op.JUMP_IF_EQ;
+            case NE: return Op.JUMP_IF_NE;
+            case GT: return Op.JUMP_IF_GT;
+            case LT: return Op.JUMP_IF_LT;
+            case GE: return Op.JUMP_IF_GE;
+            case LE: return Op.JUMP_IF_LE;
+            default: throw new IllegalArgumentException("Comparación de salto desconocida.");
+        }
     }
 
     private static List<String> tokenize(String line, int lineNumber) {

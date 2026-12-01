@@ -71,12 +71,11 @@ public final class ProjectValidator {
                 if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
                     try {
                         GameScriptCompiler.Program script = GameScriptCompiler.compile(event.getText());
-                        if (script.instructions.size() > (event.getCondition().comparesVariable() ? 31 : 32)) {
-                            issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» admite "
-                                    + (event.getCondition().comparesVariable() ? "31" : "32") + " instrucciones con esta condición."));
-                        }
-                        if (script.encodedSize() > (event.getCondition().comparesVariable() ? 254 : 256)) {
-                            issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» y sus nombres de objeto no caben en el bloque GBA."));
+                        int scriptCapacity = GameScriptCompiler.MAX_SCRIPT_BYTES
+                                - (event.getCondition().comparesVariable() ? 2 : 0);
+                        if (script.encodedSize() > scriptCapacity) {
+                            issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» y sus nombres de objeto superan "
+                                    + scriptCapacity + " bytes disponibles en el bloque GBA."));
                         }
                         for (GameScriptCompiler.Instruction instruction : script.instructions) {
                             if (instruction.op == GameScriptCompiler.Op.SCENE && project.findSceneByNameOrId(instruction.scene) == null) {

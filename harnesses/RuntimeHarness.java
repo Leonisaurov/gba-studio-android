@@ -208,6 +208,37 @@ public final class RuntimeHarness {
             throw new AssertionError("El compilador debe rechazar saltos a etiquetas ausentes.");
         } catch (IllegalArgumentException expected) { /* El editor también presenta el error al crear el bloque. */ }
 
+        GameProject longScriptProject = GameProject.blank("Bloque extenso");
+        GameScene longScriptScene = longScriptProject.getStartScene();
+        StringBuilder longScriptSource = new StringBuilder("set long_count 0\nif long_count == 0 jump long_loop\n");
+        for (int i = 0; i < 35; i++) longScriptSource.append("add filler 0\n");
+        longScriptSource.append("label long_loop\nadd long_count 1\nif long_count < 80 jump long_loop\nset long_done 1\n");
+        for (int i = 0; i < 40; i++) longScriptSource.append("set cap").append(String.format("%02d", i)).append(' ').append(i).append('\n');
+        studio.gba.core.GameScriptCompiler.Program longScript = studio.gba.core.GameScriptCompiler.compile(longScriptSource.toString());
+        check(longScript.instructions.size() == 80 && longScript.encodedSize() > 256
+                        && longScript.instructions.get(1).op == studio.gba.core.GameScriptCompiler.Op.JUMP_IF_EQ
+                        && longScript.instructions.get(1).target == 37
+                        && longScript.instructions.get(38).op == studio.gba.core.GameScriptCompiler.Op.JUMP_IF_LT
+                        && longScript.instructions.get(38).target == 37,
+                "El bytecode debe permitir bloques extensos y saltos condicionales a etiquetas más allá del índice 31.");
+        longScriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.RUN_SCRIPT, "A", "", longScriptSource.toString()));
+        GameRuntime longScriptRuntime = new GameRuntime(longScriptProject);
+        longScriptRuntime.pressButton("A");
+        check("80".equals(longScriptRuntime.getVariable("long_count"))
+                        && "1".equals(longScriptRuntime.getVariable("long_done"))
+                        && "39".equals(longScriptRuntime.getVariable("cap39")),
+                "El runtime debe completar más de 64 pasos y conservar más de 32 valores escritos por un script.");
+        StringBuilder fullScriptSource = new StringBuilder();
+        for (int i = 0; i < studio.gba.core.GameScriptCompiler.MAX_INSTRUCTIONS; i++) fullScriptSource.append("add x 0\n");
+        check(studio.gba.core.GameScriptCompiler.compile(fullScriptSource.toString()).instructions.size() == 128,
+                "El compilador debe aceptar los 128 comandos que caben en el bloque binario.");
+        fullScriptSource.append("add x 0\n");
+        try {
+            studio.gba.core.GameScriptCompiler.compile(fullScriptSource.toString());
+            throw new AssertionError("El compilador debe rechazar instrucciones que no caben en los 1024 bytes.");
+        } catch (IllegalArgumentException expected) { /* El límite físico sigue siendo visible y explícito. */ }
+
         ProjectValidator validator = new ProjectValidator();
         hero.setX(GameProject.SCREEN_WIDTH + 1);
         check(validator.hasErrors(project), "El validador debe detectar objetos fuera de pantalla.");

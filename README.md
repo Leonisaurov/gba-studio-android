@@ -6,13 +6,15 @@ Editor Android en español para crear juegos originales de Game Boy Advance. Un 
 
 **Probar** compila el proyecto en ese momento y entrega los mismos bytes `.gba` al núcleo nativo mGBA que incluye la app. mGBA ejecuta el programa ARM7TDMI real de la ROM, recibe los botones GBA y devuelve imagen y audio emulados. No se usa una escena simulada aparte para la prueba.
 
-El exportador genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. Las ROMs reservan 4 MiB para que cada bloque de evento admita hasta 32 instrucciones de script. El runtime mueve al primer Héroe con la cruceta, dibuja cada mapa de tiles y detiene al jugador ante tiles sólidos o plataformas. Ejecuta diálogos, eventos de botón e interacción, movimientos, transiciones, condiciones, variables, inventario/equipo, combate básico, audio, tablas numéricas, scripts y guardados.
+El exportador visual genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. Cada script visual admite 128 instrucciones en un bloque de 1024 bytes y hasta 4096 pasos por activación. El runtime mueve al primer Héroe con la cruceta, dibuja cada mapa de tiles y detiene al jugador ante tiles sólidos o plataformas. Ejecuta diálogos, eventos de botón e interacción, movimientos, transiciones, condiciones, variables, inventario/equipo, combate básico, audio, tablas numéricas, scripts y guardados.
 
 La ROM compila sprites y tiles 8×8 con transparencia y una paleta de 16 colores. Cada escena tiene un mapa de 30×20 celdas. El Héroe puede usar control cenital o física de plataformas con gravedad, salto, aceleración y plataformas unidireccionales. Cada tile define colisión y fricción de 0 (hielo) a 4 (agarre alto); cada objeto admite hasta dos fotogramas de caminata.
 
 Los eventos admiten condiciones por banderas y objetos, variables numéricas (igual, distinto, mayor, menor, al menos y como máximo), menús de 2–3 opciones, botones, diálogos, movimiento, transiciones, guardado y autosave; suma de objetos/equipo, abrir esas listas y combate por turnos. Un menú usa la cruceta; A guarda la opción 1–3, B guarda 0 y el runtime continúa con los bloques siguientes del mismo disparador. Sus condiciones pueden ramificar ese flujo. «Leer dato» copia a una variable campos numéricos de tablas. Así se pueden expresar reglas compartidas por aventuras, plataformas, RPG y otros géneros sin codificarlas dentro de un solo kit.
 
-La categoría **Lógica y scripts** abre un editor de código para reglas propias: `set`, `add`, `sub`, `mul`, `div`, `flag`, `toggle`, `give`, `move`, `setpos`, `spawn`, `remove`, `scene`, `label`, `jump` y `if ... jump`. Por ejemplo, `spawn Moneda 120 80` crea una copia del objeto «Moneda» y `remove Moneda` quita primero la copia más reciente; el objeto original actúa como plantilla y permanece en la escena. Las copias usan sus sprites y físicas de plantilla, se dibujan, colisionan y reciben eventos de interacción; la escena admite hasta 128 entidades activas. Cada bloque admite 32 instrucciones; un bucle puede ejecutar hasta 64 pasos por activación. Las variables son enteros con signo de 16 bits. El probador mGBA y la ROM exportada ejecutan el mismo bytecode. La app no compila C arbitrario; los scripts permiten definir mecánicas y ramificaciones dentro de los recursos del runtime. Cada escena admite 32 bloques; las partidas almacenan hasta 32 valores en SRAM y validan un checksum al restaurarse.
+La categoría **Lógica y scripts** abre un editor de código para reglas propias: `set`, `add`, `sub`, `mul`, `div`, `flag`, `toggle`, `give`, `move`, `setpos`, `spawn`, `remove`, `scene`, `label`, `jump` y `if ... jump`. Por ejemplo, `spawn Moneda 120 80` crea una copia del objeto «Moneda» y `remove Moneda` quita primero la copia más reciente; el objeto original actúa como plantilla y permanece en la escena. Las copias usan sus sprites y físicas de plantilla, se dibujan, colisionan y reciben eventos de interacción; la escena admite hasta 128 entidades activas. Cada bloque admite 128 instrucciones dentro de 1024 bytes; una activación puede ejecutar hasta 4096 pasos. Las variables son enteros con signo de 16 bits. El probador mGBA y la ROM exportada ejecutan el mismo bytecode. Cada escena admite 32 bloques; las partidas almacenan hasta 32 valores en SRAM y validan un checksum al restaurarse.
+
+La pestaña **Código** ofrece una segunda vía para controlar la ROM completa con C freestanding compilado a ARM7TDMI mediante TinyCC. `game_main()` es la entrada del juego; el SDK ofrece pantalla 240×160 de color directo, botones, dibujo 2D, texto y memoria básica. La app compila los mismos bytes que después ejecuta mGBA o exporta como `.gba`. Es C para hardware real: no hay sistema operativo, bibliotecas de escritorio ni coma flotante. El código fuente admite 128 KiB, los datos globales hasta 192 KiB y el heap otros 64 KiB. Activar el modo C deja de empaquetar escenas, sprites y eventos visuales en esa ROM. La guía completa está en `app/src/main/assets/gba-sdk/README.md`.
 
 El audio reproduce tonos, muestras de 32 pasos y dos secuencias musicales simultáneas, cada una de hasta 21 notas (20 cuando tiene una comparación numérica) con opción de repetición. Puedes dibujar poses distintas del Héroe para frente, arriba, izquierda y derecha; las direcciones personalizadas todavía no tienen ciclos de animación separados. También faltan más materiales físicos, un combate con movimientos/tipos/equipo de varias criaturas y datos de texto de las tablas dentro de la ROM. Inventario y equipo se guardan como contadores; aún no tienen acciones de usar/equipar. La app avisa de los bloques no compatibles antes de exportar.
 
@@ -34,10 +36,11 @@ Con Android SDK, NDK 27.2.12479018, CMake 3.22.1 y Java 21:
 ./tools/build-gba-engine.sh
 ./harnesses/run-harnesses.sh
 ./harnesses/run-mgba-rom-harness.sh
+./harnesses/run-mgba-c-project-harness.sh
 ./gradlew assembleDebug
 ```
 
-`run-mgba-rom-harness.sh` exporta cinco ROMs y las ejecuta con el mismo núcleo mGBA: comprueba escenas, eventos, diálogos, colisiones, gravedad, salto, fricción, animación, SRAM, condiciones, scripts ARM7TDMI, creación/eliminación e interacción de entidades, tablas, inventario, combate, autosave y audio PCM en dos canales, incluyendo reinicio y checksum dañado. No necesita Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA para ARM64, ARM de 32 bits y x86_64.
+`run-mgba-rom-harness.sh` exporta cinco ROMs y las ejecuta con el mismo núcleo mGBA: comprueba escenas, eventos, diálogos, colisiones, gravedad, salto, fricción, animación, SRAM, condiciones, scripts ARM7TDMI, creación/eliminación e interacción de entidades, tablas, inventario, combate, autosave y audio PCM en dos canales, incluyendo reinicio y checksum dañado. `run-mgba-c-project-harness.sh` compila C con el mismo TinyCC ARM incluido en la app y verifica en mGBA el arranque, los globales, `malloc`/`calloc`/`realloc`, dibujo, texto, blit y botones. No necesitan Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA y TinyCC para ARM64, ARM de 32 bits y x86_64.
 
 APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 
@@ -56,7 +59,7 @@ Las APK de release se firman intencionalmente con la clave Android debug de `sig
 - `harnesses/`: arneses Java y ejecución host del núcleo mGBA.
 - `tools/build-gba-engine.sh`: genera el binario del runtime usando NDK LLVM.
 
-El archivo de licencia de mGBA se incluye en `app/src/main/assets/licenses/`; sus fuentes se distribuyen en el submódulo del repositorio. La fuente Press Start 2P incluye su licencia SIL OFL.
+Los archivos de licencia de mGBA y TinyCC se incluyen en `app/src/main/assets/licenses/`; las fuentes se distribuyen en sus respectivos directorios. La fuente Press Start 2P incluye su licencia SIL OFL.
 
 ## Referencia
 

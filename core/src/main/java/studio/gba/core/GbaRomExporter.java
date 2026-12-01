@@ -25,7 +25,7 @@ public final class GbaRomExporter {
     private static final int OBJECT_SIZE = 216;
     private static final int TRANSITION_SIZE = 4;
     private static final int TILE_DATA_SIZE = 36;
-    public static final int EVENT_DATA_SIZE = 272;
+    public static final int EVENT_DATA_SIZE = 1040;
     private static final int SCENE_STRIDE = SCENE_HEADER_SIZE
             + MAX_OBJECTS * OBJECT_SIZE + MAX_TRANSITIONS * TRANSITION_SIZE + GameScene.TILE_MAP_CELLS
             + MAX_EVENTS * EVENT_DATA_SIZE;
@@ -303,8 +303,9 @@ public final class GbaRomExporter {
             case RUN_SCRIPT:
                 try {
                     GameScriptCompiler.Program script = GameScriptCompiler.compile(event.getText());
-                    if (script.instructions.size() > (event.getCondition().comparesVariable() ? 31 : 32)) return false;
-                    if (script.encodedSize() > (event.getCondition().comparesVariable() ? 254 : 256)) return false;
+                    int scriptCapacity = GameScriptCompiler.MAX_SCRIPT_BYTES
+                            - (event.getCondition().comparesVariable() ? 2 : 0);
+                    if (script.encodedSize() > scriptCapacity) return false;
                     for (GameScriptCompiler.Instruction instruction : script.instructions) {
                         if (instruction.op == GameScriptCompiler.Op.SCENE
                                 && findSceneByNameOrId(project.getScenes(), instruction.scene) < 0) return false;
@@ -462,6 +463,8 @@ public final class GbaRomExporter {
             if (instruction.op == GameScriptCompiler.Op.JUMP) aux = instruction.target;
             else if (instruction.op == GameScriptCompiler.Op.JUMP_IF) {
                 aux = (instruction.target << 3) | instruction.comparison.ordinal();
+            } else if (isLongConditionalJump(instruction.op)) {
+                aux = instruction.target;
             } else if (instruction.op == GameScriptCompiler.Op.SCENE) {
                 aux = findSceneByNameOrId(scenes, instruction.scene);
             } else if (instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS
@@ -491,6 +494,12 @@ public final class GbaRomExporter {
             cursor += label.length;
             rom[cursor++] = 0;
         }
+    }
+
+    private static boolean isLongConditionalJump(GameScriptCompiler.Op op) {
+        return op == GameScriptCompiler.Op.JUMP_IF_EQ || op == GameScriptCompiler.Op.JUMP_IF_NE
+                || op == GameScriptCompiler.Op.JUMP_IF_GT || op == GameScriptCompiler.Op.JUMP_IF_LT
+                || op == GameScriptCompiler.Op.JUMP_IF_GE || op == GameScriptCompiler.Op.JUMP_IF_LE;
     }
 
     private static int findSceneByNameOrId(List<GameScene> scenes, String nameOrId) {

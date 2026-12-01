@@ -30,6 +30,10 @@ final class NativeGbaEmulator {
     boolean step(int[] pixels) { return handle != 0 && nativeStep(handle, pixels); }
     int pullAudio(short[] output) { return handle == 0 ? 0 : nativePullAudio(handle, output); }
     int getAudioRate() { return handle == 0 ? 32768 : nativeGetAudioRate(handle); }
+    static byte[] compileGbaC(String source, String runtimeSource, String includeDirectory,
+            String runtimeLibrary, String outputElf) {
+        return nativeCompileGbaC(source, runtimeSource, includeDirectory, runtimeLibrary, outputElf);
+    }
 
     void close() {
         if (handle != 0) {
@@ -44,4 +48,6 @@ final class NativeGbaEmulator {
     private native boolean nativeStep(long handle, int[] outputArgb);
     private native int nativePullAudio(long handle, short[] output);
     private native int nativeGetAudioRate(long handle);
+    private static native byte[] nativeCompileGbaC(String source, String runtimeSource,
+            String includeDirectory, String runtimeLibrary, String outputElf);
 }

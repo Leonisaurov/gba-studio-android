@@ -46,11 +46,15 @@ public final class ProjectHarness {
         grass.setFriction(4);
         original.getTiles().add(grass);
         original.getStartScene().setTileAt(4, 12, 1);
+        original.setCSource("#include <gba.h>\nvoid game_main(void) { gba_clear(GBA_RGB(2, 4, 8)); }\n");
+        original.setCModeEnabled(true);
         ProjectCodec codec = new ProjectCodec();
         String json = codec.encode(original);
         GameProject restored = codec.decode(json);
 
         check(restored.getName().equals(original.getName()), "El nombre con Unicode y comillas debe conservarse.");
+        check(restored.getCSource().equals(original.getCSource()) && restored.isCModeEnabled(),
+                "El código C y el modo de compilación se conservan al guardar el proyecto.");
         check(restored.getTemplate() == GameProject.Template.CREATURE_RPG, "Debe conservarse la plantilla elegida.");
         check(restored.getScenes().size() == 2, "Deben conservarse las escenas del kit RPG.");
         check(restored.getTiles().size() == 1 && restored.getTiles().get(0).isSolid()
@@ -102,6 +106,8 @@ public final class ProjectHarness {
         String legacy = "{\"formatVersion\":2,\"id\":\"legacy\",\"name\":\"Legacy\",\"startSceneId\":\"s\",\"template\":\"BLANK\",\"scenes\":[{\"id\":\"s\",\"name\":\"Escena\",\"backgroundColor\":\"#000000\",\"objects\":[{\"id\":\"h\",\"name\":\"Héroe\",\"kind\":\"HERO\",\"x\":0,\"y\":0,\"width\":16,\"height\":16,\"color\":\"#FFBE4A\",\"speed\":2}],\"events\":[]}],\"dataTables\":[]}";
         check(codec.decode(legacy).getStartScene().getObjects().get(0).getSpritePixels().length() == 64,
                 "Los proyectos v2 siguen abriendo con un sprite base migrado.");
+        check(!codec.decode(legacy).isCModeEnabled() && codec.decode(legacy).getCSource().isEmpty(),
+                "Los proyectos anteriores conservan el modo visual al migrar.");
         String legacyV3 = "{\"formatVersion\":3,\"id\":\"legacy3\",\"name\":\"Legacy 3\",\"startSceneId\":\"s3\",\"template\":\"BLANK\",\"scenes\":[{\"id\":\"s3\",\"name\":\"Escena\",\"backgroundColor\":\"#000000\",\"objects\":[{\"id\":\"h3\",\"name\":\"Héroe\",\"kind\":\"HERO\",\"x\":0,\"y\":0,\"width\":16,\"height\":16,\"color\":\"#FFBE4A\",\"speed\":2,\"spritePixels\":\"" + "C".repeat(64) + "\"}],\"events\":[]}],\"dataTables\":[]}";
         GameProject migratedV3 = codec.decode(legacyV3);
         check(migratedV3.getStartScene().getObjects().get(0).getSpritePixels().equals("C".repeat(64))
@@ -115,7 +121,7 @@ public final class ProjectHarness {
         versionFourSource.getTiles().add(GameTile.create("Piso"));
         versionFourSource.getStartScene().setTileAt(2, 3, 1);
         String versionFourJson = codec.encode(versionFourSource)
-                .replace("\"formatVersion\":9", "\"formatVersion\":4")
+                .replace("\"formatVersion\":10", "\"formatVersion\":4")
                 .replace(",\"friction\":1", "")
                 .replace(",\"directionSprites\":{}", "")
                 .replace(",\"walkFrames\":[],\"platformPhysics\":false,\"gravity\":1,\"jumpStrength\":6,\"acceleration\":1", "");
@@ -127,7 +133,7 @@ public final class ProjectHarness {
         GameProject frictionV6 = GameProject.blank("Proyecto v6");
         frictionV6.getTiles().add(GameTile.create("Hielo"));
         String versionSixJson = codec.encode(frictionV6)
-                .replace("\"formatVersion\":9", "\"formatVersion\":6")
+                .replace("\"formatVersion\":10", "\"formatVersion\":6")
                 .replace(",\"friction\":1", "")
                 .replace(",\"directionSprites\":{}", "");
         check(codec.decode(versionSixJson).getTiles().get(0).getFriction() == 1,

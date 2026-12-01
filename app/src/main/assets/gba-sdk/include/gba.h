@@ -1,0 +1,31 @@
+#ifndef GBA_STUDIO_GBA_H
+#define GBA_STUDIO_GBA_H
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+
+#define GBA_WIDTH 240
+#define GBA_HEIGHT 160
+#define GBA_RGB(r, g, b) ((uint16_t)(((r) & 31) | (((g) & 31) << 5) | (((b) & 31) << 10)))
+#define GBA_KEY_A      (1u << 0)
+#define GBA_KEY_B      (1u << 1)
+#define GBA_KEY_SELECT (1u << 2)
+#define GBA_KEY_START  (1u << 3)
+#define GBA_KEY_RIGHT  (1u << 4)
+#define GBA_KEY_LEFT   (1u << 5)
+#define GBA_KEY_UP     (1u << 6)
+#define GBA_KEY_DOWN   (1u << 7)
+#define GBA_KEY_R      (1u << 8)
+#define GBA_KEY_L      (1u << 9)
+
+void gba_wait_vblank(void);
+uint16_t gba_keys(void);
+void gba_clear(uint16_t color);
+void gba_pixel(int x, int y, uint16_t color);
+void gba_rect(int x, int y, int width, int height, uint16_t color);
+void gba_line(int x0, int y0, int x1, int y1, uint16_t color);
+void gba_text(int x, int y, const char* text, uint16_t color, unsigned scale);
+void gba_blit(int x, int y, int width, int height, const uint16_t* pixels);
+void gba_delay(unsigned frames);
+
+#endif

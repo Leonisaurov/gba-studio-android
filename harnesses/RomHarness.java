@@ -298,6 +298,13 @@ public final class RomHarness {
                 "START", "", "scene \"Destino\""));
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.SET_VARIABLE,
                 loot.getId(), "1", "", "clone_interacted"));
+        StringBuilder longScriptSource = new StringBuilder("set long_count 0\nif long_count == 0 jump long_loop\n");
+        for (int i = 0; i < 35; i++) longScriptSource.append("add filler 0\n");
+        longScriptSource.append("label long_loop\nadd long_count 1\nif long_count < 80 jump long_loop\nset long_done 1\n");
+        for (int i = 0; i < 40; i++) longScriptSource.append("set wide").append(String.format("%02d", i)).append(' ').append(i).append('\n');
+        longScriptSource.append("give \"Long Relic\" 1\n");
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT,
+                "RIGHT", "", longScriptSource.toString()));
         GameScene scriptDestination = new GameScene("script-destination", "Destino", "#253344");
         scriptDestination.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SET_VARIABLE, "", "1", "", "script_scene_entered"));
@@ -308,7 +315,7 @@ public final class RomHarness {
                 + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS;
         int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
-        check(read16(rom, sceneHeader + 6) == 16, "La escena de sistemas compila sus dieciséis eventos.");
+        check(read16(rom, sceneHeader + 6) == 17, "La escena de sistemas compila sus diecisiete eventos.");
         check((rom[eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 6] & 0xFF) == GameEvent.Condition.VARIABLE_ZERO.ordinal()
                         && read32(rom, eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 12) != 0,
                 "La condición se almacena en el evento sin perder su clave.");
@@ -354,6 +361,12 @@ public final class RomHarness {
                         && (rom[scriptEvent + 128] & 0xFF) == 70 && (rom[scriptEvent + 129] & 0xFF) == 100
                         && (rom[scriptEvent + 130] & 0xFF) == 'P' && (rom[scriptEvent + 138] & 0xFF) == 0,
                 "El script compila coordenadas dinámicas, plantillas, condiciones y nombres de inventario.");
+        int longScriptEvent = eventOffset + 16 * GbaRomExporter.EVENT_DATA_SIZE;
+        check((rom[longScriptEvent + 1] & 0xFF) == GameEvent.Action.RUN_SCRIPT.ordinal()
+                        && read16(rom, longScriptEvent + 8) == 81
+                        && (rom[longScriptEvent + 24] & 0xFF) == 16 && (rom[longScriptEvent + 25] & 0xFF) == 37
+                        && (rom[longScriptEvent + 320] & 0xFF) == 19 && (rom[longScriptEvent + 321] & 0xFF) == 37,
+                "La ROM almacena bloques de más de 32 instrucciones y saltos condicionales largos.");
         int sceneChangeEvent = eventOffset + 14 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[sceneChangeEvent + 1] & 0xFF) == GameEvent.Action.RUN_SCRIPT.ordinal()
                         && (rom[sceneChangeEvent + 16] & 0xFF) == 9

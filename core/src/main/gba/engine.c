@@ -137,7 +137,7 @@ struct SceneEvent {
     int16_t valueX;
     int16_t valueY;
     uint32_t keyHash;
-    char text[256];
+    char text[1024];
 };
 
 struct SceneData {
@@ -164,8 +164,8 @@ struct GameData {
 };
 
 typedef char RomObjectLayoutMustBe216Bytes[(sizeof(struct RomObject) == 216) ? 1 : -1];
-typedef char SceneEventLayoutMustBe272Bytes[(sizeof(struct SceneEvent) == 272) ? 1 : -1];
-typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 37216) ? 1 : -1];
+typedef char SceneEventLayoutMustBe1040Bytes[(sizeof(struct SceneEvent) == 1040) ? 1 : -1];
+typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 61792) ? 1 : -1];
 
 struct RuntimeValue {
     uint32_t keyHash;
@@ -203,7 +203,9 @@ struct RuntimeState {
     int choiceInteractObject;
 };
 
-struct PersistentSave {
+#define MAX_RUNTIME_VALUES 128
+
+struct LegacyPersistentSave {
     uint32_t magic;
     uint32_t checksum;
     uint16_t sceneIndex;
@@ -213,11 +215,20 @@ struct PersistentSave {
     struct RuntimeValue values[32];
 };
 
-#define MAX_RUNTIME_VALUES 32
+struct PersistentSave {
+    uint32_t magic;
+    uint32_t checksum;
+    uint16_t sceneIndex;
+    int16_t heroX;
+    int16_t heroY;
+    uint16_t valueCount;
+    struct RuntimeValue values[MAX_RUNTIME_VALUES];
+};
 
 #define MAX_MUSIC_NOTES 21
 
-typedef char PersistentSaveLayoutMustBe272Bytes[(sizeof(struct PersistentSave) == 272) ? 1 : -1];
+typedef char LegacyPersistentSaveLayoutMustBe272Bytes[(sizeof(struct LegacyPersistentSave) == 272) ? 1 : -1];
+typedef char PersistentSaveLayoutMustBe1040Bytes[(sizeof(struct PersistentSave) == 1040) ? 1 : -1];
 
 static void drawColorRectangle(int x, int y, int width, int height, uint16_t color) {
     int left = x < 0 ? 0 : x;
@@ -525,11 +536,15 @@ static void loadScene(const struct GameData* game, unsigned index,
     }
 }
 
-static uint32_t persistentChecksum(const struct PersistentSave* save) {
-    const uint8_t* bytes = (const uint8_t*) save;
+static uint32_t persistentChecksumBytes(const void* data, unsigned size) {
+    const uint8_t* bytes = (const uint8_t*) data;
     uint32_t hash = 2166136261u;
-    for (unsigned i = 8; i < sizeof(*save); ++i) hash = (hash ^ bytes[i]) * 16777619u;
+    for (unsigned i = 8; i < size; ++i) hash = (hash ^ bytes[i]) * 16777619u;
     return hash;
+}
+
+static uint32_t persistentChecksum(const struct PersistentSave* save) {
+    return persistentChecksumBytes(save, sizeof(*save));
 }
 
 static int loadPersistentGame(const struct GameData* game, unsigned* sceneIndex,
@@ -537,12 +552,25 @@ static int loadPersistentGame(const struct GameData* game, unsigned* sceneIndex,
     struct PersistentSave save;
     uint8_t* bytes = (uint8_t*) &save;
     for (unsigned i = 0; i < sizeof(save); ++i) bytes[i] = SRAM[i];
-    if (save.magic != SAVE_MAGIC || save.checksum != persistentChecksum(&save)
-            || save.valueCount > MAX_RUNTIME_VALUES || save.sceneIndex >= game->sceneCount) return 0;
-    *sceneIndex = save.sceneIndex;
-    *heroX = save.heroX;
-    *heroY = save.heroY;
-    for (unsigned i = 0; i < save.valueCount; ++i) values[i] = save.values[i];
+    if (save.magic == SAVE_MAGIC && save.checksum == persistentChecksum(&save)
+            && save.valueCount <= MAX_RUNTIME_VALUES && save.sceneIndex < game->sceneCount) {
+        *sceneIndex = save.sceneIndex;
+        *heroX = save.heroX;
+        *heroY = save.heroY;
+        for (unsigned i = 0; i < save.valueCount; ++i) values[i] = save.values[i];
+        return 1;
+    }
+
+    /* Preserve SRAM saves created before the 32-to-128 value capacity change. */
+    struct LegacyPersistentSave legacy;
+    uint8_t* legacyBytes = (uint8_t*) &legacy;
+    for (unsigned i = 0; i < sizeof(legacy); ++i) legacyBytes[i] = SRAM[i];
+    if (legacy.magic != SAVE_MAGIC || legacy.checksum != persistentChecksumBytes(&legacy, sizeof(legacy))
+            || legacy.valueCount > 32 || legacy.sceneIndex >= game->sceneCount) return 0;
+    *sceneIndex = legacy.sceneIndex;
+    *heroX = legacy.heroX;
+    *heroY = legacy.heroY;
+    for (unsigned i = 0; i < legacy.valueCount; ++i) values[i] = legacy.values[i];
     return 1;
 }
 
@@ -741,7 +769,9 @@ static int eventHasActionKeyPrefix(const struct SceneEvent* event) {
 enum { SCRIPT_SET = 1, SCRIPT_ADD = 2, SCRIPT_SUB = 3, SCRIPT_MUL = 4, SCRIPT_DIV = 5,
        SCRIPT_FLAG = 6, SCRIPT_TOGGLE = 7, SCRIPT_GIVE = 8, SCRIPT_SCENE = 9,
        SCRIPT_JUMP = 10, SCRIPT_JUMP_IF = 11, SCRIPT_MOVE = 12, SCRIPT_SETPOS = 13,
-       SCRIPT_SPAWN = 14, SCRIPT_REMOVE = 15 };
+       SCRIPT_SPAWN = 14, SCRIPT_REMOVE = 15, SCRIPT_JUMP_IF_EQ = 16,
+       SCRIPT_JUMP_IF_NE = 17, SCRIPT_JUMP_IF_GT = 18, SCRIPT_JUMP_IF_LT = 19,
+       SCRIPT_JUMP_IF_GE = 20, SCRIPT_JUMP_IF_LE = 21 };
 enum { SCRIPT_EQ = 0, SCRIPT_NE = 1, SCRIPT_GT = 2, SCRIPT_LT = 3, SCRIPT_GE = 4, SCRIPT_LE = 5 };
 
 static unsigned scriptObjectIndex(const struct SceneObject* objects, unsigned count, unsigned templateIndex) {
@@ -807,15 +837,12 @@ static void spawnScriptObject(const struct GameData* game, unsigned sceneIndex,
     objects[slot].animationFrame = 0;
     objects[slot].animationTicks = 0;
     objects[slot].facing = 0;
-    drawScene(game, sceneIndex, objects, *count);
 }
 
-static void removeScriptObject(const struct GameData* game, unsigned sceneIndex,
-                               struct SceneObject* objects, unsigned count, unsigned templateIndex) {
+static void removeScriptObject(struct SceneObject* objects, unsigned count, unsigned templateIndex) {
     unsigned index = scriptObjectIndex(objects, count, templateIndex);
     if (index >= count) return;
     objects[index].active = 0;
-    drawScene(game, sceneIndex, objects, count);
 }
 
 static int16_t clampScriptValue(int32_t value) {
@@ -855,11 +882,12 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
                      struct RuntimeValue* values, int* messageOpen,
                      const struct SceneEvent* event) {
     unsigned instructionCount = event->valueX > 0 ? (unsigned) event->valueX : 0;
-    if (instructionCount > 32) instructionCount = 32;
+    if (instructionCount > 128) instructionCount = 128;
     const uint8_t* code = (const uint8_t*) event->text;
     if ((event->reserved & 0x00FFu) >= CONDITION_VARIABLE_EQUALS) code += 2;
     unsigned pc = 0;
-    for (unsigned steps = 0; pc < instructionCount && steps < 64; ++steps) {
+    int redraw = 0;
+    for (unsigned steps = 0; pc < instructionCount && steps < 4096; ++steps) {
         const uint8_t* instruction = code + pc * 8u;
         unsigned opcode = instruction[0];
         unsigned aux = instruction[1];
@@ -867,11 +895,11 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
                 | ((uint32_t) instruction[4] << 16) | ((uint32_t) instruction[5] << 24);
         int16_t operand = (int16_t) ((uint16_t) instruction[6] | ((uint16_t) instruction[7] << 8));
         if (opcode == SCRIPT_JUMP) { pc = aux; continue; }
-        if (opcode == SCRIPT_JUMP_IF) {
+        if (opcode == SCRIPT_JUMP_IF || (opcode >= SCRIPT_JUMP_IF_EQ && opcode <= SCRIPT_JUMP_IF_LE)) {
             struct RuntimeValue* value = runtimeValue(values, keyHash, 0);
             int32_t actual = value == 0 ? 0 : clampScriptValue(value->value);
-            unsigned comparison = aux & 7u;
-            unsigned target = aux >> 3;
+            unsigned comparison = opcode == SCRIPT_JUMP_IF ? aux & 7u : opcode - SCRIPT_JUMP_IF_EQ;
+            unsigned target = opcode == SCRIPT_JUMP_IF ? aux >> 3 : aux;
             pc = scriptComparison(actual, operand, comparison) ? target : pc + 1u;
             continue;
         }
@@ -896,12 +924,14 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
                 if (x > maxX) x = maxX;
                 if (y > maxY) y = maxY;
                 spawnScriptObject(game, *sceneIndex, objects, count, aux, x, y);
+                redraw = 1;
             }
             ++pc;
             continue;
         }
         if (opcode == SCRIPT_REMOVE) {
-            removeScriptObject(game, *sceneIndex, objects, *count, aux);
+            removeScriptObject(objects, *count, aux);
+            redraw = 1;
             ++pc;
             continue;
         }
@@ -925,7 +955,7 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
             }
             object->x = (int16_t) x;
             object->y = (int16_t) y;
-            drawScene(game, *sceneIndex, objects, *count);
+            redraw = 1;
             ++pc;
             continue;
         }
@@ -942,6 +972,7 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
         else if (opcode == SCRIPT_GIVE) value->value = clampScriptValue(current + operand);
         ++pc;
     }
+    if (redraw) drawScene(game, *sceneIndex, objects, *count);
     return 0;
 }
 
@@ -1023,7 +1054,7 @@ static void drawCollection(const struct GameData* game, struct RuntimeValue* val
                 const uint8_t* code = (const uint8_t*) event->text;
                 if ((event->reserved & 0x00FFu) >= CONDITION_VARIABLE_EQUALS) code += 2;
                 unsigned instructions = event->valueX > 0 ? (unsigned) event->valueX : 0;
-                if (instructions > 32) instructions = 32;
+                if (instructions > 128) instructions = 128;
                 const uint8_t* names = code + instructions * 8u;
                 for (unsigned i = 0; i < instructions; ++i) {
                     const uint8_t* instruction = code + i * 8u;

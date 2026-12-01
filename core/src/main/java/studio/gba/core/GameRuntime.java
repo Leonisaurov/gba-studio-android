@@ -321,7 +321,7 @@ public final class GameRuntime {
         catch (IllegalArgumentException invalid) { lastMessage = invalid.getMessage(); return; }
         List<GameScriptCompiler.Instruction> instructions = program.instructions;
         int pc = 0;
-        for (int steps = 0; pc >= 0 && pc < instructions.size() && steps < 64; steps++) {
+        for (int steps = 0; pc >= 0 && pc < instructions.size() && steps < GameScriptCompiler.MAX_STEPS; steps++) {
             GameScriptCompiler.Instruction instruction = instructions.get(pc);
             switch (instruction.op) {
                 case SET: setScriptValue(instruction.key, instruction.value); pc++; break;
@@ -341,7 +341,9 @@ public final class GameRuntime {
                     pc++;
                     break;
                 case JUMP: pc = instruction.target; break;
-                case JUMP_IF: pc = compare(numberValue(instruction.key), instruction.comparison, instruction.value)
+                case JUMP_IF: case JUMP_IF_EQ: case JUMP_IF_NE: case JUMP_IF_GT:
+                case JUMP_IF_LT: case JUMP_IF_GE: case JUMP_IF_LE:
+                    pc = compare(numberValue(instruction.key), instruction.comparison, instruction.value)
                         ? instruction.target : pc + 1; break;
                 case MOVE:
                     moveScriptObject(instruction.key, instruction.value, instruction.valueY, false);

@@ -1,0 +1,38 @@
+#include <gba.h>
+#include <stdlib.h>
+#include <string.h>
+
+int initialized_global = 0x12345678;
+int zero_initialized_global;
+static const uint16_t blit_pixels[4] = {
+    GBA_RGB(31, 0, 0), GBA_RGB(0, 31, 0),
+    GBA_RGB(0, 0, 31), GBA_RGB(31, 31, 31)
+};
+
+void game_main(void) {
+    char* memory = (char*)malloc(12);
+    int* values = (int*)calloc(3, sizeof(int));
+    int memory_ok = memory != 0;
+    if (memory_ok && values) {
+        memset(memory, 'A', 11);
+        memory[11] = 0;
+        values[0] = 7; values[1] = 11; values[2] = 13;
+        values = (int*)realloc(values, 4 * sizeof(int));
+        memory_ok = values && values[0] == 7 && values[1] == 11 && values[2] == 13
+                && values[3] == 0 && strlen(memory) == 11 && strcmp(memory, "AAAAAAAAAAA") == 0;
+    }
+    uint16_t state_color = initialized_global == 0x12345678 && zero_initialized_global == 0 && memory_ok
+            ? GBA_RGB(0, 24, 3) : GBA_RGB(31, 0, 0);
+    gba_clear(GBA_RGB(1, 2, 3));
+    gba_rect(10, 10, 8, 6, GBA_RGB(12, 20, 4));
+    gba_line(30, 30, 35, 35, GBA_RGB(2, 10, 28));
+    gba_text(50, 50, "A", GBA_RGB(31, 31, 31), 1);
+    gba_blit(70, 70, 2, 2, blit_pixels);
+    gba_pixel(200, 150, state_color);
+    gba_pixel(201, 150, GBA_RGB(0, 24, 3));
+    gba_pixel(202, 150, GBA_RGB(31, 0, 0));
+    for (;;) {
+        gba_wait_vblank();
+        if (gba_keys() & GBA_KEY_A) gba_pixel(90, 90, GBA_RGB(31, 24, 2));
+    }
+}

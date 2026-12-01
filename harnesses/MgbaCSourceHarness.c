@@ -1,0 +1,65 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <mgba/core/core.h>
+#include <mgba/gba/core.h>
+#include <mgba-util/vfs.h>
+
+#define WIDTH 240
+#define HEIGHT 160
+
+int main(int argc, char** argv) {
+    if (argc != 2) { fprintf(stderr, "Uso: MgbaCSourceHarness juego-c.gba\n"); return 2; }
+    struct mCore* core = GBACoreCreate();
+    if (!core) return 1;
+    core->opts.useBios = false;
+    core->opts.skipBios = true;
+    core->opts.audioBuffers = 2048;
+    mCoreInitConfig(core, "gba-studio-c-test");
+    mCoreConfigLoadDefaults(&core->config, &core->opts);
+    if (!core->init(core)) return 1;
+    mCoreLoadForeignConfig(core, &core->config);
+    uint32_t pixels[WIDTH * HEIGHT] = {0};
+    core->setVideoBuffer(core, (color_t*)pixels, WIDTH);
+    struct VFile* file = VFileOpen(argv[1], O_RDONLY);
+    if (!file || !core->loadROM(core, file)) {
+        fprintf(stderr, "mGBA rechazó la ROM generada desde C.\n");
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    core->reset(core);
+    for (int i = 0; i < 60; ++i) core->runFrame(core);
+    uint32_t background = pixels[0];
+    if (pixels[10 * WIDTH + 10] == background || pixels[30 * WIDTH + 30] == background
+            || pixels[51 * WIDTH + 50] == background || pixels[70 * WIDTH + 70] == background
+            || pixels[150 * WIDTH + 200] != pixels[150 * WIDTH + 201]
+            || pixels[150 * WIDTH + 201] == pixels[150 * WIDTH + 202]) {
+        int32_t pc = -1, r0 = -1;
+        core->readRegister(core, "pc", &pc);
+        core->readRegister(core, "r0", &r0);
+        fprintf(stderr, "La ROM C no inicializó datos, memoria o gráficos (bg=%08x state=%08x green=%08x red=%08x rect=%08x line=%08x text=%08x blit=%08x pc=%08x r0=%08x mode=%04x vcount=%04x header=%08x ewram=%08x,%08x,%08x,%08x).\n",
+                background, pixels[150 * WIDTH + 200], pixels[150 * WIDTH + 201], pixels[150 * WIDTH + 202],
+                pixels[10 * WIDTH + 10], pixels[30 * WIDTH + 30], pixels[51 * WIDTH + 50], pixels[70 * WIDTH + 70],
+                (unsigned)pc, (unsigned)r0,
+                core->busRead16(core, 0x04000000), core->busRead16(core, 0x04000006),
+                core->busRead32(core, 0x080000B8), core->busRead32(core, 0x02000000),
+                core->busRead32(core, 0x020000BC), core->busRead32(core, 0x020000C8),
+                core->busRead32(core, 0x02030000));
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    core->setKeys(core, 1u << 0);
+    for (int i = 0; i < 12; ++i) core->runFrame(core);
+    if (pixels[90 * WIDTH + 90] == background) {
+        int32_t pc = -1, frame = -1, r11 = -1;
+        core->readRegister(core, "pc", &pc);
+        core->readRegister(core, "r11", &r11);
+        core->readRegister(core, "r0", &frame);
+        fprintf(stderr, "La ROM C no leyó el botón A (pc=%08x r0=%08x r11=%08x locals=%08x,%08x,%08x keys=%04x vcount=%04x).\n",
+                (unsigned)pc, (unsigned)frame, (unsigned)r11,
+                core->busRead32(core, (uint32_t)r11 - 4), core->busRead32(core, (uint32_t)r11 - 12),
+                core->busRead32(core, (uint32_t)r11 - 16), core->busRead16(core, 0x04000130),
+                core->busRead16(core, 0x04000006));
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    mCoreConfigDeinit(&core->config); core->deinit(core);
+    printf("MgbaCSourceHarness: OK bg=%08x\n", background);
+    return 0;
+}

@@ -41,7 +41,7 @@ static uint32_t sram32(struct mCore* core, uint32_t offset) {
 static int savedValue(struct mCore* core, const char* key, int32_t* result) {
     uint32_t wanted = hashText(key);
     unsigned count = sram8(core, 14) | ((unsigned) sram8(core, 15) << 8);
-    if (count > 32) return 0;
+    if (count > 128) return 0;
     for (unsigned i = 0; i < count; ++i) {
         uint32_t offset = 16 + i * 8;
         if (sram32(core, offset) != wanted) continue;
@@ -75,6 +75,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     core->reset(core);
+    /* Start each run from a clean SRAM image; this harness tests writes, not .sav reuse. */
+    for (unsigned i = 0; i < 4; ++i) core->busWrite8(core, SRAM_BASE + i, 0);
     runFrames(core, 12);
     if (sram8(core, 0) != 0x41 || sram8(core, 1) != 0x42
             || sram8(core, 2) != 0x53 || sram8(core, 3) != 0x47) {
@@ -128,12 +130,14 @@ int main(int argc, char** argv) {
     int hasScripted = savedValue(core, "scripted", &value); int scripted = value;
     int hasPotion = savedValue(core, "Potion +", &value); int potion = value;
     int hasFollow = savedValue(core, "script_follow", &value); int follow = value;
-    if (sram8(core, 10) != 100 || sram8(core, 11) != 0 || sram8(core, 12) != 72
+    if (sram8(core, 10) != 100 || sram8(core, 11) != 0 || sram8(core, 12) != 78
             || !hasDownProbe || downProbe != 1
             || !hasGold || gold != 4 || !hasScripted || scripted != 1
             || !hasPotion || potion != 2 || !hasFollow || follow != 1) {
-        fprintf(stderr, "Script: pos=%u,%u down=%d/%d gold=%d/%d flag=%d/%d potion=%d/%d follow=%d/%d.\n",
-                (unsigned) sram8(core, 10), (unsigned) sram8(core, 12), hasDownProbe, downProbe, hasGold, gold,
+        fprintf(stderr, "Script: pos=%u,%u hero=%u,%u speed=%u down=%d/%d gold=%d/%d flag=%d/%d potion=%d/%d follow=%d/%d.\n",
+                (unsigned) sram8(core, 10), (unsigned) sram8(core, 12),
+                core->busRead16(core, 0x02000000u), core->busRead16(core, 0x02000002u),
+                core->busRead16(core, 0x0200000Cu), hasDownProbe, downProbe, hasGold, gold,
                 hasScripted, scripted, hasPotion, potion, hasFollow, follow);
         return 1;
     }
@@ -149,9 +153,18 @@ int main(int argc, char** argv) {
         fprintf(stderr, "La copia dinámica no recibió la interacción de su plantilla.\n");
         return 1;
     }
-    tap(core, 1u << 2); /* Inventory includes script-given items */
-    if (pixels[110 * WIDTH + 6] == 0) {
-        fprintf(stderr, "El inventario no dibujó el objeto añadido por script.\n");
+    tap(core, 1u << 4); /* Run the long script on RIGHT. */
+    unsigned wideValueCount = sram8(core, 14) | ((unsigned) sram8(core, 15) << 8);
+    if (wideValueCount <= 32 || !savedValue(core, "long_count", &value) || value != 80
+            || !savedValue(core, "long_done", &value) || value != 1
+            || !savedValue(core, "wide39", &value) || value != 39) {
+        fprintf(stderr, "El script largo no ejecutó saltos superiores al índice 31 ni guardó más de 32 variables (n=%u).\n",
+                wideValueCount);
+        return 1;
+    }
+    tap(core, 1u << 2); /* Inventory includes script-given items, even after instruction 32. */
+    if (pixels[110 * WIDTH + 6] == 0 || pixels[120 * WIDTH + 102] == pixels[130 * WIDTH + 102]) {
+        fprintf(stderr, "El inventario no dibujó el objeto añadido después de la instrucción 32.\n");
         return 1;
     }
     tap(core, 1u << 0); /* Dismiss inventory */
@@ -173,6 +186,6 @@ int main(int argc, char** argv) {
     }
     mCoreConfigDeinit(&core->config);
     core->deinit(core);
-    puts("MgbaSystemsHarness: OK — scripts ARM7TDMI, entidades dinámicas, interacciones, menús, tablas, combate y autosave en mGBA.");
+    puts("MgbaSystemsHarness: OK — scripts largos ARM7TDMI, 128 valores, entidades dinámicas, interacciones, menús, tablas, combate y autosave en mGBA.");
     return 0;
 }

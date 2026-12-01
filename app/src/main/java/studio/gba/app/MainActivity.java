@@ -10,6 +10,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
@@ -47,6 +49,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_ROM = 12;
     private static final int REQUEST_IMPORT_PROJECT = 13;
     private static final String PREF_HAS_USER_PROJECT = "hasUserProject";
+    private static final String C_STARTER = "#include <gba.h>\n\nvoid game_main(void) {\n    gba_clear(GBA_RGB(2, 3, 8));\n    for (;;) {\n        gba_wait_vblank();\n        if (gba_keys() & GBA_KEY_A)\n            gba_rect(100, 70, 24, 24, GBA_RGB(31, 20, 8));\n    }\n}";
 
     private static final int INK = Color.rgb(14, 12, 28);
     private static final int PANEL = Color.rgb(34, 27, 58);
@@ -68,6 +71,7 @@ public final class MainActivity extends Activity {
     private PixelCanvasView sceneCanvas;
     private NativeGbaEmulator previewEmulator;
     private boolean previewMode;
+    private boolean compilingRom;
     private int selectedTileIndex;
 
     @Override protected void onCreate(Bundle state) {
@@ -252,6 +256,7 @@ public final class MainActivity extends Activity {
         else if (section == 2) buildTileMapSection(body);
         else if (section == 3) buildDataSection(body);
         else if (section == 4) buildLogicSection(body);
+        else if (section == 5) buildCodeSection(body);
         else buildExportSection(body);
         if (section == 0 || section == 2) {
             root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -292,22 +297,99 @@ public final class MainActivity extends Activity {
     }
 
     private View sectionTabs() {
-        LinearLayout tabs = row();
-        String[] labels = {"Escenas", "Objetos", "Tiles", "Datos", "Eventos", "ROM"};
-        for (int i = 0; i < labels.length; i++) {
-            final int index = i;
-            TextView tab = pixelText(labels[i], 6, i == section ? INK : MUTED);
-            tab.setGravity(Gravity.CENTER);
-            tab.setSingleLine(true);
-            tab.setEllipsize(TextUtils.TruncateAt.END);
-            tab.setPadding(dp(2), dp(10), dp(2), dp(10));
-            tab.setBackground(drawable(i == section ? ACCENT : Color.TRANSPARENT, 1));
-            tab.setOnClickListener(v -> showEditor(index));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(42), 1);
-            if (i > 0) params.leftMargin = dp(4);
-            tabs.addView(tab, params);
+        LinearLayout tabs = column();
+        String[] labels = {"Escenas", "Objetos", "Tiles", "Datos", "Eventos", "Código", "ROM"};
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout tabRow = row();
+            int start = rowIndex == 0 ? 0 : 4;
+            int end = rowIndex == 0 ? 4 : labels.length;
+            for (int i = start; i < end; i++) {
+                final int index = i;
+                TextView tab = pixelText(labels[i], 6, i == section ? INK : MUTED);
+                tab.setGravity(Gravity.CENTER);
+                tab.setSingleLine(true);
+                tab.setEllipsize(TextUtils.TruncateAt.END);
+                tab.setPadding(dp(2), dp(8), dp(2), dp(8));
+                tab.setBackground(drawable(i == section ? ACCENT : Color.TRANSPARENT, 1));
+                tab.setOnClickListener(v -> showEditor(index));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(36), 1);
+                if (i > start) params.leftMargin = dp(4);
+                tabRow.addView(tab, params);
+            }
+            tabs.addView(tabRow);
         }
         return tabs;
+    }
+
+    private void buildCodeSection(LinearLayout body) {
+        LinearLayout intro = card();
+        intro.addView(pill("C FREESTANDING · ARM7TDMI", 0xFF163D39, 0xFF8AE7D0), wrap());
+        intro.addView(text("Código del juego", 18, WHITE, true), spaced(0, 11, 0, 4));
+        intro.addView(text("Escribe C para controlar el juego completo. El SDK incluye dibujo 2D, botones, espera de cuadro, aleatoriedad y funciones básicas de memoria y cadenas.", 12, MUTED, false));
+        body.addView(intro, spaced(0, 0, 0, 10));
+
+        CheckBox enabled = new CheckBox(this);
+        enabled.setText("Usar este código al probar y exportar la ROM");
+        enabled.setTextColor(WHITE);
+        enabled.setTextSize(12);
+        enabled.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        enabled.setChecked(project.isCModeEnabled());
+        enabled.setOnCheckedChangeListener((button, checked) -> {
+            project.setCModeEnabled(checked);
+            persistProject();
+        });
+        body.addView(enabled, spaced(0, 0, 0, 8));
+
+        EditText editor = new EditText(this);
+        editor.setGravity(Gravity.TOP | Gravity.START);
+        editor.setTextColor(WHITE);
+        editor.setHintTextColor(MUTED);
+        editor.setHint("#include <gba.h>\n\nvoid game_main(void) {\n    gba_clear(GBA_RGB(3, 5, 12));\n    for (;;) {\n        gba_wait_vblank();\n        if (gba_keys() & GBA_KEY_A) gba_rect(100, 70, 24, 24, GBA_RGB(31, 20, 8));\n    }\n}");
+        editor.setTextSize(12);
+        editor.setTypeface(Typeface.MONOSPACE);
+        editor.setPadding(dp(12), dp(12), dp(12), dp(12));
+        editor.setBackground(drawable(0xFF120E20, 1));
+        editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+        editor.setHorizontallyScrolling(true);
+        editor.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(GameProject.MAX_C_SOURCE_CHARS)});
+        editor.setText(project.getCSource());
+        editor.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable value) {
+                project.setCSource(value.toString());
+                persistProject();
+            }
+        });
+        TextView starter = actionButton("＋  Insertar base C", false);
+        starter.setOnClickListener(v -> {
+            editor.setText(C_STARTER);
+            enabled.setChecked(true);
+        });
+        body.addView(starter, spaced(0, 0, 0, 7));
+        body.addView(editor, new LinearLayout.LayoutParams(-1, dp(330)));
+        TextView help = actionButton("Ayuda del SDK GBA", false);
+        help.setOnClickListener(v -> showGbaSdkHelp());
+        body.addView(help, spaced(0, 7, 0, 0));
+
+        LinearLayout note = card();
+        note.addView(text("Modelo", 13, ACCENT, true));
+        note.addView(text("La función game_main() inicia después del arranque de la ROM. Usa gba_keys() para leer botones y funciones gba_* para dibujar. Es C freestanding para ARM7TDMI: sin coma flotante, sistema operativo ni bibliotecas de escritorio. El código controla toda la ROM; los mapas, eventos y sprites visuales del editor no se incluyen al activar este modo. Límite: 128 KiB de código fuente, 192 KiB de datos globales y 64 KiB de heap.", 11, MUTED, false), spaced(0, 5, 0, 0));
+        body.addView(note, spaced(0, 10, 0, 10));
+    }
+
+    private void showGbaSdkHelp() {
+        String help = "Entrada: void game_main(void).\n\n"
+                + "Pantalla 240 × 160, color RGB de 0 a 31:\n"
+                + "gba_clear(color) · gba_pixel(x,y,color) · gba_rect(x,y,w,h,color)\n"
+                + "gba_line(x0,y0,x1,y1,color) · gba_blit(x,y,w,h,pixels)\n"
+                + "gba_text(x,y,text,color,scale) · GBA_RGB(r,g,b)\n\n"
+                + "Controles: gba_keys() y las constantes GBA_KEY_A/B, SELECT, START, RIGHT, LEFT, UP, DOWN, R y L.\n"
+                + "Usa gba_wait_vblank() una vez por cuadro o gba_delay(frames).\n\n"
+                + "Incluye malloc/calloc/realloc (heap bump de 64 KiB), free (no recupera memoria), funciones básicas de string.h y rand/srand. Solo enteros: sin float/double ni bibliotecas de escritorio. C mode usa tu game_main() para la ROM completa y deja fuera escenas y recursos visuales.";
+        new AlertDialog.Builder(this).setTitle("Ayuda del SDK GBA")
+                .setMessage(help).setPositiveButton("Cerrar", null).show();
     }
 
     private void buildSceneSection(LinearLayout body) {
@@ -1246,7 +1328,9 @@ public final class MainActivity extends Activity {
         LinearLayout intro = card();
         intro.addView(pill("BLOQUES SIN CÓDIGO", PANEL_LIGHT, ACCENT), wrap());
         intro.addView(text("Dale vida a tu juego", 20, WHITE, true), spaced(0, 12, 0, 4));
-        intro.addView(text("Los eventos unen una condición con una acción. Empieza con mensajes, botones, banderas y cambios de escena.", 13, MUTED, false));
+        intro.addView(text(project.isCModeEnabled()
+                ? "El modo C controla la ROM completa. Estos eventos visuales se conservan en el proyecto y se usan cuando desactivas el modo C."
+                : "Los eventos unen una condición con una acción. Empieza con mensajes, botones, banderas y cambios de escena.", 13, MUTED, false));
         body.addView(intro, spaced(0, 0, 0, 12));
 
         TextView add = actionButton("＋  Crear evento", true);
@@ -1293,7 +1377,9 @@ public final class MainActivity extends Activity {
         LinearLayout tip = card();
         tip.setBackground(drawable(0xFF292047, 1));
         tip.addView(text("Prueba rápida", 14, MINT, true));
-        tip.addView(text("“Probar” arranca la ROM que genera el exportador dentro del núcleo mGBA. Los eventos que todavía no compila la ROM se señalan en Exportar.", 12, MUTED, false), spaced(0, 5, 0, 0));
+        tip.addView(text(project.isCModeEnabled()
+                ? "“Probar” compila game_main() y ejecuta esos mismos bytes de ROM con el núcleo mGBA."
+                : "“Probar” arranca la ROM que genera el exportador dentro del núcleo mGBA. Los eventos que todavía no compila la ROM se señalan en Exportar.", 12, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(tip);
     }
 
@@ -1309,14 +1395,17 @@ public final class MainActivity extends Activity {
         LinearLayout romCard = card();
         romCard.addView(pill("ROM GBA EJECUTABLE", 0xFF163D39, 0xFF8AE7D0), wrap());
         romCard.addView(text("Exportar juego", 18, WHITE, true), spaced(0, 12, 0, 4));
-        romCard.addView(text("Empaqueta todas las escenas en una ROM GBA. El héroe responde a la cruceta y los portales pueden cambiar de escena al tocar A. “Probar” ejecuta esta misma ROM con mGBA.", 13, MUTED, false), spaced(0, 0, 0, 12));
+        String romDescription = project.isCModeEnabled()
+                ? "Compila el programa C seleccionado como una ROM ARM para GBA. “Probar” ejecuta esos mismos bytes en el núcleo mGBA integrado."
+                : "Empaqueta todas las escenas en una ROM GBA. El héroe responde a la cruceta y los portales pueden cambiar de escena al tocar A. “Probar” ejecuta esta misma ROM con mGBA.";
+        romCard.addView(text(romDescription, 13, MUTED, false), spaced(0, 0, 0, 12));
         TextView romExport = actionButton("Exportar ROM  ·  .gba", false);
         romExport.setOnClickListener(v -> {
-            if (validator.hasErrors(project)) {
+            if (!project.isCModeEnabled() && validator.hasErrors(project)) {
                 showValidationIssues();
                 return;
             }
-            List<String> warnings = new GbaRomExporter().getExportWarnings(project);
+            List<String> warnings = project.isCModeEnabled() ? new ArrayList<>() : new GbaRomExporter().getExportWarnings(project);
             if (warnings.isEmpty()) requestExport(REQUEST_EXPORT_ROM);
             else new AlertDialog.Builder(this).setTitle("Funciones aún no compiladas")
                     .setMessage(android.text.TextUtils.join("\n\n", warnings))
@@ -1324,13 +1413,17 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM compila sprites, tiles, colisiones, física de plataformas, menús de elección, eventos condicionales, comparaciones numéricas, tablas numéricas, guardado SRAM, inventario, equipo, combates, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text(project.isCModeEnabled()
+                ? "El código C define por completo esta ROM de 4 MiB. El editor integra TinyCC para ARM7TDMI y el SDK documentado en gba-sdk/README.md; el C generado se verifica en mGBA antes de publicarlo."
+                : "La ROM compila sprites, tiles, colisiones, física de plataformas, menús de elección, eventos condicionales, comparaciones numéricas, tablas numéricas, guardado SRAM, inventario, equipo, combates, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
         report.addView(text("Revisión del proyecto", 15, WHITE, true), spaced(0, 0, 0, 8));
         List<ProjectValidator.Issue> issues = validator.validate(project);
-        if (issues.isEmpty()) {
+        if (project.isCModeEnabled()) {
+            report.addView(text("El modo C compila game_main() de forma independiente; los avisos del mapa y eventos visuales no afectan a esta ROM.", 13, MINT, true));
+        } else if (issues.isEmpty()) {
             report.addView(text("✓  Sin errores · listo para guardar", 13, MINT, true));
         } else {
             for (ProjectValidator.Issue issue : issues) {
@@ -1454,7 +1547,7 @@ public final class MainActivity extends Activity {
         source.setTextSize(13);
         source.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        form.addView(text("Reglas propias para cualquier género. Máximo 32 instrucciones por bloque; el runtime corta bucles tras 64 pasos.",
+        form.addView(text("Reglas propias para cualquier género. Hasta 128 instrucciones por bloque y 4096 pasos por ejecución. Las etiquetas permiten saltar a todo el bloque.",
                 12, MUTED, false), spaced(0, 0, 0, 8));
         form.addView(source, spaced(0, 0, 0, 8));
         form.addView(text("set/add/sub/mul/div variable número · flag nombre on|off · toggle nombre · give objeto cantidad · move objeto dx dy · setpos objeto x y · spawn plantilla x y · remove plantilla · scene \"Nombre escena\" · if variable <op> número jump etiqueta · jump etiqueta · label etiqueta · # comentario",
@@ -1465,7 +1558,9 @@ public final class MainActivity extends Activity {
                     String script = source.getText().toString();
                     try {
                         studio.gba.core.GameScriptCompiler.Program program = studio.gba.core.GameScriptCompiler.compile(script);
-                        if (program.encodedSize() > 256) throw new IllegalArgumentException("El script y los nombres de objeto no caben en el bloque GBA.");
+                        int capacity = studio.gba.core.GameScriptCompiler.MAX_SCRIPT_BYTES
+                                - (existing != null && existing.getCondition().comparesVariable() ? 2 : 0);
+                        if (program.encodedSize() > capacity) throw new IllegalArgumentException("El script y los nombres de objeto no caben en los 1024 bytes del bloque GBA.");
                         if (existing == null) scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                                 GameEvent.Action.RUN_SCRIPT, "A", "", script));
                         else existing.setText(script);
@@ -1854,17 +1949,47 @@ public final class MainActivity extends Activity {
     }
 
     private void showPreview() {
-        try {
-            byte[] rom = new GbaRomExporter().exportProject(project);
-            NativeGbaEmulator emulator = new NativeGbaEmulator();
-            if (!emulator.open(rom)) throw new IllegalStateException("mGBA no pudo abrir la ROM compilada.");
-            previewEmulator = emulator;
-            previewMode = true;
-            renderPreview();
-        } catch (Exception | UnsatisfiedLinkError error) {
-            previewMode = false;
-            Toast.makeText(this, "No se pudo iniciar la ROM: " + error.getMessage(), Toast.LENGTH_LONG).show();
+        if (compilingRom) return;
+        final GameProject snapshot;
+        try { snapshot = codec.decode(codec.encode(project)); }
+        catch (RuntimeException error) {
+            Toast.makeText(this, "No se pudo preparar el proyecto: " + error.getMessage(), Toast.LENGTH_LONG).show();
+            return;
         }
+        compilingRom = true;
+        Toast.makeText(this, snapshot.isCModeEnabled() ? "Compilando código C para GBA…" : "Preparando ROM GBA…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            byte[] rom;
+            try { rom = compileProjectRom(snapshot); }
+            catch (Throwable error) {
+                runOnUiThread(() -> {
+                    compilingRom = false;
+                    previewMode = false;
+                    Toast.makeText(this, "No se pudo compilar la ROM: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                compilingRom = false;
+                try {
+                    NativeGbaEmulator emulator = new NativeGbaEmulator();
+                    if (!emulator.open(rom)) throw new IllegalStateException("mGBA no pudo abrir la ROM compilada.");
+                    if (previewEmulator != null) previewEmulator.close();
+                    previewEmulator = emulator;
+                    previewMode = true;
+                    renderPreview();
+                } catch (Throwable error) {
+                    previewMode = false;
+                    Toast.makeText(this, "No se pudo iniciar la ROM: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "gba-rom-compiler").start();
+    }
+
+    private byte[] compileProjectRom(GameProject target) throws Exception {
+        if (target.isCModeEnabled()) return GbaCCompiler.compile(this, target.getCSource());
+        if (validator.hasErrors(target)) throw new IllegalArgumentException("Corrige los errores del proyecto antes de exportar.");
+        return new GbaRomExporter().exportProject(target);
     }
 
     private void renderPreview() {
@@ -1889,7 +2014,9 @@ public final class MainActivity extends Activity {
             showEditor(section);
         });
         root.addView(game, new LinearLayout.LayoutParams(-1, -2));
-        TextView instructions = text("La pantalla ejecuta la ROM exportada con mGBA. Mantén los botones; entra en un portal y pulsa A. Consulta Exportar para ver qué acciones aún no compila esta ROM.", 11, MUTED, false);
+        TextView instructions = text(project.isCModeEnabled()
+                ? "mGBA ejecuta la ROM compilada desde game_main(). Usa los controles táctiles para enviar botones GBA."
+                : "La pantalla ejecuta la ROM exportada con mGBA. Mantén los botones; entra en un portal y pulsa A. Consulta Exportar para ver qué acciones aún no compila esta ROM.", 11, MUTED, false);
         root.addView(instructions, spaced(1, 7, 0, 6));
 
         LinearLayout controls = row();
@@ -2074,6 +2201,38 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (requestCode == REQUEST_EXPORT_ROM) {
+            final GameProject snapshot;
+            try { snapshot = codec.decode(codec.encode(project)); }
+            catch (RuntimeException error) {
+                Toast.makeText(this, "No se pudo preparar el proyecto: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (compilingRom) {
+                Toast.makeText(this, "Ya se está compilando una ROM.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            compilingRom = true;
+            Toast.makeText(this, snapshot.isCModeEnabled() ? "Compilando ROM desde C…" : "Exportando ROM GBA…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                String message;
+                try {
+                    byte[] bytes = compileProjectRom(snapshot);
+                    OutputStream output = getContentResolver().openOutputStream(uri);
+                    if (output == null) throw new IllegalStateException("No se pudo abrir el archivo de destino.");
+                    try (OutputStream stream = output) { stream.write(bytes); }
+                    message = "ROM GBA guardada.";
+                } catch (Throwable error) {
+                    message = "No se pudo exportar: " + error.getMessage();
+                }
+                final String toast = message;
+                runOnUiThread(() -> {
+                    compilingRom = false;
+                    Toast.makeText(this, toast, Toast.LENGTH_LONG).show();
+                });
+            }, "gba-rom-export").start();
+            return;
+        }
         try {
             if (requestCode == REQUEST_IMPORT_PROJECT) {
                 byte[] bytes = readAll(uri);
@@ -2087,12 +2246,12 @@ public final class MainActivity extends Activity {
             }
             byte[] bytes;
             if (requestCode == REQUEST_EXPORT_PROJECT) bytes = codec.encode(project).getBytes(StandardCharsets.UTF_8);
-            else bytes = new GbaRomExporter().exportProject(project);
+            else return;
             OutputStream output = getContentResolver().openOutputStream(uri);
             if (output == null) throw new IllegalStateException("No se pudo abrir el archivo de destino.");
             output.write(bytes);
             output.close();
-            Toast.makeText(this, requestCode == REQUEST_EXPORT_PROJECT ? "Proyecto guardado." : "ROM GBA guardada.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Proyecto guardado.", Toast.LENGTH_LONG).show();
         } catch (Exception error) {
             Toast.makeText(this, "No se pudo completar: " + error.getMessage(), Toast.LENGTH_LONG).show();
         }

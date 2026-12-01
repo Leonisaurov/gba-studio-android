@@ -9,6 +9,7 @@ public final class GameProject {
     public static final int SCREEN_WIDTH = 240;
     public static final int SCREEN_HEIGHT = 160;
     public static final int MAX_TILES = 64;
+    public static final int MAX_C_SOURCE_CHARS = 131072;
 
     public enum Template { BLANK, CREATURE_RPG, PLATFORMER, PUZZLE }
 
@@ -16,6 +17,8 @@ public final class GameProject {
     private String name;
     private String startSceneId;
     private Template template;
+    private String cSource = "";
+    private boolean cModeEnabled;
     private final List<GameScene> scenes = new ArrayList<>();
     private final List<GameDataTable> dataTables = new ArrayList<>();
     private final List<GameTile> tiles = new ArrayList<>();
@@ -83,6 +86,14 @@ public final class GameProject {
     public void setStartSceneId(String startSceneId) { this.startSceneId = startSceneId == null ? "" : startSceneId; }
     public Template getTemplate() { return template; }
     public void setTemplate(Template template) { if (template != null) this.template = template; }
+    public String getCSource() { return cSource; }
+    public void setCSource(String source) {
+        String value = source == null ? "" : source;
+        if (value.length() > MAX_C_SOURCE_CHARS) throw new IllegalArgumentException("El código C supera el límite de 128 KiB.");
+        cSource = value;
+    }
+    public boolean isCModeEnabled() { return cModeEnabled; }
+    public void setCModeEnabled(boolean enabled) { cModeEnabled = enabled; }
     public List<GameScene> getScenes() { return scenes; }
     public List<GameDataTable> getDataTables() { return dataTables; }
     public List<GameTile> getTiles() { return tiles; }
