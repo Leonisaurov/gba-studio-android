@@ -10,7 +10,7 @@
 
 `UpdateChecker` consulta en un hilo de fondo el API público de GitHub para buscar releases y tags estables en formato semántico. Si detecta una versión mayor que la instalada, muestra un diálogo y abre la página de esa release. El workflow `android-release.yml` compila el APK para cada tag `vMAJOR.MINOR.PATCH` y lo adjunta a la release.
 
-Las releases se firman con una clave persistente guardada como secreto de Actions. Las APK de `v0.2.0` y `v0.3.0` salieron con certificados debug efímeros distintos; Android no permite actualizarlas encima de otra firma. La primera release estable requiere reinstalación y, a partir de esa clave, futuras versiones conservan la identidad.
+El workflow de release está preparado para firmar con una clave persistente guardada como secreto de Actions. Las APK de `v0.2.0` y `v0.3.0` salieron con certificados debug efímeros distintos; Android no permite actualizarlas encima de otra firma. La primera release estable requiere reinstalación y, a partir de esa clave, futuras versiones conservan la identidad.
 
 ## Estilo visual
 
