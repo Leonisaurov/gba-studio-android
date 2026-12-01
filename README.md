@@ -30,16 +30,7 @@ APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 
 La aplicación consulta al abrir los tags semánticos y releases públicos de GitHub. Si encuentra una versión más nueva, muestra un aviso con un enlace a sus notas y archivos. Al subir un tag `vMAJOR.MINOR.PATCH`, el workflow de GitHub Actions compila y publica el APK de esa versión.
 
-El workflow está preparado para firmar releases con una clave Android persistente. Requiere `ANDROID_SIGNING_KEYSTORE_BASE64`, `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` y `ANDROID_SIGNING_KEY_PASSWORD` en **Settings → Secrets and variables → Actions** del repositorio. Las releases anteriores `v0.2.0` y `v0.3.0` usaron claves temporales diferentes; para pasar a la primera release con clave persistente hay que exportar los proyectos, desinstalar la versión anterior e instalar la nueva. Después, las versiones podrán actualizarse normalmente.
-
-Para crear la clave una sola vez, ejecuta localmente (no subas el archivo al repositorio):
-
-```sh
-keytool -genkeypair -v -keystore gba-studio-release.jks -storetype JKS -alias gba-studio -keyalg RSA -keysize 2048 -validity 10000
-base64 < gba-studio-release.jks | tr -d '\n'
-```
-
-Guarda la salida de Base64 como `ANDROID_SIGNING_KEYSTORE_BASE64`; guarda también la contraseña del almacén, el alias (`gba-studio`) y la contraseña de la clave en los otros tres secretos. Conserva una copia segura del `.jks`: todas las versiones futuras deben firmarse con esa misma clave. No compartas las contraseñas ni añadas el archivo `.jks` al repositorio.
+Las APK de release se firman intencionalmente con la clave Android debug de `signing/gba-studio-debug.keystore` (alias y contraseñas estándar `androiddebugkey`/`android`). La clave privada está versionada deliberadamente para que GitHub Actions firme todas las releases con la misma identidad, sin secretos de firma; cualquier persona con acceso al repositorio puede usarla para firmar otra APK con esa identidad. Es una clave para desarrollo y pruebas, no se debe usar para Google Play ni se considera una identidad de producción. Las releases antiguas `v0.2.0` y `v0.3.0` tienen certificados debug distintos; para pasar a la primera release con esta clave hay que exportar los proyectos, desinstalar la versión anterior e instalar la nueva. Las siguientes releases conservarán la firma y podrán actualizarse normalmente.
 
 ## Ejecutar los arneses Java
 

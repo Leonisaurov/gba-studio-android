@@ -10,7 +10,7 @@
 
 `UpdateChecker` consulta en un hilo de fondo el API público de GitHub para buscar releases y tags estables en formato semántico. Si detecta una versión mayor que la instalada, muestra un diálogo y abre la página de esa release. El workflow `android-release.yml` compila el APK para cada tag `vMAJOR.MINOR.PATCH` y lo adjunta a la release.
 
-El workflow de release está preparado para firmar con una clave persistente guardada como secreto de Actions. Las APK de `v0.2.0` y `v0.3.0` salieron con certificados debug efímeros distintos; Android no permite actualizarlas encima de otra firma. La primera release estable requiere reinstalación y, a partir de esa clave, futuras versiones conservan la identidad.
+El workflow de release firma intencionalmente con la clave debug versionada en `signing/gba-studio-debug.keystore`, con alias y contraseñas estándar `androiddebugkey`/`android`, para que las releases mantengan una identidad sin secretos de Actions. La clave privada queda publicada en el repositorio: cualquiera con acceso puede firmar otra APK con la misma identidad. Es una clave de desarrollo, no apta para Google Play. Las APK de `v0.2.0` y `v0.3.0` salieron con certificados debug efímeros distintos; Android no permite actualizarlas encima de otra firma, así que la transición a esta clave requiere una reinstalación. Las siguientes versiones conservan la firma.
 
 ## Estilo visual
 
