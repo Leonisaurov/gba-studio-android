@@ -68,6 +68,26 @@ public final class ProjectValidator {
                 }
             }
             for (GameEvent event : scene.getEvents()) {
+                if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
+                    try {
+                        GameScriptCompiler.Program script = GameScriptCompiler.compile(event.getText());
+                        if (script.instructions.size() > (event.getCondition().comparesVariable() ? 31 : 32)) {
+                            issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» admite "
+                                    + (event.getCondition().comparesVariable() ? "31" : "32") + " instrucciones con esta condición."));
+                        }
+                        if (script.encodedSize() > (event.getCondition().comparesVariable() ? 254 : 256)) {
+                            issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» y sus nombres de objeto no caben en el bloque GBA."));
+                        }
+                        for (GameScriptCompiler.Instruction instruction : script.instructions) {
+                            if (instruction.op == GameScriptCompiler.Op.SCENE && project.findSceneByNameOrId(instruction.scene) == null) {
+                                issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» apunta a una escena inexistente: " + instruction.scene));
+                                break;
+                            }
+                        }
+                    } catch (IllegalArgumentException invalid) {
+                        issues.add(new Issue(Level.ERROR, "Script de «" + scene.getName() + "»: " + invalid.getMessage()));
+                    }
+                }
                 if (event.getAction() == GameEvent.Action.GO_TO_SCENE && project.findScene(event.getValue()) == null) {
                     issues.add(new Issue(Level.ERROR, "Un evento intenta ir a una escena que no existe."));
                 }

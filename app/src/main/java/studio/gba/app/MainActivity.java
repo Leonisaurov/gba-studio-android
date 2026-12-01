@@ -1269,6 +1269,10 @@ public final class MainActivity extends Activity {
                 details.addView(text(eventSummary(event), 12, WHITE, true));
                 String sub = eventDetail(event);
                 details.addView(text(sub, 11, MUTED, false), spaced(0, 4, 0, 0));
+                if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
+                    details.setOnClickListener(v -> promptEventScript(scene, event));
+                    details.setContentDescription("Editar script");
+                }
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
                 p.leftMargin = dp(9);
                 block.addView(details, p);
@@ -1361,12 +1365,13 @@ public final class MainActivity extends Activity {
                 "Al pulsar SELECT → abrir inventario",
                 "Al pulsar START → abrir equipo",
                 "Al pulsar A → leer un dato de tabla",
-                "Al pulsar A → elegir una opción"
+                "Al pulsar A → elegir una opción",
+                "Al pulsar A → ejecutar script"
         };
         String[] categories = {"Diálogos y escenas", "Movimiento", "Variables y guardado",
-                "Inventario y equipo", "Combate", "Audio", "Tablas de datos"};
+                "Inventario y equipo", "Combate", "Audio", "Tablas de datos", "Lógica y scripts"};
         int[][] mappings = {
-                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18}, {5}, {11, 12, 13, 14}, {19}
+                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18}, {5}, {11, 12, 13, 14}, {19}, {21}
         };
         new AlertDialog.Builder(this).setTitle("Elige una categoría")
                 .setItems(categories, (dialog, category) -> {
@@ -1429,10 +1434,46 @@ public final class MainActivity extends Activity {
                 persistProject(); showEditor(4);
             } else if (which == 20) {
                 promptEventChoices(scene);
+            } else if (which == 21) {
+                promptEventScript(scene, null);
             } else {
                 chooseTableValue(scene);
             }
         }
+    }
+
+    private void promptEventScript(GameScene scene, GameEvent existing) {
+        String starter = "set score 0\nlabel loop\nadd score 1\nif score < 5 jump loop\nflag ready on";
+        LinearLayout form = column();
+        EditText source = editText(existing == null ? starter : existing.getText(), "Código · usa una instrucción por línea");
+        source.setSingleLine(false);
+        source.setMinLines(8);
+        source.setMaxLines(12);
+        source.setGravity(Gravity.TOP | Gravity.START);
+        source.setTypeface(Typeface.MONOSPACE);
+        source.setTextSize(13);
+        source.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        form.addView(text("Reglas propias para cualquier género. Máximo 32 instrucciones por bloque; el runtime corta bucles tras 64 pasos.",
+                12, MUTED, false), spaced(0, 0, 0, 8));
+        form.addView(source, spaced(0, 0, 0, 8));
+        form.addView(text("set/add/sub/mul/div variable número · flag nombre on|off · toggle nombre · give objeto cantidad (usa comillas si lleva espacios) · scene \"Nombre escena\" · if variable <op> número jump etiqueta · jump etiqueta · label etiqueta · # comentario",
+                11, MINT, false));
+        new AlertDialog.Builder(this).setTitle(existing == null ? "Script de juego" : "Editar script")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton(existing == null ? "Crear bloque" : "Guardar", (dialog, which) -> {
+                    String script = source.getText().toString();
+                    try {
+                        studio.gba.core.GameScriptCompiler.Program program = studio.gba.core.GameScriptCompiler.compile(script);
+                        if (program.encodedSize() > 256) throw new IllegalArgumentException("El script y los nombres de objeto no caben en el bloque GBA.");
+                        if (existing == null) scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                                GameEvent.Action.RUN_SCRIPT, "A", "", script));
+                        else existing.setText(script);
+                        persistProject(); showEditor(4);
+                    } catch (IllegalArgumentException invalid) {
+                        Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                }).show();
     }
 
     private void promptEventChoices(GameScene scene) {
@@ -2102,6 +2143,7 @@ public final class MainActivity extends Activity {
         switch (event.getAction()) {
             case SHOW_TEXT: action = "mostrar diálogo"; break;
             case SHOW_CHOICES: action = "mostrar opciones"; break;
+            case RUN_SCRIPT: action = "ejecutar script"; break;
             case SET_FLAG: action = "activar bandera"; break;
             case TOGGLE_FLAG: action = "alternar bandera"; break;
             case GO_TO_SCENE: action = "cambiar de escena"; break;
@@ -2151,6 +2193,10 @@ public final class MainActivity extends Activity {
             int count = 0;
             for (String option : event.getText().split("\\n")) if (!option.trim().isEmpty()) count++;
             return "Variable «" + event.getObjectId() + "» · " + count + " opciones";
+        }
+        if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
+            try { return studio.gba.core.GameScriptCompiler.compile(event.getText()).instructions.size() + " instrucciones · tocar para editar"; }
+            catch (IllegalArgumentException invalid) { return "Script inválido · tocar para editar"; }
         }
         if (event.getAction() == GameEvent.Action.PLAY_MUSIC) {
             String[] music = event.getValue().split("\\|", 2);

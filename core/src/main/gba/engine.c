@@ -56,7 +56,8 @@ enum {
     ACTION_ENABLE_AUTOSAVE = 14,
     ACTION_OPEN_INVENTORY = 15,
     ACTION_OPEN_PARTY = 16,
-    ACTION_SHOW_CHOICES = 17
+    ACTION_SHOW_CHOICES = 17,
+    ACTION_RUN_SCRIPT = 18
 };
 enum { CONDITION_NONE = 0, CONDITION_FLAG_TRUE = 1, CONDITION_FLAG_FALSE = 2,
        CONDITION_VARIABLE_NONZERO = 3, CONDITION_VARIABLE_ZERO = 4, CONDITION_ITEM_AVAILABLE = 5,
@@ -133,7 +134,7 @@ struct SceneEvent {
     int16_t valueX;
     int16_t valueY;
     uint32_t keyHash;
-    char text[64];
+    char text[256];
 };
 
 struct SceneData {
@@ -160,8 +161,8 @@ struct GameData {
 };
 
 typedef char RomObjectLayoutMustBe216Bytes[(sizeof(struct RomObject) == 216) ? 1 : -1];
-typedef char SceneEventLayoutMustBe80Bytes[(sizeof(struct SceneEvent) == 80) ? 1 : -1];
-typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 31072) ? 1 : -1];
+typedef char SceneEventLayoutMustBe272Bytes[(sizeof(struct SceneEvent) == 272) ? 1 : -1];
+typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 37216) ? 1 : -1];
 
 struct RuntimeValue {
     uint32_t keyHash;
@@ -732,6 +733,93 @@ static int eventHasActionKeyPrefix(const struct SceneEvent* event) {
             || event->action == ACTION_SHOW_CHOICES;
 }
 
+enum { SCRIPT_SET = 1, SCRIPT_ADD = 2, SCRIPT_SUB = 3, SCRIPT_MUL = 4, SCRIPT_DIV = 5,
+       SCRIPT_FLAG = 6, SCRIPT_TOGGLE = 7, SCRIPT_GIVE = 8, SCRIPT_SCENE = 9,
+       SCRIPT_JUMP = 10, SCRIPT_JUMP_IF = 11 };
+enum { SCRIPT_EQ = 0, SCRIPT_NE = 1, SCRIPT_GT = 2, SCRIPT_LT = 3, SCRIPT_GE = 4, SCRIPT_LE = 5 };
+
+static int16_t clampScriptValue(int32_t value) {
+    if (value < -32768) return -32768;
+    if (value > 32767) return 32767;
+    return (int16_t) value;
+}
+
+static int32_t divideScriptValue(int32_t dividend, int32_t divisor) {
+    if (divisor == 0) return dividend;
+    uint32_t numerator = dividend < 0 ? (uint32_t) -dividend : (uint32_t) dividend;
+    uint32_t denominator = divisor < 0 ? (uint32_t) -divisor : (uint32_t) divisor;
+    uint32_t quotient = 0;
+    uint32_t remainder = 0;
+    for (int bit = 15; bit >= 0; --bit) {
+        remainder = (remainder << 1) | ((numerator >> bit) & 1u);
+        if (remainder >= denominator) {
+            remainder -= denominator;
+            quotient |= 1u << bit;
+        }
+    }
+    return (dividend < 0) != (divisor < 0) ? -(int32_t) quotient : (int32_t) quotient;
+}
+
+static int scriptComparison(int32_t actual, int32_t expected, unsigned comparison) {
+    if (comparison == SCRIPT_EQ) return actual == expected;
+    if (comparison == SCRIPT_NE) return actual != expected;
+    if (comparison == SCRIPT_GT) return actual > expected;
+    if (comparison == SCRIPT_LT) return actual < expected;
+    if (comparison == SCRIPT_GE) return actual >= expected;
+    if (comparison == SCRIPT_LE) return actual <= expected;
+    return 0;
+}
+
+static int runScript(const struct GameData* game, unsigned* sceneIndex,
+                     struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
+                     struct RuntimeValue* values, int* messageOpen,
+                     const struct SceneEvent* event) {
+    unsigned instructionCount = event->valueX > 0 ? (unsigned) event->valueX : 0;
+    if (instructionCount > 32) instructionCount = 32;
+    const uint8_t* code = (const uint8_t*) event->text;
+    if ((event->reserved & 0x00FFu) >= CONDITION_VARIABLE_EQUALS) code += 2;
+    unsigned pc = 0;
+    for (unsigned steps = 0; pc < instructionCount && steps < 64; ++steps) {
+        const uint8_t* instruction = code + pc * 8u;
+        unsigned opcode = instruction[0];
+        unsigned aux = instruction[1];
+        uint32_t keyHash = (uint32_t) instruction[2] | ((uint32_t) instruction[3] << 8)
+                | ((uint32_t) instruction[4] << 16) | ((uint32_t) instruction[5] << 24);
+        int16_t operand = (int16_t) ((uint16_t) instruction[6] | ((uint16_t) instruction[7] << 8));
+        if (opcode == SCRIPT_JUMP) { pc = aux; continue; }
+        if (opcode == SCRIPT_JUMP_IF) {
+            struct RuntimeValue* value = runtimeValue(values, keyHash, 0);
+            int32_t actual = value == 0 ? 0 : clampScriptValue(value->value);
+            unsigned comparison = aux & 7u;
+            unsigned target = aux >> 3;
+            pc = scriptComparison(actual, operand, comparison) ? target : pc + 1u;
+            continue;
+        }
+        if (opcode == SCRIPT_SCENE) {
+            if (aux >= game->sceneCount || aux >= MAX_SCENES) return 0;
+            if (aux == *sceneIndex) return 0;
+            *sceneIndex = aux;
+            loadScene(game, *sceneIndex, objects, count, heroIndex);
+            drawScene(game, *sceneIndex, objects, *count);
+            *messageOpen = 0;
+            return 1;
+        }
+        struct RuntimeValue* value = runtimeValue(values, keyHash, 1);
+        if (value == 0) { ++pc; continue; }
+        int32_t current = clampScriptValue(value->value);
+        if (opcode == SCRIPT_SET) value->value = operand;
+        else if (opcode == SCRIPT_ADD) value->value = clampScriptValue(current + operand);
+        else if (opcode == SCRIPT_SUB) value->value = clampScriptValue(current - operand);
+        else if (opcode == SCRIPT_MUL) value->value = clampScriptValue(current * operand);
+        else if (opcode == SCRIPT_DIV) { if (operand != 0) value->value = clampScriptValue(divideScriptValue(current, operand)); }
+        else if (opcode == SCRIPT_FLAG) value->value = operand != 0;
+        else if (opcode == SCRIPT_TOGGLE) value->value = value->value == 0;
+        else if (opcode == SCRIPT_GIVE) value->value = clampScriptValue(current + operand);
+        ++pc;
+    }
+    return 0;
+}
+
 static const char* eventLabel(const struct SceneEvent* event) {
     unsigned condition = event->reserved & 0x00FFu;
     unsigned offset = condition >= CONDITION_VARIABLE_EQUALS ? 2u : 0u;
@@ -777,6 +865,19 @@ static void drawChoiceMenu(const struct SceneEvent* event, unsigned selected) {
     }
 }
 
+static unsigned appendCollectionItem(char* summary, unsigned length, uint32_t* seen,
+                                     unsigned* seenCount, struct RuntimeValue* values,
+                                     uint32_t key, const char* label) {
+    for (unsigned i = 0; i < *seenCount; ++i) if (seen[i] == key) return length;
+    if (*seenCount < MAX_RUNTIME_VALUES) seen[(*seenCount)++] = key;
+    struct RuntimeValue* value = runtimeValue(values, key, 0);
+    if (value == 0 || value->value <= 0) return length;
+    if (length > 9u) length = appendText(summary, length, 64, ", ");
+    length = appendText(summary, length, 64, label);
+    length = appendText(summary, length, 64, " X");
+    return appendNumber(summary, length, 64, (unsigned) value->value);
+}
+
 static void drawCollection(const struct GameData* game, struct RuntimeValue* values,
                            uint8_t itemAction, int* messageOpen) {
     char summary[64];
@@ -790,18 +891,27 @@ static void drawCollection(const struct GameData* game, struct RuntimeValue* val
         unsigned eventCount = scene->eventCount > MAX_EVENTS ? MAX_EVENTS : scene->eventCount;
         for (unsigned eventIndex = 0; eventIndex < eventCount; ++eventIndex) {
             const struct SceneEvent* event = &scene->events[eventIndex];
-            if (event->action != itemAction) continue;
-            uint32_t key = actionKeyHash(event);
-            int duplicate = 0;
-            for (unsigned i = 0; i < seenCount; ++i) if (seen[i] == key) duplicate = 1;
-            if (duplicate) continue;
-            if (seenCount < MAX_RUNTIME_VALUES) seen[seenCount++] = key;
-            struct RuntimeValue* value = runtimeValue(values, key, 0);
-            if (value == 0 || value->value <= 0) continue;
-            if (length > 9u) length = appendText(summary, length, sizeof(summary), ", ");
-            length = appendText(summary, length, sizeof(summary), eventLabel(event));
-            length = appendText(summary, length, sizeof(summary), " X");
-            length = appendNumber(summary, length, sizeof(summary), (unsigned) value->value);
+            if (event->action == itemAction) {
+                length = appendCollectionItem(summary, length, seen, &seenCount, values,
+                        actionKeyHash(event), eventLabel(event));
+            } else if (itemAction == 6 && event->action == ACTION_RUN_SCRIPT) {
+                const uint8_t* code = (const uint8_t*) event->text;
+                if ((event->reserved & 0x00FFu) >= CONDITION_VARIABLE_EQUALS) code += 2;
+                unsigned instructions = event->valueX > 0 ? (unsigned) event->valueX : 0;
+                if (instructions > 32) instructions = 32;
+                const uint8_t* names = code + instructions * 8u;
+                for (unsigned i = 0; i < instructions; ++i) {
+                    const uint8_t* instruction = code + i * 8u;
+                    if (instruction[0] == SCRIPT_GIVE) {
+                        uint32_t key = (uint32_t) instruction[2] | ((uint32_t) instruction[3] << 8)
+                                | ((uint32_t) instruction[4] << 16) | ((uint32_t) instruction[5] << 24);
+                        length = appendCollectionItem(summary, length, seen, &seenCount, values,
+                                key, (const char*) names);
+                        while (*names != 0) ++names;
+                        ++names;
+                    }
+                }
+            }
             if (length >= 58u) break;
         }
         if (length >= 58u) break;
@@ -895,6 +1005,8 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
         if (state->choiceCount > 3) state->choiceCount = 3;
         drawChoiceMenu(event, state->choiceIndex);
         *messageOpen = 1;
+    } else if (event->action == ACTION_RUN_SCRIPT) {
+        return runScript(game, sceneIndex, objects, count, heroIndex, values, messageOpen, event);
     } else if (event->action == ACTION_SET_FLAG || event->action == ACTION_TOGGLE_FLAG) {
         struct RuntimeValue* value = runtimeValue(values, actionKeyHash(event), 1);
         if (value != 0) value->value = event->action == ACTION_SET_FLAG ? 1 : !value->value;

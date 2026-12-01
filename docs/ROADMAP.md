@@ -21,3 +21,7 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 ## Etapa 5 — Release y compatibilidad
 
 **Verificada para la versión en curso.** Se ejecutan los arneses Java y cinco ROMs de prueba en mGBA, y Android compila con el paquete y la firma persistente de las versiones anteriores. La vista «Probar» abre en memoria los mismos bytes de ROM del exportador. Cada release conserva advertencias de las funciones que no entran en la ROM.
+
+## Etapa 6 — Entorno programable general
+
+**Primera capa de lógica programable implementada.** El evento «Ejecutar script» abre un editor multilinea y compila bytecode común a `GameRuntime` y al runtime ARM7TDMI. Incluye variables enteras, banderas, inventario, saltos, comparaciones, etiquetas y cambios de escena; un bloque tiene hasta 32 instrucciones y una activación hasta 64 pasos. `ProjectHarness`, `RuntimeHarness`, `RomHarness` y `MgbaSystemsHarness` cubren compilación, ejecución real, condición numérica y continuación del flujo. El formato de escena crece a 272 bytes por evento y las ROMs a 4 MiB. La capa permite lógicas variadas, aunque todavía no reemplaza una toolchain de C ni amplía todos los subsistemas del motor.

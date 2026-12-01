@@ -44,9 +44,9 @@ public final class GameRuntime {
     public String getCurrentSceneId() { return currentSceneId; }
     public String getLastMessage() { return lastMessage; }
     public List<String> getPendingChoices() { return new ArrayList<>(pendingChoices); }
-    public boolean getFlag(String name) { return Boolean.TRUE.equals(flags.get(name)); }
+    public boolean getFlag(String name) { return numberValue(name) != 0; }
     public String getVariable(String name) { return variables.getOrDefault(name, ""); }
-    public int getItemCount(String name) { return inventory.getOrDefault(name, 0); }
+    public int getItemCount(String name) { return inventory.containsKey(name) ? inventory.get(name) : numberValue(name); }
     public List<String> getParty() { return new ArrayList<>(party); }
     public int getLastToneFrequencyHz() { return lastToneFrequencyHz; }
     public int getLastToneDurationFrames() { return lastToneDurationFrames; }
@@ -186,11 +186,14 @@ public final class GameRuntime {
                     if (!normalized.isEmpty()) pendingChoices.add(normalized);
                 }
                 break;
+            case RUN_SCRIPT:
+                executeScript(event.getText());
+                break;
             case SET_FLAG:
-                flags.put(event.getValue(), true);
+                setSharedValue(event.getValue(), 1);
                 break;
             case TOGGLE_FLAG:
-                flags.put(event.getValue(), !Boolean.TRUE.equals(flags.get(event.getValue())));
+                setSharedValue(event.getValue(), numberValue(event.getValue()) == 0 ? 1 : 0);
                 break;
             case GO_TO_SCENE:
                 GameScene next = project.findScene(event.getValue());
@@ -215,19 +218,22 @@ public final class GameRuntime {
                 try { amount = Math.max(1, Integer.parseInt(event.getValue().trim())); }
                 catch (NumberFormatException ignored) { /* Una cantidad vacía equivale a un objeto. */ }
                 String itemName = event.getObjectId().isEmpty() ? "Objeto" : event.getObjectId();
-                inventory.put(itemName, inventory.getOrDefault(itemName, 0) + amount);
+                int itemCount = numberValue(itemName) + amount;
+                inventory.put(itemName, itemCount);
+                setSharedValue(itemName, itemCount);
                 break;
             case ADD_CREATURE:
                 String creature = event.getObjectId().isEmpty() ? "Criatura" : event.getObjectId();
                 party.add(creature);
                 break;
             case SET_VARIABLE:
-                variables.put(event.getObjectId(), event.getValue());
+                try { setSharedValue(event.getObjectId(), Integer.parseInt(event.getValue().trim())); }
+                catch (NumberFormatException ignored) { setSharedValue(event.getObjectId(), 0); }
                 break;
             case ADD_VARIABLE:
                 try {
-                    int current = Integer.parseInt(variables.getOrDefault(event.getObjectId(), "0"));
-                    variables.put(event.getObjectId(), String.valueOf(current + Integer.parseInt(event.getValue())));
+                    int current = numberValue(event.getObjectId());
+                    setSharedValue(event.getObjectId(), current + Integer.parseInt(event.getValue()));
                 } catch (NumberFormatException ignored) { /* Sólo se suman variables numéricas. */ }
                 break;
             case SAVE_GAME:
@@ -267,7 +273,10 @@ public final class GameRuntime {
                 break;
             case SET_VARIABLE_FROM_TABLE:
                 String tableValue = resolveTableValue(event.getValue());
-                if (tableValue != null) variables.put(event.getObjectId(), tableValue);
+                if (tableValue != null) {
+                    try { setSharedValue(event.getObjectId(), Integer.parseInt(tableValue)); }
+                    catch (NumberFormatException ignored) { setSharedValue(event.getObjectId(), 0); }
+                }
                 break;
         }
     }
@@ -282,6 +291,81 @@ public final class GameRuntime {
         savedObjectPositions.clear();
         for (GameScene scene : project.getScenes()) for (GameObject object : scene.getObjects()) {
             savedObjectPositions.put(object.getId(), new int[]{object.getX(), object.getY()});
+        }
+    }
+
+    private void executeScript(String source) {
+        GameScriptCompiler.Program program;
+        try { program = GameScriptCompiler.compile(source); }
+        catch (IllegalArgumentException invalid) { lastMessage = invalid.getMessage(); return; }
+        List<GameScriptCompiler.Instruction> instructions = program.instructions;
+        int pc = 0;
+        for (int steps = 0; pc >= 0 && pc < instructions.size() && steps < 64; steps++) {
+            GameScriptCompiler.Instruction instruction = instructions.get(pc);
+            switch (instruction.op) {
+                case SET: setScriptValue(instruction.key, instruction.value); pc++; break;
+                case ADD: setScriptValue(instruction.key, numberValue(instruction.key) + instruction.value); pc++; break;
+                case SUB: setScriptValue(instruction.key, numberValue(instruction.key) - instruction.value); pc++; break;
+                case MUL: setScriptValue(instruction.key, numberValue(instruction.key) * instruction.value); pc++; break;
+                case DIV:
+                    if (instruction.value != 0) setScriptValue(instruction.key, numberValue(instruction.key) / instruction.value);
+                    pc++;
+                    break;
+                case FLAG: setScriptValue(instruction.key, instruction.value != 0 ? 1 : 0); pc++; break;
+                case TOGGLE: setScriptValue(instruction.key, getFlag(instruction.key) ? 0 : 1); pc++; break;
+                case GIVE:
+                    int amount = clamp16(numberValue(instruction.key) + instruction.value);
+                    inventory.put(instruction.key, amount);
+                    setScriptValue(instruction.key, amount);
+                    pc++;
+                    break;
+                case JUMP: pc = instruction.target; break;
+                case JUMP_IF: pc = compare(numberValue(instruction.key), instruction.comparison, instruction.value)
+                        ? instruction.target : pc + 1; break;
+                case SCENE:
+                    GameScene next = project.findSceneByNameOrId(instruction.scene);
+                    if (next != null && !next.getId().equals(currentSceneId)) {
+                        currentSceneId = next.getId();
+                        fire(GameEvent.Trigger.ON_START, "");
+                    }
+                    return;
+                default: pc++;
+            }
+        }
+    }
+
+    private int numberValue(String key) {
+        String value = variables.get(key);
+        if (value != null) {
+            try { return Integer.parseInt(value); }
+            catch (NumberFormatException invalid) { return 0; }
+        }
+        if (Boolean.TRUE.equals(flags.get(key))) return 1;
+        return inventory.getOrDefault(key, 0);
+    }
+
+    private void setScriptValue(String key, int rawValue) {
+        int value = clamp16(rawValue);
+        setSharedValue(key, value);
+    }
+
+    private void setSharedValue(String key, int value) {
+        variables.put(key, Integer.toString(value));
+        flags.put(key, value != 0);
+        if (inventory.containsKey(key)) inventory.put(key, value);
+    }
+
+    private static int clamp16(int value) { return Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, value)); }
+
+    private static boolean compare(int actual, GameScriptCompiler.Comparison comparison, int expected) {
+        switch (comparison) {
+            case EQ: return actual == expected;
+            case NE: return actual != expected;
+            case GT: return actual > expected;
+            case LT: return actual < expected;
+            case GE: return actual >= expected;
+            case LE: return actual <= expected;
+            default: return false;
         }
     }
 

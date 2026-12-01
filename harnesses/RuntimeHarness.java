@@ -154,10 +154,42 @@ public final class RuntimeHarness {
         check(menuRuntime.cancelChoices() && "0".equals(menuRuntime.getVariable("pantalla")),
                 "Cancelar un menú debe guardar cero y limpiar las opciones pendientes.");
 
+        GameProject scriptProject = GameProject.blank("Lógica programable");
+        GameScene scriptScene = scriptProject.getStartScene();
+        GameScene secondScene = new GameScene("script-next", "Second", "#202035");
+        secondScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SHOW_TEXT, "", "", "Script scene reached"));
+        scriptProject.getScenes().add(secondScene);
+        scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT, "A", "",
+                "set score 0\nlabel retry\nadd score 2\nif score < 6 jump retry\nmul score 2\ndiv score 3"));
+        scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT, "A", "",
+                "if score == 4 jump award\nset score 99\nlabel award\ngive \"Potion +\" 2\nflag ready on\ntoggle scripted\ndiv score 0"));
+        GameEvent afterScript = new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SET_VARIABLE,
+                "A", "1", "", "script_chain");
+        afterScript.setCondition(GameEvent.Condition.VARIABLE_EQUALS, "score", 4);
+        scriptScene.getEvents().add(afterScript);
+        scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT,
+                "B", "", "scene \"Second\""));
+        GameRuntime scriptRuntime = new GameRuntime(scriptProject);
+        scriptRuntime.pressButton("A");
+        check("4".equals(scriptRuntime.getVariable("score"))
+                        && "1".equals(scriptRuntime.getVariable("script_chain"))
+                        && scriptRuntime.getFlag("ready") && scriptRuntime.getFlag("scripted")
+                        && scriptRuntime.getItemCount("Potion +") == 2,
+                "Los scripts deben hacer bucles y ramas, calcular números, cambiar banderas, dar objetos y continuar eventos.");
+        scriptRuntime.pressButton("B");
+        check(scriptRuntime.getCurrentSceneId().equals(secondScene.getId())
+                        && "Script scene reached".equals(scriptRuntime.getLastMessage()),
+                "Un script debe poder cambiar de escena y disparar sus eventos de entrada.");
+        try {
+            studio.gba.core.GameScriptCompiler.compile("jump nowhere");
+            throw new AssertionError("El compilador debe rechazar saltos a etiquetas ausentes.");
+        } catch (IllegalArgumentException expected) { /* El editor también presenta el error al crear el bloque. */ }
+
         ProjectValidator validator = new ProjectValidator();
         hero.setX(GameProject.SCREEN_WIDTH + 1);
         check(validator.hasErrors(project), "El validador debe detectar objetos fuera de pantalla.");
-        System.out.println("RuntimeHarness: OK — menús, comparaciones numéricas, tablas, guardado automático, transición y validación.");
+        System.out.println("RuntimeHarness: OK — scripts, menús, comparaciones, tablas, guardado, transición y validación.");
     }
 
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

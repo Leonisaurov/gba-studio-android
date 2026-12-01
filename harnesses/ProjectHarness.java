@@ -39,6 +39,8 @@ public final class ProjectHarness {
         original.getStartScene().getEvents().add(compared);
         original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.SHOW_CHOICES, "A", "¿Qué haces?", "Mirar\nSalir", "opcion"));
+        original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.RUN_SCRIPT, "A", "", "set score 3\nadd score 2\nflag listo on"));
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
         grass.setFriction(4);
@@ -89,8 +91,10 @@ public final class ProjectHarness {
                         && restored.getStartScene().getEvents().get(4).getConditionKey().equals("experiencia")
                         && restored.getStartScene().getEvents().get(4).getConditionValue() == -5
                         && restored.getStartScene().getEvents().get(5).getAction() == GameEvent.Action.SHOW_CHOICES
-                        && restored.getStartScene().getEvents().get(5).getText().equals("Mirar\nSalir"),
-                "Las melodías, formas de onda y condiciones deben conservarse en el proyecto editable.");
+                        && restored.getStartScene().getEvents().get(5).getText().equals("Mirar\nSalir")
+                        && restored.getStartScene().getEvents().get(6).getAction() == GameEvent.Action.RUN_SCRIPT
+                        && restored.getStartScene().getEvents().get(6).getText().contains("flag listo on"),
+                "Las melodías, formas de onda, condiciones y scripts deben conservarse en el proyecto editable.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
         check(blank.getStartScene() != null && blank.getScenes().size() == 1 && blank.getStartScene().getObjects().isEmpty() && blank.getStartScene().getEvents().isEmpty(), "Un proyecto en blanco debe abrir una escena sin objetos ni eventos precargados.");

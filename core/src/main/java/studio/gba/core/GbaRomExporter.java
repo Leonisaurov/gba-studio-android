@@ -13,7 +13,7 @@ import java.util.Locale;
 /** Compila las escenas editables en una ROM GBA con runtime ARM7TDMI. */
 public final class GbaRomExporter {
     public static final int HEADER_SIZE = 0xC0;
-    public static final int MIN_ROM_SIZE = 2 * 1024 * 1024;
+    public static final int MIN_ROM_SIZE = 4 * 1024 * 1024;
     public static final int GAME_DATA_OFFSET = 0x10000;
     public static final int MAX_SCENES = 64;
     public static final int MAX_OBJECTS = 128;
@@ -25,7 +25,7 @@ public final class GbaRomExporter {
     private static final int OBJECT_SIZE = 216;
     private static final int TRANSITION_SIZE = 4;
     private static final int TILE_DATA_SIZE = 36;
-    private static final int EVENT_DATA_SIZE = 80;
+    public static final int EVENT_DATA_SIZE = 272;
     private static final int SCENE_STRIDE = SCENE_HEADER_SIZE
             + MAX_OBJECTS * OBJECT_SIZE + MAX_TRANSITIONS * TRANSITION_SIZE + GameScene.TILE_MAP_CELLS
             + MAX_EVENTS * EVENT_DATA_SIZE;
@@ -98,6 +98,11 @@ public final class GbaRomExporter {
                     warnings.add("El menú de «" + scene.getName() + "» necesita un botón, una variable de resultado, una pregunta y de 2 a 3 opciones que quepan en la pantalla GBA.");
                     break;
                 }
+                if (event.getAction() == GameEvent.Action.RUN_SCRIPT
+                        && !isRuntimeEventSupported(scene, project, event)) {
+                    warnings.add("El script de «" + scene.getName() + "» tiene una escena destino inválida o no cabe en el bloque GBA.");
+                    break;
+                }
                 if (isPortalTransition(scene, event) || isRuntimeEventSupported(scene, project, event)) continue;
                 warnings.add("La ROM aún no ejecuta eventos " + event.getTrigger() + " → " + event.getAction()
                         + " de «" + scene.getName() + "».");
@@ -134,7 +139,7 @@ public final class GbaRomExporter {
     public List<String> validate(byte[] rom) {
         List<String> issues = new ArrayList<>();
         if (rom == null || rom.length < MIN_ROM_SIZE) {
-            issues.add("La ROM debe medir al menos 2 MiB para incluir el runtime, animaciones, mapas y eventos.");
+            issues.add("La ROM debe medir al menos 4 MiB para incluir el runtime, mapas y scripts de las escenas.");
             return issues;
         }
         if ((rom.length & (rom.length - 1)) != 0) issues.add("El tamaño ROM debe ser una potencia de dos.");
@@ -295,6 +300,17 @@ public final class GbaRomExporter {
                         - (event.getCondition() == GameEvent.Condition.NONE ? 0 : 4);
                 if (choicePayloadLength(event, options) > dataCapacity) return false;
                 break;
+            case RUN_SCRIPT:
+                try {
+                    GameScriptCompiler.Program script = GameScriptCompiler.compile(event.getText());
+                    if (script.instructions.size() > (event.getCondition().comparesVariable() ? 31 : 32)) return false;
+                    if (script.encodedSize() > (event.getCondition().comparesVariable() ? 254 : 256)) return false;
+                    for (GameScriptCompiler.Instruction instruction : script.instructions) {
+                        if (instruction.op == GameScriptCompiler.Op.SCENE
+                                && findSceneByNameOrId(project.getScenes(), instruction.scene) < 0) return false;
+                    }
+                } catch (IllegalArgumentException invalid) { return false; }
+                break;
             case PLAY_TONE:
                 if (toneParameters(event.getValue()) == null) return false;
                 break;
@@ -372,6 +388,7 @@ public final class GbaRomExporter {
         else if (event.getAction() == GameEvent.Action.GIVE_ITEM) valueX = itemAmount(event.getValue());
         else if (event.getAction() == GameEvent.Action.ADD_CREATURE) valueX = 1;
         else if (event.getAction() == GameEvent.Action.SHOW_CHOICES) valueX = Math.min(3, Math.max(1, choiceOptions(event).length));
+        else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) valueX = GameScriptCompiler.compile(event.getText()).instructions.size();
         else if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE && tableValue != null) valueX = tableValue;
         else if (event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE) valueX = parseInteger(event.getValue());
         write16(rom, offset + 8, valueX);
@@ -424,7 +441,44 @@ public final class GbaRomExporter {
                 || event.getAction() == GameEvent.Action.START_BATTLE) {
             byte[] label = asciiText(event.getObjectId());
             System.arraycopy(label, 0, rom, dataOffset, Math.min(63, label.length));
+        } else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
+            writeScript(rom, dataOffset, GameScriptCompiler.compile(event.getText()), scenes);
         }
+    }
+
+    private static void writeScript(byte[] rom, int offset, GameScriptCompiler.Program program, List<GameScene> scenes) {
+        int cursor = offset;
+        for (GameScriptCompiler.Instruction instruction : program.instructions) {
+            rom[cursor] = (byte) instruction.op.id;
+            int aux = 0;
+            if (instruction.op == GameScriptCompiler.Op.JUMP) aux = instruction.target;
+            else if (instruction.op == GameScriptCompiler.Op.JUMP_IF) {
+                aux = (instruction.target << 3) | instruction.comparison.ordinal();
+            } else if (instruction.op == GameScriptCompiler.Op.SCENE) {
+                aux = findSceneByNameOrId(scenes, instruction.scene);
+            }
+            rom[cursor + 1] = (byte) aux;
+            int keyHash = instruction.key.isEmpty() ? 0 : hash(instruction.key);
+            write32(rom, cursor + 2, keyHash);
+            write16(rom, cursor + 6, instruction.value);
+            cursor += 8;
+        }
+        for (GameScriptCompiler.Instruction instruction : program.instructions) {
+            if (instruction.op != GameScriptCompiler.Op.GIVE) continue;
+            byte[] label = asciiText(instruction.key);
+            System.arraycopy(label, 0, rom, cursor, label.length);
+            cursor += label.length;
+            rom[cursor++] = 0;
+        }
+    }
+
+    private static int findSceneByNameOrId(List<GameScene> scenes, String nameOrId) {
+        if (nameOrId == null) return -1;
+        for (int i = 0; i < scenes.size(); i++) {
+            GameScene scene = scenes.get(i);
+            if (scene.getId().equals(nameOrId) || scene.getName().equalsIgnoreCase(nameOrId.trim())) return i;
+        }
+        return -1;
     }
 
     private static int musicNoteLimit(GameEvent event) {

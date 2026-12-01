@@ -121,6 +121,20 @@ int main(int argc, char** argv) {
         return 1;
     }
     tap(core, 1u << 0); /* Dismiss inventory */
+    tap(core, 1u << 7); /* Run script bytecode on DOWN */
+    if (!savedValue(core, "gold", &value) || value != 4
+            || !savedValue(core, "scripted", &value) || value != 1
+            || !savedValue(core, "Potion +", &value) || value != 2
+            || !savedValue(core, "script_follow", &value) || value != 1) {
+        fprintf(stderr, "El script GBA no ejecutó el bucle, la bandera o el evento encadenado.\n");
+        return 1;
+    }
+    tap(core, 1u << 2); /* Inventory includes script-given items */
+    if (pixels[110 * WIDTH + 6] == 0) {
+        fprintf(stderr, "El inventario no dibujó el objeto añadido por script.\n");
+        return 1;
+    }
+    tap(core, 1u << 0); /* Dismiss inventory */
     tap(core, 1u << 1); /* Open the choice menu */
     tap(core, 1u << 7); /* Move selection to option 2 */
     tap(core, 1u << 0); /* Store option 2 */
@@ -132,8 +146,13 @@ int main(int argc, char** argv) {
         fprintf(stderr, "El menú no continuó los bloques ni ramificó con la opción elegida.\n");
         return 1;
     }
+    tap(core, 1u << 3); /* Run a script scene transition on START */
+    if (!savedValue(core, "script_scene_entered", &value) || value != 1) {
+        fprintf(stderr, "El script no cambió a la escena destino ni ejecutó sus eventos de inicio.\n");
+        return 1;
+    }
     mCoreConfigDeinit(&core->config);
     core->deinit(core);
-    puts("MgbaSystemsHarness: OK — menús de elección, comparaciones, tabla, combate y autosave en mGBA.");
+    puts("MgbaSystemsHarness: OK — scripts ARM7TDMI, menús, comparaciones, tablas, combate y autosave en mGBA.");
     return 0;
 }

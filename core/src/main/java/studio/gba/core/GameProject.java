@@ -92,6 +92,14 @@ public final class GameProject {
         return null;
     }
 
+    public GameScene findSceneByNameOrId(String nameOrId) {
+        if (nameOrId == null) return null;
+        for (GameScene scene : scenes) {
+            if (scene.getId().equals(nameOrId) || scene.getName().equalsIgnoreCase(nameOrId.trim())) return scene;
+        }
+        return null;
+    }
+
     public GameScene getStartScene() {
         GameScene scene = findScene(startSceneId);
         return scene != null ? scene : (scenes.isEmpty() ? null : scenes.get(0));
