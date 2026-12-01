@@ -235,47 +235,121 @@ static uint8_t* readFileBytes(const char* path, size_t* outSize) {
     return bytes;
 }
 
+static int hasSuffix(const char* value, const char* suffix) {
+    size_t valueLength = strlen(value), suffixLength = strlen(suffix);
+    return valueLength >= suffixLength && memcmp(value + valueLength - suffixLength, suffix, suffixLength) == 0;
+}
+
 JNIEXPORT jbyteArray JNICALL
 Java_studio_gba_app_NativeGbaEmulator_nativeCompileGbaC(JNIEnv* env, jclass type,
-        jstring gameSource, jstring runtimePath, jstring includePath, jstring libraryPath, jstring elfPath) {
+        jobjectArray projectFiles, jstring runtimePath, jstring includePath, jstring libraryPath,
+        jstring projectPath, jstring elfPath) {
     (void)type;
-    const char *source = NULL, *runtimeFile = NULL, *includes = NULL, *library = NULL, *output = NULL;
+    const char *runtimeFile = NULL, *includes = NULL, *library = NULL, *projectDirectory = NULL, *output = NULL;
+    char **sourcePaths = NULL;
     char compileError[512] = {0};
-    size_t runtimeSize = 0, elfSize = 0;
+    size_t runtimeSize = 0, elfSize = 0, totalSourceSize = 0;
     uint8_t *runtimeBytes = NULL, *elfBytes = NULL, *romBytes = NULL;
     char *combined = NULL;
     TCCState* state = NULL;
     jbyteArray result = NULL;
     struct TccMessage tccError = {{0}};
+    jsize sourceCount = projectFiles ? (*env)->GetArrayLength(env, projectFiles) : 0;
+    unsigned cFileCount = 0;
 
-    if (!gameSource || !runtimePath || !includePath || !libraryPath || !elfPath) {
-        throwCompileError(env, "Faltan datos para compilar la ROM."); return NULL;
+    if (!projectFiles || sourceCount < 1 || sourceCount > 16 || !runtimePath || !includePath
+            || !libraryPath || !projectPath || !elfPath) {
+        throwCompileError(env, "Faltan archivos o rutas para compilar la ROM."); return NULL;
     }
-    source = (*env)->GetStringUTFChars(env, gameSource, NULL);
+    sourcePaths = (char**)calloc((size_t)sourceCount, sizeof(char*));
+    if (!sourcePaths) { throwCompileError(env, "No hay memoria suficiente para compilar."); return NULL; }
     runtimeFile = (*env)->GetStringUTFChars(env, runtimePath, NULL);
     includes = (*env)->GetStringUTFChars(env, includePath, NULL);
     library = (*env)->GetStringUTFChars(env, libraryPath, NULL);
+    projectDirectory = (*env)->GetStringUTFChars(env, projectPath, NULL);
     output = (*env)->GetStringUTFChars(env, elfPath, NULL);
-    if (!source || !runtimeFile || !includes || !library || !output) goto cleanup;
-    if (strlen(source) > 131072u) { snprintf(compileError, sizeof(compileError), "El código fuente supera el límite de 128 KiB."); goto fail; }
-    if (rejectFloatSyntax(source, compileError, sizeof(compileError))) goto fail;
+    if (!runtimeFile || !includes || !library || !projectDirectory || !output) goto cleanup;
+
+    for (jsize i = 0; i < sourceCount; ++i) {
+        jstring pathValue = (jstring)(*env)->GetObjectArrayElement(env, projectFiles, i);
+        const char* path = pathValue ? (*env)->GetStringUTFChars(env, pathValue, NULL) : NULL;
+        size_t sourceSize = 0;
+        uint8_t* sourceBytes = NULL;
+        char* sourceText = NULL;
+        size_t pathLength;
+        if (!path) {
+            if (pathValue) (*env)->DeleteLocalRef(env, pathValue);
+            snprintf(compileError, sizeof(compileError), "No se pudo leer la lista de archivos C.");
+            goto fail;
+        }
+        pathLength = strlen(path);
+        sourcePaths[i] = (char*)malloc(pathLength + 1u);
+        if (!sourcePaths[i]) {
+            (*env)->ReleaseStringUTFChars(env, pathValue, path);
+            (*env)->DeleteLocalRef(env, pathValue);
+            snprintf(compileError, sizeof(compileError), "No hay memoria suficiente para compilar.");
+            goto fail;
+        }
+        memcpy(sourcePaths[i], path, pathLength + 1u);
+        if (!hasSuffix(path, ".c") && !hasSuffix(path, ".h")) {
+            (*env)->ReleaseStringUTFChars(env, pathValue, path);
+            (*env)->DeleteLocalRef(env, pathValue);
+            snprintf(compileError, sizeof(compileError), "Los archivos del proyecto deben terminar en .c o .h.");
+            goto fail;
+        }
+        if (hasSuffix(path, ".c")) ++cFileCount;
+        (*env)->ReleaseStringUTFChars(env, pathValue, path);
+        (*env)->DeleteLocalRef(env, pathValue);
+        sourceBytes = readFileBytes(sourcePaths[i], &sourceSize);
+        if (!sourceBytes || sourceSize > 131072u || totalSourceSize + sourceSize > 262144u) {
+            free(sourceBytes);
+            snprintf(compileError, sizeof(compileError), "El proyecto C supera el límite de 256 KiB o un archivo excede 128 KiB.");
+            goto fail;
+        }
+        totalSourceSize += sourceSize;
+        sourceText = (char*)malloc(sourceSize + 1u);
+        if (!sourceText) {
+            free(sourceBytes);
+            snprintf(compileError, sizeof(compileError), "No hay memoria suficiente para compilar.");
+            goto fail;
+        }
+        memcpy(sourceText, sourceBytes, sourceSize);
+        sourceText[sourceSize] = '\0';
+        free(sourceBytes);
+        if (rejectFloatSyntax(sourceText, compileError, sizeof(compileError))) {
+            free(sourceText);
+            goto fail;
+        }
+        free(sourceText);
+    }
+    if (!cFileCount) { snprintf(compileError, sizeof(compileError), "Añade al menos un archivo .c al proyecto."); goto fail; }
 
     runtimeBytes = readFileBytes(runtimeFile, &runtimeSize);
     if (!runtimeBytes || runtimeSize > 256u * 1024u) { snprintf(compileError, sizeof(compileError), "No se pudo cargar el runtime del SDK GBA."); goto fail; }
-    combined = (char*)malloc(runtimeSize + strlen(source) + 256u);
-    if (!combined) { snprintf(compileError, sizeof(compileError), "No hay memoria suficiente para compilar."); goto fail; }
-    memcpy(combined, runtimeBytes, runtimeSize);
-    combined[runtimeSize] = '\n';
-    snprintf(combined + runtimeSize + 1, strlen(source) + 255u,
-            "#define GBA_SDK_CODE_MODE 1\n%s\n", source);
+    {
+        static const char codeMode[] = "\n#define GBA_SDK_CODE_MODE 1\n";
+        combined = (char*)malloc(runtimeSize + sizeof(codeMode));
+        if (!combined) { snprintf(compileError, sizeof(compileError), "No hay memoria suficiente para compilar."); goto fail; }
+        memcpy(combined, runtimeBytes, runtimeSize);
+        memcpy(combined + runtimeSize, codeMode, sizeof(codeMode));
+    }
 
     state = tcc_new();
     if (!state) { snprintf(compileError, sizeof(compileError), "No se pudo iniciar TinyCC."); goto fail; }
     tcc_set_error_func(state, &tccError, tccMessage);
     tcc_set_options(state, "-O2 -nostdlib -nostdinc -static -marm -mcpu=arm7tdmi -Wl,-Ttext=0x08000100 -Wl,-Tdata=0x02000000");
-    if (tcc_add_include_path(state, includes) < 0 || tcc_set_output_type(state, TCC_OUTPUT_EXE) < 0
-            || tcc_compile_string(state, combined) < 0 || tcc_add_file(state, library) < 0
-            || tcc_output_file(state, output) < 0) {
+    if (tcc_add_include_path(state, includes) < 0 || tcc_add_include_path(state, projectDirectory) < 0
+            || tcc_set_output_type(state, TCC_OUTPUT_EXE) < 0 || tcc_compile_string(state, combined) < 0) {
+        snprintf(compileError, sizeof(compileError), "%s", tccError.text[0] ? tccError.text : "Error de compilación C.");
+        goto fail;
+    }
+    for (jsize i = 0; i < sourceCount; ++i) {
+        if (hasSuffix(sourcePaths[i], ".c") && tcc_add_file(state, sourcePaths[i]) < 0) {
+            snprintf(compileError, sizeof(compileError), "%s", tccError.text[0] ? tccError.text : "Error de compilación C.");
+            goto fail;
+        }
+    }
+    if (tcc_add_file(state, library) < 0 || tcc_output_file(state, output) < 0) {
         snprintf(compileError, sizeof(compileError), "%s", tccError.text[0] ? tccError.text : "Error de compilación C.");
         goto fail;
     }
@@ -293,11 +367,15 @@ fail:
     throwCompileError(env, compileError[0] ? compileError : "Error de compilación C.");
 cleanup:
     if (state) tcc_delete(state);
-    if (source) (*env)->ReleaseStringUTFChars(env, gameSource, source);
     if (runtimeFile) (*env)->ReleaseStringUTFChars(env, runtimePath, runtimeFile);
     if (includes) (*env)->ReleaseStringUTFChars(env, includePath, includes);
     if (library) (*env)->ReleaseStringUTFChars(env, libraryPath, library);
+    if (projectDirectory) (*env)->ReleaseStringUTFChars(env, projectPath, projectDirectory);
     if (output) (*env)->ReleaseStringUTFChars(env, elfPath, output);
+    if (sourcePaths) {
+        for (jsize i = 0; i < sourceCount; ++i) free(sourcePaths[i]);
+        free(sourcePaths);
+    }
     free(runtimeBytes); free(elfBytes); free(romBytes); free(combined);
     return result;
 }

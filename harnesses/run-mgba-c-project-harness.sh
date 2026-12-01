@@ -32,7 +32,9 @@ mkdir -p "$BUILD_DIR"
     "$ROOT_DIR/app/src/main/assets/gba-sdk/runtime.c" \
     "$ROOT_DIR/app/src/main/assets/gba-sdk/include" \
     "$ROOT_DIR/app/src/main/assets/gba-sdk/lib/arm-libtcc1.a" \
-    "$ROOT_DIR/harnesses/fixtures/c_project_smoke.c" "$BUILD_DIR/c-project.elf"
+    "$ROOT_DIR/harnesses/fixtures" "$BUILD_DIR/c-project.elf" \
+    "$ROOT_DIR/harnesses/fixtures/c_project_smoke.c" \
+    "$ROOT_DIR/harnesses/fixtures/c_project_helpers.c"
 
 "$CC_BIN" -O2 "$ROOT_DIR/tools/gba-elf-to-rom.c" "$ROOT_DIR/app/src/main/cpp/gba_c_rom.c" \
     -o "$BUILD_DIR/gba-elf-to-rom"

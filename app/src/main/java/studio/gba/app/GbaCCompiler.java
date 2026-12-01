@@ -5,6 +5,12 @@ import android.content.Context;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /** Extracts the freestanding GBA SDK and asks the bundled ARM compiler to build a ROM. */
 final class GbaCCompiler {
@@ -18,25 +24,54 @@ final class GbaCCompiler {
 
     private GbaCCompiler() { }
 
-    static byte[] compile(Context context, String source) throws Exception {
-        if (source == null || source.trim().isEmpty()) {
-            throw new IllegalArgumentException("Escribe una función game_main() en el editor C.");
+    static byte[] compile(Context context, Map<String, String> sourceFiles) throws Exception {
+        if (sourceFiles == null || sourceFiles.isEmpty()) throw new IllegalArgumentException("Añade un archivo .c al proyecto.");
+        boolean hasCode = false;
+        for (Map.Entry<String, String> entry : sourceFiles.entrySet()) {
+            validateSourceName(entry.getKey());
+            if (entry.getKey().endsWith(".c") && entry.getValue() != null && !entry.getValue().trim().isEmpty()) hasCode = true;
         }
+        if (!hasCode) throw new IllegalArgumentException("Escribe código en al menos un archivo .c.");
         File root = new File(context.getCacheDir(), "gba-studio-sdk-0.2");
         File include = new File(root, "include");
         File library = new File(root, "lib/arm-libtcc1.a");
         File runtime = new File(root, "runtime.c");
         if (!include.isDirectory() && !include.mkdirs()) throw new IllegalStateException("No se pudo preparar el SDK GBA.");
         for (String relative : SDK_FILES) copyAsset(context, SDK_ASSET + "/" + relative, new File(root, relative));
+        File projectDirectory = new File(context.getCacheDir(), "gba-studio-c-" + UUID.randomUUID());
+        if (!projectDirectory.mkdir()) throw new IllegalStateException("No se pudo preparar los archivos C.");
         File elf = File.createTempFile("gba-studio-", ".elf", context.getCacheDir());
         try {
-            return NativeGbaEmulator.compileGbaC(source, runtime.getAbsolutePath(), include.getAbsolutePath(),
-                    library.getAbsolutePath(), elf.getAbsolutePath());
+            List<String> paths = new ArrayList<>();
+            for (Map.Entry<String, String> entry : sourceFiles.entrySet()) {
+                File file = new File(projectDirectory, entry.getKey());
+                byte[] bytes = (entry.getValue() == null ? "" : entry.getValue()).getBytes(StandardCharsets.UTF_8);
+                try (OutputStream output = new FileOutputStream(file)) { output.write(bytes); }
+                paths.add(file.getAbsolutePath());
+            }
+            return NativeGbaEmulator.compileGbaC(paths.toArray(new String[0]), runtime.getAbsolutePath(),
+                    include.getAbsolutePath(), library.getAbsolutePath(), projectDirectory.getAbsolutePath(), elf.getAbsolutePath());
         } finally {
-            // TCC can leave an ELF behind when source compilation fails.
+            deleteRecursively(projectDirectory);
             //noinspection ResultOfMethodCallIgnored
             elf.delete();
         }
+    }
+
+    private static void validateSourceName(String filename) {
+        if (filename == null || filename.length() > 48
+                || !filename.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*\\.(c|h)")) {
+            throw new IllegalArgumentException("Los archivos C deben llamarse como archivo.c o archivo.h, sin carpetas.");
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) for (File child : children) deleteRecursively(child);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     private static void copyAsset(Context context, String asset, File destination) throws Exception {

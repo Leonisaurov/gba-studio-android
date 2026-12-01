@@ -1,6 +1,7 @@
 #include <gba.h>
 #include <stdlib.h>
 #include <string.h>
+#include "c_project_helpers.h"
 
 int initialized_global = 0x12345678;
 int zero_initialized_global;
@@ -18,7 +19,7 @@ void game_main(void) {
         memory[11] = 0;
         values[0] = 7; values[1] = 11; values[2] = 13;
         values = (int*)realloc(values, 4 * sizeof(int));
-        memory_ok = values && values[0] == 7 && values[1] == 11 && values[2] == 13
+        memory_ok = values && c_project_helper() == 37 && values[0] == 7 && values[1] == 11 && values[2] == 13
                 && values[3] == 0 && strlen(memory) == 11 && strcmp(memory, "AAAAAAAAAAA") == 0;
     }
     uint16_t state_color = initialized_global == 0x12345678 && zero_initialized_global == 0 && memory_ok

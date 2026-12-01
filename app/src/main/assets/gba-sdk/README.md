@@ -1,6 +1,6 @@
 # GBA Studio C SDK
 
-The code tab compiles this freestanding C translation unit with the bundled TinyCC ARM backend. Define `void game_main(void)`; the ROM startup code sets the ARM7TDMI stack, copies initialized globals into EWRAM, selects mode 3, and calls it. The usual loop waits for VBlank so input and video stay in step:
+The code tab compiles up to 16 `.c` files together with the bundled TinyCC ARM backend. Define `void game_main(void)` in one source file; other C files can share declarations through project `.h` headers included with quotes, such as `#include "player.h"`. The ROM startup code sets the ARM7TDMI stack, copies initialized globals into EWRAM, selects mode 3, and calls `game_main`. The usual loop waits for VBlank so input and video stay in step:
 
 ```c
 #include <gba.h>
@@ -30,7 +30,7 @@ void game_main(void) {
 
 The bundled headers are `gba.h`, `stdint.h`, `stdbool.h`, `stddef.h`, `stdlib.h`, and `string.h`. The runtime provides basic memory and string routines, integer `rand`/`srand`, `abs`/`labs`, and a 64 KiB bump allocator (`malloc`, `calloc`, `realloc`). `free` is a no-op; freed memory is not reclaimed.
 
-Source is limited to 128 KiB. Initialized data and BSS share up to 192 KiB of EWRAM; the heap occupies a separate 64 KiB EWRAM region. The ROM is 4 MiB and reserves its final 256 KiB for initialized globals, leaving about 3.75 MiB for ARM code. The stack is in IWRAM.
+There can be at most 16 `.c`/`.h` files, 128 KiB per file, and 256 KiB of source in total. Initialized data and BSS share up to 192 KiB of EWRAM; the heap occupies a separate 64 KiB EWRAM region. The ROM is 4 MiB and reserves its final 256 KiB for initialized globals, leaving about 3.75 MiB for ARM code. The stack is in IWRAM.
 
 ARM7TDMI has no floating-point unit. The editor rejects `float`, `double`, and floating literals because TinyCC otherwise emits VFP instructions that would crash on a real GBA. This is freestanding C for the GBA: there is no operating system, filesystem, `stdio`, desktop library, threads, or dynamic module loading. The visual scene editor remains available, but enabling C mode makes `game_main()` control the exported ROM; visual maps, sprites, events, and tables are not linked into that C build. Use integer or fixed-point arithmetic and the GBA registers when you need hardware features beyond this small 2D API.
 

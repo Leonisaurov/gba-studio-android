@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
     private Typeface pixelTypeface;
     private String currentSceneId;
     private String selectedObjectId;
+    private String selectedCFile = "main.c";
     private GameObject.Kind pendingPlacementKind;
     private int section;
     private LinearLayout root;
@@ -322,6 +323,7 @@ public final class MainActivity extends Activity {
     }
 
     private void buildCodeSection(LinearLayout body) {
+        if (project.getCFile(selectedCFile) == null) selectedCFile = "main.c";
         LinearLayout intro = card();
         intro.addView(pill("C FREESTANDING · ARM7TDMI", 0xFF163D39, 0xFF8AE7D0), wrap());
         intro.addView(text("Código del juego", 18, WHITE, true), spaced(0, 11, 0, 4));
@@ -340,11 +342,31 @@ public final class MainActivity extends Activity {
         });
         body.addView(enabled, spaced(0, 0, 0, 8));
 
+        LinearLayout files = row();
+        TextView chooseFile = actionButton("Archivo: " + selectedCFile + "  ▾", false);
+        chooseFile.setSingleLine(true);
+        chooseFile.setEllipsize(TextUtils.TruncateAt.END);
+        chooseFile.setOnClickListener(v -> chooseCFile());
+        files.addView(chooseFile, new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView addFile = actionButton("＋", true);
+        addFile.setOnClickListener(v -> promptAddCFile());
+        LinearLayout.LayoutParams addFileParams = new LinearLayout.LayoutParams(dp(50), dp(40));
+        addFileParams.leftMargin = dp(6);
+        files.addView(addFile, addFileParams);
+        TextView deleteFile = actionButton("−", false);
+        deleteFile.setOnClickListener(v -> removeSelectedCFile());
+        LinearLayout.LayoutParams deleteFileParams = new LinearLayout.LayoutParams(dp(50), dp(40));
+        deleteFileParams.leftMargin = dp(6);
+        files.addView(deleteFile, deleteFileParams);
+        body.addView(files, spaced(0, 0, 0, 7));
+
         EditText editor = new EditText(this);
         editor.setGravity(Gravity.TOP | Gravity.START);
         editor.setTextColor(WHITE);
         editor.setHintTextColor(MUTED);
-        editor.setHint("#include <gba.h>\n\nvoid game_main(void) {\n    gba_clear(GBA_RGB(3, 5, 12));\n    for (;;) {\n        gba_wait_vblank();\n        if (gba_keys() & GBA_KEY_A) gba_rect(100, 70, 24, 24, GBA_RGB(31, 20, 8));\n    }\n}");
+        editor.setHint(selectedCFile.endsWith(".h")
+                ? "/* Declaraciones compartidas entre archivos .c */\n#ifndef MI_MODULO_H\n#define MI_MODULO_H\nint calcular_puntaje(int nivel);\n#endif"
+                : "#include <gba.h>\n\nvoid game_main(void) {\n    gba_clear(GBA_RGB(3, 5, 12));\n    for (;;) {\n        gba_wait_vblank();\n        if (gba_keys() & GBA_KEY_A) gba_rect(100, 70, 24, 24, GBA_RGB(31, 20, 8));\n    }\n}");
         editor.setTextSize(12);
         editor.setTypeface(Typeface.MONOSPACE);
         editor.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -352,14 +374,25 @@ public final class MainActivity extends Activity {
         editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
         editor.setHorizontallyScrolling(true);
-        editor.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(GameProject.MAX_C_SOURCE_CHARS)});
-        editor.setText(project.getCSource());
+        int otherSourceChars = 0;
+        for (Map.Entry<String, String> entry : project.getCFiles().entrySet()) {
+            if (!entry.getKey().equals(selectedCFile)) otherSourceChars += entry.getValue().length();
+        }
+        int maxFileChars = Math.max(0, Math.min(GameProject.MAX_C_SOURCE_CHARS,
+                GameProject.MAX_C_PROJECT_CHARS - otherSourceChars));
+        editor.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(maxFileChars)});
+        editor.setText(project.getCFile(selectedCFile));
+        final String editedFile = selectedCFile;
         editor.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable value) {
-                project.setCSource(value.toString());
-                persistProject();
+                try {
+                    project.setCFile(editedFile, value.toString());
+                    persistProject();
+                } catch (IllegalArgumentException invalid) {
+                    Toast.makeText(MainActivity.this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                }
             }
         });
         TextView starter = actionButton("＋  Insertar base C", false);
@@ -375,7 +408,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout note = card();
         note.addView(text("Modelo", 13, ACCENT, true));
-        note.addView(text("La función game_main() inicia después del arranque de la ROM. Usa gba_keys() para leer botones y funciones gba_* para dibujar. Es C freestanding para ARM7TDMI: sin coma flotante, sistema operativo ni bibliotecas de escritorio. El código controla toda la ROM; los mapas, eventos y sprites visuales del editor no se incluyen al activar este modo. Límite: 128 KiB de código fuente, 192 KiB de datos globales y 64 KiB de heap.", 11, MUTED, false), spaced(0, 5, 0, 0));
+        note.addView(text("Los archivos .c se compilan juntos y pueden compartir cabeceras .h con #include \"archivo.h\". Define game_main() en una unidad C. Es C freestanding para ARM7TDMI: sin coma flotante, sistema operativo ni bibliotecas de escritorio. El código controla toda la ROM; mapas, eventos y sprites visuales no se incluyen en este modo. Límites: 16 archivos, 128 KiB por archivo, 256 KiB en total, 192 KiB de datos globales y 64 KiB de heap.", 11, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(note, spaced(0, 10, 0, 10));
     }
 
@@ -387,9 +420,57 @@ public final class MainActivity extends Activity {
                 + "gba_text(x,y,text,color,scale) · GBA_RGB(r,g,b)\n\n"
                 + "Controles: gba_keys() y las constantes GBA_KEY_A/B, SELECT, START, RIGHT, LEFT, UP, DOWN, R y L.\n"
                 + "Usa gba_wait_vblank() una vez por cuadro o gba_delay(frames).\n\n"
-                + "Incluye malloc/calloc/realloc (heap bump de 64 KiB), free (no recupera memoria), funciones básicas de string.h y rand/srand. Solo enteros: sin float/double ni bibliotecas de escritorio. C mode usa tu game_main() para la ROM completa y deja fuera escenas y recursos visuales.";
+                + "Incluye malloc/calloc/realloc (heap bump de 64 KiB), free (no recupera memoria), funciones básicas de string.h y rand/srand. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". Algún archivo .c define game_main(). Solo enteros: sin float/double ni bibliotecas de escritorio. C mode usa tu código para la ROM completa y deja fuera escenas y recursos visuales.";
         new AlertDialog.Builder(this).setTitle("Ayuda del SDK GBA")
                 .setMessage(help).setPositiveButton("Cerrar", null).show();
+    }
+
+    private void chooseCFile() {
+        Map<String, String> files = project.getCFiles();
+        String[] names = files.keySet().toArray(new String[0]);
+        int selected = 0;
+        for (int i = 0; i < names.length; i++) if (names[i].equals(selectedCFile)) selected = i;
+        new AlertDialog.Builder(this).setTitle("Archivos del proyecto")
+                .setSingleChoiceItems(names, selected, (dialog, which) -> {
+                    selectedCFile = names[which];
+                    dialog.dismiss();
+                    showEditor(5);
+                }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void promptAddCFile() {
+        EditText name = editText("game.c", "Nombre · game.c o game.h");
+        name.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("Añadir archivo C")
+                .setMessage("Incluye cabeceras propias desde un archivo .c con #include \"archivo.h\".")
+                .setView(name).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Crear", (dialog, which) -> {
+                    try {
+                        String filename = name.getText().toString().trim();
+                        project.addCFile(filename);
+                        selectedCFile = filename;
+                        persistProject();
+                        showEditor(5);
+                    } catch (IllegalArgumentException invalid) {
+                        Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+    }
+
+    private void removeSelectedCFile() {
+        if ("main.c".equals(selectedCFile)) {
+            Toast.makeText(this, "main.c es el punto de entrada y no se puede borrar.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Eliminar " + selectedCFile + "?")
+                .setMessage("También se quitará del siguiente enlace C.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Eliminar", (dialog, which) -> {
+                    project.removeCFile(selectedCFile);
+                    selectedCFile = "main.c";
+                    persistProject();
+                    showEditor(5);
+                }).show();
     }
 
     private void buildSceneSection(LinearLayout body) {
@@ -1987,7 +2068,7 @@ public final class MainActivity extends Activity {
     }
 
     private byte[] compileProjectRom(GameProject target) throws Exception {
-        if (target.isCModeEnabled()) return GbaCCompiler.compile(this, target.getCSource());
+        if (target.isCModeEnabled()) return GbaCCompiler.compile(this, target.getCFiles());
         if (validator.hasErrors(target)) throw new IllegalArgumentException("Corrige los errores del proyecto antes de exportar.");
         return new GbaRomExporter().exportProject(target);
     }

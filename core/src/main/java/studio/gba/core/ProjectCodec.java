@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 10;
+    private static final int FORMAT_VERSION = 11;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -21,6 +21,9 @@ public final class ProjectCodec {
         root.put("template", project.getTemplate().name());
         root.put("cSource", project.getCSource());
         root.put("cModeEnabled", project.isCModeEnabled());
+        Map<String, String> extraCFiles = new LinkedHashMap<>(project.getCFiles());
+        extraCFiles.remove("main.c");
+        root.put("cFiles", extraCFiles);
         List<Object> tiles = new ArrayList<>();
         for (GameTile tile : project.getTiles()) {
             Map<String, Object> tileJson = map();
@@ -116,6 +119,14 @@ public final class ProjectCodec {
         GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""), template);
         project.setCSource(string(root.get("cSource"), ""));
         project.setCModeEnabled(bool(root.get("cModeEnabled"), false));
+        if (root.get("cFiles") instanceof Map) {
+            Map<String, Object> rawFiles = object(root.get("cFiles"), "archivos C");
+            Map<String, String> files = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> entry : rawFiles.entrySet()) {
+                if (entry.getValue() instanceof String) files.put(entry.getKey(), (String) entry.getValue());
+            }
+            project.setCFiles(files);
+        }
         for (Object rawTile : array(root.get("tiles"))) {
             Map<String, Object> tileJson = object(rawTile, "tile");
             project.getTiles().add(new GameTile(

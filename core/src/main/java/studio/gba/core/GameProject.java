@@ -2,7 +2,10 @@ package studio.gba.core;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class GameProject {
@@ -10,6 +13,8 @@ public final class GameProject {
     public static final int SCREEN_HEIGHT = 160;
     public static final int MAX_TILES = 64;
     public static final int MAX_C_SOURCE_CHARS = 131072;
+    public static final int MAX_C_PROJECT_CHARS = 262144;
+    public static final int MAX_C_FILES = 16;
 
     public enum Template { BLANK, CREATURE_RPG, PLATFORMER, PUZZLE }
 
@@ -17,7 +22,7 @@ public final class GameProject {
     private String name;
     private String startSceneId;
     private Template template;
-    private String cSource = "";
+    private final LinkedHashMap<String, String> cSourceFiles = new LinkedHashMap<>();
     private boolean cModeEnabled;
     private final List<GameScene> scenes = new ArrayList<>();
     private final List<GameDataTable> dataTables = new ArrayList<>();
@@ -32,6 +37,7 @@ public final class GameProject {
         this.name = name == null || name.trim().isEmpty() ? "Mi juego" : name.trim();
         this.startSceneId = startSceneId == null ? "" : startSceneId;
         this.template = template == null ? Template.BLANK : template;
+        cSourceFiles.put("main.c", "");
     }
 
     public static GameProject blank(String name) { return create(name, Template.BLANK); }
@@ -86,11 +92,67 @@ public final class GameProject {
     public void setStartSceneId(String startSceneId) { this.startSceneId = startSceneId == null ? "" : startSceneId; }
     public Template getTemplate() { return template; }
     public void setTemplate(Template template) { if (template != null) this.template = template; }
-    public String getCSource() { return cSource; }
+    public String getCSource() { return cSourceFiles.get("main.c"); }
     public void setCSource(String source) {
+        setCFile("main.c", source);
+    }
+    public Map<String, String> getCFiles() { return Collections.unmodifiableMap(new LinkedHashMap<>(cSourceFiles)); }
+    public String getCFile(String filename) { return cSourceFiles.get(filename); }
+    public void addCFile(String filename) {
+        validateCFileName(filename);
+        if (containsCFileIgnoreCase(filename)) throw new IllegalArgumentException("Ya existe un archivo C con ese nombre.");
+        if (cSourceFiles.size() >= MAX_C_FILES) throw new IllegalArgumentException("El proyecto admite hasta 16 archivos C y cabeceras.");
+        cSourceFiles.put(filename, "");
+    }
+    public void setCFile(String filename, String source) {
+        validateCFileName(filename);
+        if (!cSourceFiles.containsKey(filename) && containsCFileIgnoreCase(filename)) {
+            throw new IllegalArgumentException("Ya existe un archivo C con ese nombre.");
+        }
+        if (!cSourceFiles.containsKey(filename) && cSourceFiles.size() >= MAX_C_FILES) {
+            throw new IllegalArgumentException("El proyecto admite hasta 16 archivos C y cabeceras.");
+        }
         String value = source == null ? "" : source;
-        if (value.length() > MAX_C_SOURCE_CHARS) throw new IllegalArgumentException("El código C supera el límite de 128 KiB.");
-        cSource = value;
+        if (value.length() > MAX_C_SOURCE_CHARS) throw new IllegalArgumentException("Cada archivo C admite hasta 128 KiB.");
+        int total = value.length();
+        for (Map.Entry<String, String> entry : cSourceFiles.entrySet()) {
+            if (!entry.getKey().equals(filename)) total += entry.getValue().length();
+        }
+        if (total > MAX_C_PROJECT_CHARS) throw new IllegalArgumentException("El proyecto C supera el límite conjunto de 256 KiB.");
+        cSourceFiles.put(filename, value);
+    }
+    public void setCFiles(Map<String, String> files) {
+        LinkedHashMap<String, String> incoming = new LinkedHashMap<>();
+        incoming.put("main.c", getCSource());
+        if (files != null) {
+            for (Map.Entry<String, String> entry : files.entrySet()) {
+                validateCFileName(entry.getKey());
+                String existingName = null;
+                for (String current : incoming.keySet()) if (current.equalsIgnoreCase(entry.getKey())) existingName = current;
+                if (existingName != null && !existingName.equals(entry.getKey())) {
+                    throw new IllegalArgumentException("Los nombres de archivos C no pueden repetirse con distinta capitalización.");
+                }
+                if (incoming.size() >= MAX_C_FILES && !incoming.containsKey(entry.getKey())) {
+                    throw new IllegalArgumentException("El proyecto admite hasta 16 archivos C y cabeceras.");
+                }
+                incoming.put(entry.getKey(), entry.getValue() == null ? "" : entry.getValue());
+            }
+        }
+        cSourceFiles.clear();
+        for (Map.Entry<String, String> entry : incoming.entrySet()) setCFile(entry.getKey(), entry.getValue());
+    }
+    public void removeCFile(String filename) {
+        if ("main.c".equals(filename)) throw new IllegalArgumentException("main.c es el archivo principal y no se puede borrar.");
+        cSourceFiles.remove(filename);
+    }
+    private boolean containsCFileIgnoreCase(String filename) {
+        for (String current : cSourceFiles.keySet()) if (current.equalsIgnoreCase(filename)) return true;
+        return false;
+    }
+    private static void validateCFileName(String filename) {
+        if (filename == null || filename.length() > 48 || !filename.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*\\.(c|h)")) {
+            throw new IllegalArgumentException("Usa nombres simples terminados en .c o .h, sin carpetas.");
+        }
     }
     public boolean isCModeEnabled() { return cModeEnabled; }
     public void setCModeEnabled(boolean enabled) { cModeEnabled = enabled; }

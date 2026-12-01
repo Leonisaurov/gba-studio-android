@@ -47,6 +47,10 @@ public final class ProjectHarness {
         original.getTiles().add(grass);
         original.getStartScene().setTileAt(4, 12, 1);
         original.setCSource("#include <gba.h>\nvoid game_main(void) { gba_clear(GBA_RGB(2, 4, 8)); }\n");
+        original.addCFile("game.c");
+        original.setCFile("game.c", "#include \"world.h\"\nint starting_lives(void) { return 3; }\n");
+        original.addCFile("world.h");
+        original.setCFile("world.h", "#define WORLD_NAME \"Mundo\"\n");
         original.setCModeEnabled(true);
         ProjectCodec codec = new ProjectCodec();
         String json = codec.encode(original);
@@ -55,6 +59,10 @@ public final class ProjectHarness {
         check(restored.getName().equals(original.getName()), "El nombre con Unicode y comillas debe conservarse.");
         check(restored.getCSource().equals(original.getCSource()) && restored.isCModeEnabled(),
                 "El código C y el modo de compilación se conservan al guardar el proyecto.");
+        check(restored.getCFiles().size() == 3
+                        && restored.getCFile("game.c").contains("starting_lives")
+                        && restored.getCFile("world.h").contains("WORLD_NAME"),
+                "Las unidades fuente C y cabeceras adicionales se guardan y restauran en orden.");
         check(restored.getTemplate() == GameProject.Template.CREATURE_RPG, "Debe conservarse la plantilla elegida.");
         check(restored.getScenes().size() == 2, "Deben conservarse las escenas del kit RPG.");
         check(restored.getTiles().size() == 1 && restored.getTiles().get(0).isSolid()
@@ -121,7 +129,7 @@ public final class ProjectHarness {
         versionFourSource.getTiles().add(GameTile.create("Piso"));
         versionFourSource.getStartScene().setTileAt(2, 3, 1);
         String versionFourJson = codec.encode(versionFourSource)
-                .replace("\"formatVersion\":10", "\"formatVersion\":4")
+                .replace("\"formatVersion\":11", "\"formatVersion\":4")
                 .replace(",\"friction\":1", "")
                 .replace(",\"directionSprites\":{}", "")
                 .replace(",\"walkFrames\":[],\"platformPhysics\":false,\"gravity\":1,\"jumpStrength\":6,\"acceleration\":1", "");
@@ -133,11 +141,17 @@ public final class ProjectHarness {
         GameProject frictionV6 = GameProject.blank("Proyecto v6");
         frictionV6.getTiles().add(GameTile.create("Hielo"));
         String versionSixJson = codec.encode(frictionV6)
-                .replace("\"formatVersion\":10", "\"formatVersion\":6")
+                .replace("\"formatVersion\":11", "\"formatVersion\":6")
                 .replace(",\"friction\":1", "")
                 .replace(",\"directionSprites\":{}", "");
         check(codec.decode(versionSixJson).getTiles().get(0).getFriction() == 1,
                 "Los proyectos v6 migran a fricción normal por defecto.");
+        GameProject oldCodeProject = GameProject.blank("C de versión anterior");
+        oldCodeProject.setCSource("void game_main(void) {}\n");
+        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":11", "\"formatVersion\":10")
+                .replace(",\"cFiles\":{}", "");
+        check("void game_main(void) {}\n".equals(codec.decode(versionTenJson).getCFile("main.c")),
+                "Los proyectos v10 migran su fuente única a main.c.");
         GameProject platformer = GameProject.create("Plataformas", GameProject.Template.PLATFORMER);
         GameProject puzzle = GameProject.create("Puzzle", GameProject.Template.PUZZLE);
         check(platformer.getStartScene().getObjects().size() == 2
