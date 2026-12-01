@@ -84,7 +84,7 @@ public final class ProjectCodec {
         GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""), template);
         for (Object rawScene : array(root.get("scenes"))) {
             Map<String, Object> sceneJson = object(rawScene, "escena");
-            GameScene scene = new GameScene(string(sceneJson.get("id"), ""), string(sceneJson.get("name"), "Escena"), string(sceneJson.get("backgroundColor"), "#303928"));
+            GameScene scene = new GameScene(string(sceneJson.get("id"), ""), string(sceneJson.get("name"), "Escena"), string(sceneJson.get("backgroundColor"), "#17122A"));
             for (Object rawObject : array(sceneJson.get("objects"))) {
                 Map<String, Object> objectJson = object(rawObject, "objeto");
                 GameObject.Kind kind = enumValue(GameObject.Kind.class, string(objectJson.get("kind"), "DECORATION"), GameObject.Kind.DECORATION);
@@ -92,7 +92,7 @@ public final class ProjectCodec {
                         string(objectJson.get("id"), ""), string(objectJson.get("name"), "Objeto"), kind,
                         integer(objectJson.get("x"), 0), integer(objectJson.get("y"), 0),
                         integer(objectJson.get("width"), 16), integer(objectJson.get("height"), 16),
-                        string(objectJson.get("color"), "#E7B45A"), integer(objectJson.get("speed"), 0)));
+                        string(objectJson.get("color"), "#FFBE4A"), integer(objectJson.get("speed"), 0)));
             }
             for (Object rawEvent : array(sceneJson.get("events"))) {
                 Map<String, Object> eventJson = object(rawEvent, "evento");

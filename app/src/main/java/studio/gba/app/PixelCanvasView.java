@@ -53,7 +53,7 @@ public final class PixelCanvasView extends View {
         float scaleY = getHeight() / (float) GameProject.SCREEN_HEIGHT;
         canvas.save();
         canvas.scale(scaleX, scaleY);
-        canvas.drawColor(color(scene == null ? "#1D2A42" : scene.getBackgroundColor()));
+        canvas.drawColor(color(scene == null ? "#17122A" : scene.getBackgroundColor()));
         drawBackdrop(canvas);
         if (scene != null) {
             for (GameObject object : scene.getObjects()) drawObject(canvas, object);
@@ -68,9 +68,9 @@ public final class PixelCanvasView extends View {
     private void drawBackdrop(Canvas canvas) {
         // Textura de suelo discreta para dar profundidad sin usar arte externo.
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0x1821C89A);
+        paint.setColor(0x2852DAC7);
         canvas.drawRect(0, 146, GameProject.SCREEN_WIDTH, GameProject.SCREEN_HEIGHT, paint);
-        paint.setColor(0x403B5471);
+        paint.setColor(0x557A62A7);
         for (int x = 8; x < GameProject.SCREEN_WIDTH; x += 32) canvas.drawRect(x, 148, x + 8, 149, paint);
     }
 
@@ -86,7 +86,7 @@ public final class PixelCanvasView extends View {
         canvas.drawRect(left + 2, bottom - 1, right + 2, bottom + 3, paint);
 
         if (object.getKind() == GameObject.Kind.PLATFORM) {
-            paint.setColor(0xFF614C78);
+            paint.setColor(0xFF583C83);
             canvas.drawRect(left, top, right, bottom, paint);
             paint.setColor(body);
             canvas.drawRect(left, top, right, top + Math.max(2, object.getHeight() / 3f), paint);
@@ -97,12 +97,12 @@ public final class PixelCanvasView extends View {
             float crown = Math.min(object.getWidth(), object.getHeight() * 0.72f);
             float center = left + object.getWidth() / 2f;
             canvas.drawRect(center - crown / 2f, top, center + crown / 2f, top + crown, paint);
-            paint.setColor(0xFF674E47);
+            paint.setColor(0xFF84573F);
             canvas.drawRect(center - 3, top + crown * 0.65f, center + 3, bottom, paint);
             paint.setColor(0x5540F49D);
             canvas.drawRect(center - crown / 2f + 3, top + 4, center - crown / 2f + 7, top + 8, paint);
         } else if (object.getKind() == GameObject.Kind.PORTAL) {
-            paint.setColor(0xFF202B42);
+            paint.setColor(0xFF17122A);
             canvas.drawRect(left, top, right, bottom, paint);
             paint.setColor(body);
             canvas.drawRect(left + 3, top + 3, right - 3, bottom - 1, paint);
@@ -114,14 +114,14 @@ public final class PixelCanvasView extends View {
             paint.setColor(0x44FFFFFF);
             canvas.drawRect(left + 2, top + 2, right - 2, top + Math.max(4, object.getHeight() * 0.34f), paint);
             if (object.getKind() == GameObject.Kind.HERO) {
-                paint.setColor(0xFF203049);
+                paint.setColor(0xFF25163F);
                 canvas.drawRect(left + 4, top + 5, left + 6, top + 7, paint);
                 canvas.drawRect(right - 6, top + 5, right - 4, top + 7, paint);
                 paint.setColor(0xFFFFFFFF);
                 canvas.drawRect(left + 4, bottom - 3, left + 7, bottom - 1, paint);
                 canvas.drawRect(right - 7, bottom - 3, right - 4, bottom - 1, paint);
             } else if (object.getKind() == GameObject.Kind.ENEMY) {
-                paint.setColor(0xFF322841);
+                paint.setColor(0xFF25163F);
                 canvas.drawRect(left + 3, top + 5, left + 6, top + 8, paint);
                 canvas.drawRect(right - 6, top + 5, right - 3, top + 8, paint);
             }
@@ -130,7 +130,7 @@ public final class PixelCanvasView extends View {
         if (object.getId().equals(selectedId)) {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.5f);
-            paint.setColor(0xFFFFE68A);
+            paint.setColor(0xFFFFBE4A);
             canvas.drawRect(left - 2, top - 2, right + 2, bottom + 2, paint);
             paint.setStyle(Paint.Style.FILL);
         }
@@ -139,7 +139,7 @@ public final class PixelCanvasView extends View {
     private void drawGrid(Canvas canvas) {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(0.7f);
-        paint.setColor(0x205F7950);
+        paint.setColor(0x338C79B8);
         for (int x = 0; x <= GameProject.SCREEN_WIDTH; x += 8) canvas.drawLine(x, 0, x, GameProject.SCREEN_HEIGHT, paint);
         for (int y = 0; y <= GameProject.SCREEN_HEIGHT; y += 8) canvas.drawLine(0, y, GameProject.SCREEN_WIDTH, y, paint);
         paint.setStyle(Paint.Style.FILL);

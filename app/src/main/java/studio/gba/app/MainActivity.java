@@ -44,18 +44,20 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_PROJECT = 11;
     private static final int REQUEST_EXPORT_ROM = 12;
     private static final int REQUEST_IMPORT_PROJECT = 13;
+    private static final String PREF_HAS_USER_PROJECT = "hasUserProject";
 
-    private static final int INK = Color.rgb(18, 20, 14);
-    private static final int PANEL = Color.rgb(31, 39, 26);
-    private static final int PANEL_LIGHT = Color.rgb(43, 52, 33);
-    private static final int ACCENT = Color.rgb(232, 180, 63);
-    private static final int MINT = Color.rgb(148, 198, 91);
-    private static final int WHITE = Color.rgb(244, 235, 194);
-    private static final int MUTED = Color.rgb(177, 166, 117);
+    private static final int INK = Color.rgb(14, 12, 28);
+    private static final int PANEL = Color.rgb(34, 27, 58);
+    private static final int PANEL_LIGHT = Color.rgb(57, 44, 91);
+    private static final int ACCENT = Color.rgb(255, 190, 74);
+    private static final int MINT = Color.rgb(82, 218, 199);
+    private static final int WHITE = Color.rgb(250, 242, 224);
+    private static final int MUTED = Color.rgb(180, 169, 209);
 
     private final ProjectCodec codec = new ProjectCodec();
     private final ProjectValidator validator = new ProjectValidator();
     private GameProject project;
+    private Typeface pixelTypeface;
     private String currentSceneId;
     private String selectedObjectId;
     private GameObject.Kind pendingPlacementKind;
@@ -70,8 +72,8 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(INK);
         getWindow().setNavigationBarColor(INK);
         getWindow().getDecorView().setSystemUiVisibility(0);
-        project = loadProject();
-        currentSceneId = project.getStartScene() == null ? "" : project.getStartScene().getId();
+        project = null;
+        currentSceneId = "";
         showDashboard();
         UpdateChecker.check(this, BuildConfig.VERSION_NAME);
     }
@@ -87,27 +89,37 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private GameProject loadProject() {
+    private void resumeLastProject() {
         String saved = getPreferences(MODE_PRIVATE).getString("project", null);
-        if (saved != null) {
-            try {
-                GameProject loaded = codec.decode(saved);
-                // Descarta el antiguo proyecto incluido en el prototipo anterior.
-                if (!"demo-project".equals(loaded.getId())) return loaded;
-            } catch (RuntimeException ignored) { /* Una copia dañada se reemplaza por un proyecto vacío. */ }
+        if (saved == null || !getPreferences(MODE_PRIVATE).getBoolean(PREF_HAS_USER_PROJECT, false)) {
+            Toast.makeText(this, "Todavía no hay un proyecto guardado.", Toast.LENGTH_SHORT).show();
+            return;
         }
-        getPreferences(MODE_PRIVATE).edit().remove("project").apply();
-        return GameProject.blank("Mi juego");
+        try {
+            project = codec.decode(saved);
+            if ("demo-project".equals(project.getId())) throw new IllegalArgumentException("El proyecto anterior ya no está disponible.");
+            currentSceneId = project.getStartScene() == null ? "" : project.getStartScene().getId();
+            selectedObjectId = null;
+            showEditor(0);
+        } catch (RuntimeException invalidProject) {
+            project = null;
+            getPreferences(MODE_PRIVATE).edit().remove("project").putBoolean(PREF_HAS_USER_PROJECT, false).apply();
+            Toast.makeText(this, "No se pudo recuperar ese proyecto. Abre un archivo o crea uno nuevo.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void persistProject() {
-        getPreferences(MODE_PRIVATE).edit().putString("project", codec.encode(project)).apply();
+        if (project == null) return;
+        getPreferences(MODE_PRIVATE).edit().putString("project", codec.encode(project)).putBoolean(PREF_HAS_USER_PROJECT, true).apply();
     }
 
     private void showDashboard() {
+        project = null;
+        currentSceneId = "";
+        selectedObjectId = null;
         previewMode = false;
         root = baseRoot();
-        root.setPadding(dp(20), dp(12), dp(20), dp(18));
+        root.setPadding(dp(18), dp(12), dp(18), dp(18));
         root.addView(brandHeader(), new LinearLayout.LayoutParams(-1, dp(54)));
 
         ScrollView scroll = new ScrollView(this);
@@ -115,53 +127,42 @@ public final class MainActivity extends Activity {
         LinearLayout content = column();
         content.setPadding(0, dp(12), 0, dp(20));
 
-        TextView eyebrow = text("TU PRÓXIMO JUEGO EMPIEZA AQUÍ", 11, MUTED, true);
-        eyebrow.setLetterSpacing(0.08f);
-        content.addView(eyebrow, spaced(0, 0, 0, 10));
-        content.addView(text("Crea un mundo\npíxel a píxel.", 31, WHITE, true), spaced(0, 0, 0, 18));
+        content.addView(pixelText("INSERTA UNA IDEA", 12, ACCENT), spaced(0, 6, 0, 12));
+        content.addView(pixelText("TU TALLER\nDE JUEGOS", 18, WHITE), spaced(0, 0, 0, 18));
 
-        LinearLayout projectCard = card();
-        TextView badge = pill("PROYECTO ABIERTO", PANEL_LIGHT, MINT);
-        projectCard.addView(badge, wrap());
-        projectCard.addView(text(project.getName(), 22, WHITE, true), spaced(0, 14, 0, 4));
-        GameScene scene = project.getStartScene();
-        String sceneName = scene == null ? "Sin escenas" : scene.getName();
-        projectCard.addView(text(sceneName + "  ·  " + project.getScenes().size() + " escenas", 13, MUTED, false), spaced(0, 0, 0, 18));
-        LinearLayout openRow = row();
-        TextView continueButton = actionButton("Continuar editando", true);
-        continueButton.setOnClickListener(v -> showEditor(0));
-        openRow.addView(continueButton, new LinearLayout.LayoutParams(0, dp(48), 1));
-        TextView rename = actionButton("✎", false);
-        rename.setOnClickListener(v -> renameProject());
-        LinearLayout.LayoutParams renameParams = new LinearLayout.LayoutParams(dp(48), dp(48));
-        renameParams.leftMargin = dp(8);
-        openRow.addView(rename, renameParams);
-        projectCard.addView(openRow);
-        content.addView(projectCard, spaced(0, 0, 0, 18));
+        LinearLayout emptyCard = card();
+        emptyCard.setBackground(drawable(PANEL, 1));
+        TextView emptyBadge = pixelText("NINGÚN PROYECTO ABIERTO", 7, MINT);
+        emptyBadge.setPadding(dp(8), dp(9), dp(8), dp(9));
+        emptyBadge.setBackground(drawable(PANEL_LIGHT, 1));
+        emptyCard.addView(emptyBadge, wrap());
+        emptyCard.addView(text("El espacio está vacío. Crea un juego desde cero o elige una plantilla cuando tú quieras.", 13, MUTED, false), spaced(0, 14, 0, 0));
+        content.addView(emptyCard, spaced(0, 0, 0, 14));
 
-        TextView create = actionButton("＋  Crear juego nuevo", false);
+        TextView create = actionButton("＋  Crear juego", true);
         create.setOnClickListener(v -> createProject());
-        content.addView(create, spaced(0, 0, 0, 10));
-        TextView importProject = actionButton("Abrir proyecto guardado", false);
+        content.addView(create, spaced(0, 0, 0, 8));
+        TextView importProject = actionButton("Abrir archivo de proyecto", false);
         importProject.setOnClickListener(v -> startImport());
-        content.addView(importProject, spaced(0, 0, 0, 22));
+        content.addView(importProject, spaced(0, 0, 0, 18));
 
         LinearLayout specs = row();
         specs.addView(statCard("240 × 160", "pantalla GBA"), new LinearLayout.LayoutParams(0, dp(86), 1));
         TextView gap = text("", 1, WHITE, false);
         specs.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
-        specs.addView(statCard(String.format("%02d", project.getScenes().size()), "escenas"), new LinearLayout.LayoutParams(0, dp(86), 1));
-        TextView gap2 = text("", 1, WHITE, false);
-        specs.addView(gap2, new LinearLayout.LayoutParams(dp(10), 1));
-        int objectCount = 0;
-        for (GameScene item : project.getScenes()) objectCount += item.getObjects().size();
-        specs.addView(statCard(String.format("%02d", objectCount), "objetos"), new LinearLayout.LayoutParams(0, dp(86), 1));
-        content.addView(specs, spaced(0, 0, 0, 18));
+        specs.addView(statCard("A·B", "controles"), new LinearLayout.LayoutParams(0, dp(86), 1));
+        content.addView(specs, spaced(0, 0, 0, 14));
+
+        if (getPreferences(MODE_PRIVATE).getBoolean(PREF_HAS_USER_PROJECT, false)) {
+            TextView resume = actionButton("Continuar último proyecto", false);
+            resume.setOnClickListener(v -> resumeLastProject());
+            content.addView(resume, spaced(0, 0, 0, 10));
+        }
 
         LinearLayout note = card();
         note.setBackground(drawable(PANEL_LIGHT, 1));
-        note.addView(text("Hecho para empezar fácil", 14, WHITE, true));
-        note.addView(text("Dibuja escenas, coloca personajes, prueba eventos y comparte tu proyecto.", 13, MUTED, false), spaced(0, 6, 0, 0));
+        note.addView(pixelText("PLANTILLAS OPCIONALES", 7, ACCENT));
+        note.addView(text("RPG de criaturas, plataformas y puzzle se eligen al crear un proyecto. Ninguna se carga por defecto.", 12, MUTED, false), spaced(0, 8, 0, 0));
         content.addView(note);
 
         scroll.addView(content);
@@ -186,6 +187,7 @@ public final class MainActivity extends Activity {
         titleBox.setGravity(Gravity.CENTER_VERTICAL);
         titleBox.addView(text(project.getName(), 15, WHITE, true));
         titleBox.addView(text("EDITOR DE JUEGO", 9, MUTED, true));
+        titleBox.setOnClickListener(v -> renameProject());
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, dp(46), 1);
         titleParams.leftMargin = dp(10);
         top.addView(titleBox, titleParams);
@@ -218,10 +220,10 @@ public final class MainActivity extends Activity {
         String[] labels = {"Escenas", "Objetos", "Datos", "Eventos", "ROM"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
-            TextView tab = text(labels[i], 13, i == section ? WHITE : MUTED, i == section);
+            TextView tab = pixelText(labels[i], 7, i == section ? INK : MUTED);
             tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(16), dp(11), dp(16), dp(11));
-            tab.setBackground(drawable(i == section ? PANEL_LIGHT : Color.TRANSPARENT, 1));
+            tab.setPadding(dp(12), dp(11), dp(12), dp(11));
+            tab.setBackground(drawable(i == section ? ACCENT : Color.TRANSPARENT, 1));
             tab.setOnClickListener(v -> showEditor(index));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(42));
             params.rightMargin = dp(6);
@@ -260,7 +262,7 @@ public final class MainActivity extends Activity {
         for (GameScene item : project.getScenes()) {
             TextView chip = text(item.getName(), 12, item.getId().equals(currentSceneId) ? WHITE : MUTED, item.getId().equals(currentSceneId));
             chip.setPadding(dp(12), dp(9), dp(12), dp(9));
-            chip.setBackground(drawable(item.getId().equals(currentSceneId) ? PANEL_LIGHT : 0xFF20291B, 1));
+            chip.setBackground(drawable(item.getId().equals(currentSceneId) ? ACCENT : 0xFF292047, 1));
             chip.setOnClickListener(v -> { currentSceneId = item.getId(); selectedObjectId = null; refreshEditor(); });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(36));
             params.rightMargin = dp(8);
@@ -273,7 +275,7 @@ public final class MainActivity extends Activity {
         sceneName.addTextChangedListener(watcher(value -> { scene.setName(value); persistProject(); }));
         scenesCard.addView(sceneName, spaced(0, 0, 0, 12));
         sceneCanvas = new PixelCanvasView(this);
-        sceneCanvas.setBackground(drawable(0xFF11170F, 1));
+        sceneCanvas.setBackground(drawable(0xFF110D22, 1));
         sceneCanvas.setScene(scene, selectedObjectId, new PixelCanvasView.Listener() {
             @Override public void onPlace(int x, int y) {
                 if (pendingPlacementKind == null) {
@@ -313,7 +315,7 @@ public final class MainActivity extends Activity {
         LinearLayout palette = card();
         palette.addView(text("Color del fondo", 14, WHITE, true), spaced(0, 0, 0, 10));
         LinearLayout swatches = row();
-        String[] colors = {"#303928", "#465F3A", "#665C36", "#344C43", "#745740", "#596947"};
+        String[] colors = {"#17122A", "#306B52", "#335D89", "#4B3167", "#856A3E", "#A34E6F"};
         for (String color : colors) {
             View swatch = new View(this);
             swatch.setBackground(drawable(PixelCanvasView.color(color), 1));
@@ -343,7 +345,7 @@ public final class MainActivity extends Activity {
             props.addView(propertyRow);
             props.addView(text("Color del elemento", 12, MUTED, true), spaced(0, 10, 0, 7));
             LinearLayout objectColors = row();
-            String[] swatchColors = {"#A5C56A", "#CE7150", "#EABF4D", "#998458", "#77A48A", "#6A8C53", "#E4D9AD"};
+            String[] swatchColors = {"#52DAC7", "#F26868", "#FFBE4A", "#9B69D0", "#62AEDD", "#4C9C60", "#FAF2E0"};
             for (String color : swatchColors) {
                 View swatch = new View(this);
                 swatch.setBackground(drawable(PixelCanvasView.color(color), 1));
@@ -389,7 +391,7 @@ public final class MainActivity extends Activity {
         for (GameObject object : scene.getObjects()) {
             LinearLayout item = row();
             item.setPadding(dp(10), dp(10), dp(10), dp(10));
-            item.setBackground(drawable(object.getId().equals(selectedObjectId) ? 0xFF39462B : 0xFF20291B, 1));
+            item.setBackground(drawable(object.getId().equals(selectedObjectId) ? 0xFF49366F : 0xFF292047, 1));
             View swatch = new View(this);
             swatch.setBackground(drawable(PixelCanvasView.color(object.getColor()), 1));
             item.addView(swatch, new LinearLayout.LayoutParams(dp(28), dp(28)));
@@ -408,14 +410,14 @@ public final class MainActivity extends Activity {
 
     private void buildDataSection(LinearLayout body) {
         LinearLayout intro = card();
-        intro.addView(pill("BASE DE DATOS DEL JUEGO", 0xFF38452B, MINT), wrap());
+        intro.addView(pill("BASE DE DATOS DEL JUEGO", 0xFF49366F, MINT), wrap());
         intro.addView(text("Define tus propias piezas", 19, WHITE, true), spaced(0, 10, 0, 4));
         intro.addView(text("Crea tablas para criaturas, ataques, cartas, niveles, diálogos, inventario o cualquier sistema que necesite tu juego.", 12, MUTED, false));
         body.addView(intro, spaced(0, 0, 0, 12));
 
         if (project.getTemplate() == GameProject.Template.CREATURE_RPG) {
             LinearLayout battleCard = card();
-            battleCard.setBackground(drawable(0xFF303222, 2));
+            battleCard.setBackground(drawable(0xFF211A39, 2));
             battleCard.addView(text("COMBATE POR TURNOS", 13, ACCENT, true));
             battleCard.addView(text("Agrega dos criaturas y al menos un movimiento para probar velocidad, daño y ventajas de tipo.", 11, MUTED, false), spaced(0, 4, 0, 9));
             TextView battle = actionButton("⚔  Probar batalla", true);
@@ -456,7 +458,7 @@ public final class MainActivity extends Activity {
 
             TextView fieldList = text(String.join("  ·  ", table.getFields()), 10, MUTED, false);
             fieldList.setPadding(dp(8), dp(8), dp(8), dp(8));
-            fieldList.setBackground(drawable(0xFF192116, 1));
+            fieldList.setBackground(drawable(0xFF171228, 1));
             tableCard.addView(fieldList, spaced(0, 10, 0, 9));
 
             LinearLayout buttons = row();
@@ -475,7 +477,7 @@ public final class MainActivity extends Activity {
             for (GameDataTable.Record record : table.getRecords()) {
                 LinearLayout recordCard = row();
                 recordCard.setPadding(dp(9), dp(8), dp(9), dp(8));
-                recordCard.setBackground(drawable(0xFF20291B, 1));
+                recordCard.setBackground(drawable(0xFF292047, 1));
                 String firstField = table.getFields().isEmpty() ? "Registro" : table.getFields().get(0);
                 String title = record.get(firstField).isEmpty() ? "Registro sin nombre" : record.get(firstField);
                 LinearLayout recordInfo = column();
@@ -680,7 +682,7 @@ public final class MainActivity extends Activity {
             for (GameEvent event : scene.getEvents()) {
                 LinearLayout block = row();
                 block.setPadding(dp(10), dp(11), dp(10), dp(11));
-                block.setBackground(drawable(0xFF20291B, 1));
+                block.setBackground(drawable(0xFF292047, 1));
                 View dot = new View(this);
                 dot.setBackground(drawable(event.getAction() == GameEvent.Action.SHOW_TEXT ? 0xFFF0C76A : ACCENT, 1));
                 block.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
@@ -700,7 +702,7 @@ public final class MainActivity extends Activity {
         }
         body.addView(events, spaced(0, 0, 0, 12));
         LinearLayout tip = card();
-        tip.setBackground(drawable(0xFF20291B, 1));
+        tip.setBackground(drawable(0xFF292047, 1));
         tip.addView(text("Prueba rápida", 14, MINT, true));
         tip.addView(text("Abre “Probar” para mover al héroe y activar los eventos desde la pantalla del juego.", 12, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(tip);
@@ -716,7 +718,7 @@ public final class MainActivity extends Activity {
         body.addView(intro, spaced(0, 0, 0, 12));
 
         LinearLayout romCard = card();
-        romCard.addView(pill("EXPORTADOR EXPERIMENTAL", 0xFF423A25, 0xFFFFD28C), wrap());
+        romCard.addView(pill("EXPORTADOR EXPERIMENTAL", 0xFF4D3821, 0xFFFFD28C), wrap());
         romCard.addView(text("ROM de escena", 18, WHITE, true), spaced(0, 12, 0, 4));
         romCard.addView(text("Esta versión dibuja la escena inicial como una imagen GBA de prueba. Aún no exporta controles, música ni los eventos del juego.", 13, MUTED, false), spaced(0, 0, 0, 12));
         TextView romExport = actionButton("Generar ROM de prueba  ·  .gba", false);
@@ -952,7 +954,7 @@ public final class MainActivity extends Activity {
 
     private void addScene() {
         int number = project.getScenes().size() + 1;
-        GameScene scene = new GameScene(null, "Escena " + number, "#303928");
+        GameScene scene = new GameScene(null, "Escena " + number, "#17122A");
         project.getScenes().add(scene);
         currentSceneId = scene.getId();
         selectedObjectId = null;
@@ -991,13 +993,13 @@ public final class MainActivity extends Activity {
 
     private void createProject() {
         String[] options = {
-                "En blanco  ·  empieza desde cero",
+                "Proyecto vacío  ·  desde cero",
                 "RPG de criaturas  ·  equipo, tipos y combates",
                 "Plataformas  ·  saltos y niveles",
                 "Puzzle  ·  piezas y reglas"
         };
-        new AlertDialog.Builder(this).setTitle("Elige el kit inicial")
-                .setMessage("Todo se puede cambiar después. El kit solo prepara escenas y tablas útiles para empezar.")
+        new AlertDialog.Builder(this).setTitle("Elige una plantilla opcional")
+                .setMessage("El proyecto vacío no incluye personajes ni contenido. Las plantillas solo preparan una estructura inicial que puedes cambiar.")
                 .setItems(options, (dialog, selected) -> {
                     GameProject.Template[] templates = GameProject.Template.values();
                     promptProjectName(templates[selected]);
@@ -1026,7 +1028,7 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Guardar", (dialog, which) -> {
                     project.setName(name.getText().toString());
-                    persistProject(); showDashboard();
+                    persistProject(); showEditor(section);
                 }).show();
     }
 
@@ -1161,20 +1163,22 @@ public final class MainActivity extends Activity {
 
     private View brandHeader() {
         LinearLayout brand = row();
-        TextView logo = text("G", 18, WHITE, true);
+        TextView logo = pixelText("G", 15, INK);
         logo.setGravity(Gravity.CENTER);
         logo.setBackground(drawable(ACCENT, 1));
-        brand.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        brand.addView(logo, new LinearLayout.LayoutParams(dp(46), dp(42)));
         LinearLayout names = column();
         names.setGravity(Gravity.CENTER_VERTICAL);
-        names.addView(text("GBA STUDIO", 14, WHITE, true));
-        names.addView(text("PIXEL GAME MAKER", 9, MUTED, true), spaced(0, 2, 0, 0));
+        names.addView(pixelText("GBA STUDIO", 9, WHITE));
+        names.addView(pixelText("PIXEL GAME MAKER", 6, MINT), spaced(0, 2, 0, 0));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(46), 1);
         p.leftMargin = dp(10);
         brand.addView(names, p);
-        TextView menu = text("•••", 18, MUTED, true);
+        TextView menu = pixelText("8-BIT", 6, MINT);
         menu.setGravity(Gravity.CENTER);
-        brand.addView(menu, new LinearLayout.LayoutParams(dp(38), dp(42)));
+        menu.setPadding(dp(6), dp(7), dp(6), dp(7));
+        menu.setBackground(drawable(PANEL_LIGHT, 1));
+        brand.addView(menu, new LinearLayout.LayoutParams(-2, dp(36)));
         return brand;
     }
 
@@ -1202,10 +1206,12 @@ public final class MainActivity extends Activity {
     }
 
     private TextView actionButton(String label, boolean filled) {
-        TextView button = text(label.toUpperCase(java.util.Locale.ROOT), 12, filled ? INK : WHITE, true);
+        String display = label.toUpperCase(java.util.Locale.ROOT);
+        TextView button = text(display, 8, filled ? INK : WHITE, true);
+        if (display.matches("(?s).*\\p{L}.*")) button.setTypeface(pixelTypeface());
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(12), dp(10), dp(12), dp(10));
-        button.setLetterSpacing(0.04f);
+        button.setLetterSpacing(0.01f);
         button.setBackground(drawable(filled ? ACCENT : PANEL_LIGHT, 1));
         button.setClickable(true);
         button.setFocusable(true);
@@ -1222,7 +1228,7 @@ public final class MainActivity extends Activity {
         input.setPadding(dp(12), dp(7), dp(12), dp(7));
         input.setSingleLine(false);
         input.setTypeface(Typeface.MONOSPACE);
-        input.setBackground(drawable(0xFF171D13, 1));
+        input.setBackground(drawable(0xFF120E25, 1));
         input.setSelectAllOnFocus(false);
         return input;
     }
@@ -1240,8 +1246,24 @@ public final class MainActivity extends Activity {
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
-        view.setTypeface(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL);
+        if (bold && size <= 9) view.setTypeface(pixelTypeface());
+        else view.setTypeface(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL);
         return view;
+    }
+
+    private TextView pixelText(String value, int size, int color) {
+        TextView view = text(value, size, color, false);
+        view.setTypeface(pixelTypeface());
+        view.setLetterSpacing(0f);
+        return view;
+    }
+
+    private Typeface pixelTypeface() {
+        if (pixelTypeface == null) {
+            try { pixelTypeface = Typeface.createFromAsset(getAssets(), "fonts/PressStart2P-Regular.ttf"); }
+            catch (RuntimeException missingFont) { pixelTypeface = Typeface.MONOSPACE; }
+        }
+        return pixelTypeface;
     }
 
     private LinearLayout column() {
@@ -1260,8 +1282,8 @@ public final class MainActivity extends Activity {
     private GradientDrawable drawable(int color, int radius) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(color);
-        background.setCornerRadius(dp(Math.min(radius, 2)));
-        background.setStroke(dp(1), color == ACCENT ? 0xFFB78A31 : 0xFF586247);
+        background.setCornerRadius(0);
+        background.setStroke(dp(2), color == ACCENT ? 0xFFFFDA84 : 0xFF7865A8);
         return background;
     }
 

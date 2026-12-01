@@ -37,10 +37,10 @@ public final class GameProject {
         String sceneName;
         String background;
         switch (chosen) {
-            case CREATURE_RPG: sceneName = "Mundo"; background = "#465F3A"; break;
-            case PLATFORMER: sceneName = "Nivel 1"; background = "#405774"; break;
-            case PUZZLE: sceneName = "Tablero"; background = "#5D5942"; break;
-            default: sceneName = "Escena 1"; background = "#303928"; break;
+            case CREATURE_RPG: sceneName = "Mundo"; background = "#306B52"; break;
+            case PLATFORMER: sceneName = "Nivel 1"; background = "#335D89"; break;
+            case PUZZLE: sceneName = "Tablero"; background = "#856A3E"; break;
+            default: sceneName = "Escena 1"; background = "#17122A"; break;
         }
         GameScene first = new GameScene(null, sceneName, background);
         GameProject project = new GameProject(null, name, first.getId(), chosen);
@@ -50,7 +50,7 @@ public final class GameProject {
             GameObject player = GameObject.create(GameObject.Kind.HERO, 32, 112);
             player.setName("Entrenador");
             first.getObjects().add(player);
-            project.getScenes().add(new GameScene(null, "Combate", "#514A3D"));
+            project.getScenes().add(new GameScene(null, "Combate", "#4B3167"));
             project.getDataTables().add(table("Criaturas", "Nombre", "Tipo", "PS", "Ataque", "Defensa", "Velocidad", "Movimiento 1", "Movimiento 2"));
             project.getDataTables().add(table("Movimientos", "Nombre", "Tipo", "Potencia", "Efecto"));
             project.getDataTables().add(table("Objetos", "Nombre", "Descripción", "Efecto"));

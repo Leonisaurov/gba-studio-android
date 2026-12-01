@@ -1,8 +1,8 @@
 # GBA Studio
 
-Editor Android en español para crear juegos originales de Game Boy Advance desde cero. Cada proyecto nuevo empieza vacío. Al crear uno, puedes elegir entre comenzar sin contenido o preparar un kit de RPG de criaturas, plataformas o puzzle; todos se pueden modificar libremente.
+Editor Android en español para crear juegos originales de Game Boy Advance desde cero. La app inicia con el espacio de trabajo vacío y sin proyecto abierto. Crear o retomar un proyecto es una decisión explícita. Al crear uno, puedes elegir entre comenzar sin contenido o preparar una plantilla de RPG de criaturas, plataformas o puzzle; todas se pueden modificar libremente.
 
-La interfaz usa una paleta retro inspirada en pantallas portátiles, controles rectangulares, tipografía monoespaciada y un lienzo de 240 × 160 píxeles con dibujo pixelado.
+La interfaz usa una fuente pixel art Press Start 2P, una paleta índigo, turquesa y ámbar, paneles rectangulares con bordes de píxel, una insignia de consola de 8 bits y un lienzo de 240 × 160 píxeles con dibujo pixelado y trama tipo CRT.
 
 ## Qué puedes crear
 
@@ -57,6 +57,10 @@ Los cambios se guardan automáticamente en el almacenamiento privado de la app. 
 - `core/`: modelo de proyecto, tablas de datos, formato JSON, validador, runtime de prueba, simulador de combate y exportador GBA independiente de Android.
 - `harnesses/`: programas Java ejecutables sin JUnit ni emulador.
 - `docs/`: límites técnicos, arquitectura y decisiones tomadas.
+
+## Fuente incluida
+
+La fuente `Press Start 2P` se distribuye bajo SIL Open Font License 1.1; el archivo de licencia está junto a la fuente en `app/src/main/assets/fonts/PressStart2P-OFL.txt`.
 
 ## Inspiración técnica
 

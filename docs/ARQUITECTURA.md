@@ -12,7 +12,9 @@
 
 ## Estilo visual
 
-La aplicación usa una paleta de verde oliva, negro y dorado, bordes rectos, texto monoespaciado y un lienzo de baja resolución sin suavizado. La vista del juego conserva la resolución lógica GBA de 240 × 160.
+La app arranca sin un proyecto cargado. Para abrir el último trabajo, la persona pulsa «Continuar último proyecto»; los juegos de género aparecen únicamente como plantillas opcionales al crear uno.
+
+La interfaz usa la fuente pixel art Press Start 2P, una paleta índigo, turquesa y ámbar, marcos rectangulares de borde grueso y un icono con silueta de consola portátil. El lienzo de baja resolución dibuja sprites cuadrados, cuadrícula de tiles de 8 × 8 y líneas de trama. La vista del juego conserva la resolución lógica GBA de 240 × 160.
 
 ## Exportador actual
 

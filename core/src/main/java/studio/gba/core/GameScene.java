@@ -14,7 +14,7 @@ public final class GameScene {
     public GameScene(String id, String name, String backgroundColor) {
         this.id = id == null || id.isEmpty() ? UUID.randomUUID().toString() : id;
         this.name = name == null ? "Escena" : name;
-        this.backgroundColor = backgroundColor == null ? "#303928" : backgroundColor;
+        this.backgroundColor = backgroundColor == null ? "#17122A" : backgroundColor;
     }
 
     public String getId() { return id; }
