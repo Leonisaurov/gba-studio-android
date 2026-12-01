@@ -73,6 +73,7 @@ public final class GbaRomExporter {
             warnings.add("Las tablas de datos se conservan en el proyecto editable, pero todavía no se incorporan a la ROM.");
         }
         boolean hasVolatileState = false;
+        boolean hasSaveEvent = false;
         for (GameScene scene : project.getScenes()) {
             int heroCount = 0;
             for (GameObject object : scene.getObjects()) if (object.getKind() == GameObject.Kind.HERO) heroCount++;
@@ -82,6 +83,7 @@ public final class GbaRomExporter {
                         || event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE) {
                     hasVolatileState = true;
                 }
+                if (event.getAction() == GameEvent.Action.SAVE_GAME) hasSaveEvent = true;
                 if (isPortalTransition(scene, event) || isRuntimeEventSupported(scene, project, event)) continue;
                 warnings.add("La ROM aún no ejecuta eventos " + event.getTrigger() + " → " + event.getAction()
                         + " de «" + scene.getName() + "».");
@@ -94,8 +96,8 @@ public final class GbaRomExporter {
                 }
             }
         }
-        if (hasVolatileState) warnings.add("Las banderas y variables se guardan solo en memoria durante la partida; faltan condiciones y guardado persistente.");
-        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites, animaciones de caminata simples, mapas, colisiones sólidas y física básica de plataformas. Faltan físicas y animaciones avanzadas, audio, guardado, tablas de datos, combate e inventario.");
+        if (hasVolatileState && !hasSaveEvent) warnings.add("Las banderas y variables aún son temporales: añade un bloque «Guardar partida» para persistir la escena, la posición del héroe y hasta 32 valores en SRAM.");
+        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila sprites, animaciones de caminata simples, mapas, colisiones sólidas, física básica de plataformas y guardado SRAM por evento. Faltan físicas y animaciones avanzadas, audio, guardado automático, tablas de datos, combate e inventario.");
         return warnings;
     }
 
@@ -242,6 +244,7 @@ public final class GbaRomExporter {
             case MOVE_OBJECT:
             case SET_VARIABLE:
             case ADD_VARIABLE:
+            case SAVE_GAME:
                 break;
             case GO_TO_SCENE:
                 if (findSceneIndex(project.getScenes(), event.getValue()) < 0) return false;

@@ -12,7 +12,13 @@ public final class GameRuntime {
     private final Map<String, String> variables = new HashMap<>();
     private final Map<String, Integer> inventory = new HashMap<>();
     private final List<String> party = new ArrayList<>();
+    private final Map<String, Boolean> savedFlags = new HashMap<>();
+    private final Map<String, String> savedVariables = new HashMap<>();
+    private final Map<String, Integer> savedInventory = new HashMap<>();
+    private final List<String> savedParty = new ArrayList<>();
+    private final Map<String, int[]> savedObjectPositions = new HashMap<>();
     private String currentSceneId;
+    private String savedSceneId;
     private String lastMessage = "";
     private boolean battleRequested;
 
@@ -30,6 +36,21 @@ public final class GameRuntime {
     public int getItemCount(String name) { return inventory.getOrDefault(name, 0); }
     public List<String> getParty() { return new ArrayList<>(party); }
     public boolean consumeBattleRequest() { boolean requested = battleRequested; battleRequested = false; return requested; }
+
+    /** Restores the last SAVE_GAME event in this in-memory simulation. */
+    public boolean restoreSavedGame() {
+        if (savedSceneId == null) return false;
+        currentSceneId = savedSceneId;
+        flags.clear(); flags.putAll(savedFlags);
+        variables.clear(); variables.putAll(savedVariables);
+        inventory.clear(); inventory.putAll(savedInventory);
+        party.clear(); party.addAll(savedParty);
+        for (GameScene scene : project.getScenes()) for (GameObject object : scene.getObjects()) {
+            int[] position = savedObjectPositions.get(object.getId());
+            if (position != null) { object.setX(position[0]); object.setY(position[1]); }
+        }
+        return true;
+    }
 
     public void interact(String objectId) { fire(GameEvent.Trigger.INTERACT, objectId); }
     public void pressButton(String buttonName) { fire(GameEvent.Trigger.BUTTON, buttonName); }
@@ -102,6 +123,17 @@ public final class GameRuntime {
                     int current = Integer.parseInt(variables.getOrDefault(event.getObjectId(), "0"));
                     variables.put(event.getObjectId(), String.valueOf(current + Integer.parseInt(event.getValue())));
                 } catch (NumberFormatException ignored) { /* Sólo se suman variables numéricas. */ }
+                break;
+            case SAVE_GAME:
+                savedSceneId = currentSceneId;
+                savedFlags.clear(); savedFlags.putAll(flags);
+                savedVariables.clear(); savedVariables.putAll(variables);
+                savedInventory.clear(); savedInventory.putAll(inventory);
+                savedParty.clear(); savedParty.addAll(party);
+                savedObjectPositions.clear();
+                for (GameScene scene : project.getScenes()) for (GameObject object : scene.getObjects()) {
+                    savedObjectPositions.put(object.getId(), new int[]{object.getX(), object.getY()});
+                }
                 break;
         }
     }

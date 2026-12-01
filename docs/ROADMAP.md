@@ -8,7 +8,7 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 
 ## Etapa 2 — Eventos ejecutables
 
-**Primera capa implementada y ejecutada en mGBA.** Compila inicio, botón e interacción para diálogos, banderas/variables volátiles, mover objetos y cambiar de escena; A cierra cuadros de diálogo después de soltar y volver a pulsar. `RomHarness` revisa el formato y mGBA ejecuta diálogo de inicio, interacción, movimiento por botón y transición. La app avisa de las acciones no compiladas. Falta añadir condiciones, lectura/escritura persistente de variables, más acciones y pruebas específicas para banderas.
+**Primera capa implementada y ejecutada en mGBA.** Compila inicio, botón e interacción para diálogos, banderas/variables, mover objetos, cambiar de escena y el bloque explícito `SAVE_GAME`; A cierra cuadros de diálogo después de soltar y volver a pulsar. Al guardar, SRAM conserva escena, posición del primer héroe y hasta 32 valores. `RomHarness` revisa el formato y mGBA ejecuta diálogo, interacción, movimiento, transición y recarga de estado. La app avisa de las acciones no compiladas. Faltan condiciones y más pruebas específicas para banderas.
 
 ## Etapa 3 — Movimiento y animación
 
@@ -16,7 +16,7 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 
 ## Etapa 4 — Audio y partidas guardadas
 
-Pendiente. Añadir efectos y música desde recursos editables y guardar variables, banderas, inventario y escena en SRAM. Verificar reproducción y lectura/escritura de SRAM con el núcleo mGBA de escritorio; no incluir archivos BIOS ni música con licencia ajena.
+**Primera capa de guardado implementada y ejecutada en mGBA.** El evento Guardar partida escribe una firma, checksum FNV-1a, escena, posición del héroe y hasta 32 banderas/variables en SRAM de 32 KiB. Al reiniciar, el runtime valida y recupera el estado; el arnés también corrompe un byte y confirma que vuelve a la escena inicial. Siguen pendientes audio, autosave, inventario persistente y pruebas en un cartucho/emulador Android.
 
 ## Etapa 5 — Release y compatibilidad
 

@@ -27,6 +27,7 @@ public final class RuntimeHarness {
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_VARIABLE, "A", "3", "", "puntos"));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.GIVE_ITEM, "A", "2", "", "Hierba"));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_CREATURE, "A", "", "", "Zorro"));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SAVE_GAME, "A", "", ""));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.SHOW_TEXT, portal.getId(), "", "Un portal brillante."));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.GO_TO_SCENE, portal.getId(), next.getId(), ""));
 
@@ -44,6 +45,10 @@ public final class RuntimeHarness {
         runtime.interact(portal.getId());
         check(runtime.getCurrentSceneId().equals(next.getId()), "El portal debe cambiar de escena.");
         check(runtime.getLastMessage().equals("Llegaste a la cueva."), "La escena nueva debe ejecutar su evento inicial.");
+        check(runtime.restoreSavedGame() && runtime.getCurrentSceneId().equals(start.getId())
+                        && "7".equals(runtime.getVariable("puntos")) && runtime.getItemCount("Hierba") == 2
+                        && runtime.getParty().contains("Zorro") && hero.getX() == 8,
+                "Guardar y restaurar debe recuperar escena, variables, inventario, equipo y posición.");
 
         ProjectValidator validator = new ProjectValidator();
         hero.setX(GameProject.SCREEN_WIDTH + 1);

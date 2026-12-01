@@ -17,6 +17,8 @@
 #define TILE_MAP_H 20
 #define TILE_MAP_CELLS (TILE_MAP_W * TILE_MAP_H)
 #define GBA_ROM_GAME ((const struct GameData*) 0x08010000u)
+#define SRAM ((volatile uint8_t*) 0x0E000000u)
+#define SAVE_MAGIC 0x47534241u
 #define REG_DISPCNT (*(volatile uint16_t*) 0x04000000u)
 #define REG_VCOUNT  (*(volatile uint16_t*) 0x04000006u)
 #define REG_KEYINPUT (*(volatile uint16_t*) 0x04000130u)
@@ -31,7 +33,8 @@ enum {
     ACTION_GO_TO_SCENE = 3,
     ACTION_MOVE_OBJECT = 4,
     ACTION_SET_VARIABLE = 8,
-    ACTION_ADD_VARIABLE = 9
+    ACTION_ADD_VARIABLE = 9,
+    ACTION_SAVE_GAME = 10
 };
 enum {
     KEY_A = 1u << 0,
@@ -134,7 +137,19 @@ struct RuntimeValue {
     int32_t value;
 };
 
+struct PersistentSave {
+    uint32_t magic;
+    uint32_t checksum;
+    uint16_t sceneIndex;
+    int16_t heroX;
+    int16_t heroY;
+    uint16_t valueCount;
+    struct RuntimeValue values[32];
+};
+
 #define MAX_RUNTIME_VALUES 32
+
+typedef char PersistentSaveLayoutMustBe272Bytes[(sizeof(struct PersistentSave) == 272) ? 1 : -1];
 
 static void drawColorRectangle(int x, int y, int width, int height, uint16_t color) {
     int left = x < 0 ? 0 : x;
@@ -355,6 +370,49 @@ static void loadScene(const struct GameData* game, unsigned index,
     }
 }
 
+static uint32_t persistentChecksum(const struct PersistentSave* save) {
+    const uint8_t* bytes = (const uint8_t*) save;
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 8; i < sizeof(*save); ++i) hash = (hash ^ bytes[i]) * 16777619u;
+    return hash;
+}
+
+static int loadPersistentGame(const struct GameData* game, unsigned* sceneIndex,
+                              struct RuntimeValue* values, int* heroX, int* heroY) {
+    struct PersistentSave save;
+    uint8_t* bytes = (uint8_t*) &save;
+    for (unsigned i = 0; i < sizeof(save); ++i) bytes[i] = SRAM[i];
+    if (save.magic != SAVE_MAGIC || save.checksum != persistentChecksum(&save)
+            || save.valueCount > MAX_RUNTIME_VALUES || save.sceneIndex >= game->sceneCount) return 0;
+    *sceneIndex = save.sceneIndex;
+    *heroX = save.heroX;
+    *heroY = save.heroY;
+    for (unsigned i = 0; i < save.valueCount; ++i) values[i] = save.values[i];
+    return 1;
+}
+
+static void savePersistentGame(unsigned sceneIndex, const struct SceneObject* objects,
+                               unsigned count, unsigned heroIndex,
+                               const struct RuntimeValue* values) {
+    struct PersistentSave save;
+    uint8_t* bytes = (uint8_t*) &save;
+    for (unsigned i = 0; i < sizeof(save); ++i) bytes[i] = 0;
+    save.magic = SAVE_MAGIC;
+    save.sceneIndex = (uint16_t) sceneIndex;
+    if (heroIndex < count) {
+        save.heroX = objects[heroIndex].x;
+        save.heroY = objects[heroIndex].y;
+    }
+    for (unsigned i = 0; i < MAX_RUNTIME_VALUES; ++i) {
+        if (values[i].keyHash == 0 || save.valueCount >= MAX_RUNTIME_VALUES) continue;
+        save.values[save.valueCount++] = values[i];
+    }
+    save.checksum = persistentChecksum(&save);
+    for (unsigned i = 0; i < 4; ++i) SRAM[i] = 0;
+    for (unsigned i = 4; i < sizeof(save); ++i) SRAM[i] = bytes[i];
+    for (unsigned i = 0; i < 4; ++i) SRAM[i] = bytes[i];
+}
+
 static struct RuntimeValue* runtimeValue(struct RuntimeValue* values, uint32_t keyHash, int create) {
     if (keyHash == 0) keyHash = 1;
     struct RuntimeValue* empty = 0;
@@ -382,6 +440,8 @@ static int applyEvent(const struct GameData* game, unsigned* sceneIndex,
         struct RuntimeValue* value = runtimeValue(values, event->keyHash, 1);
         if (value != 0) value->value = event->action == ACTION_SET_VARIABLE
                 ? event->valueX : value->value + event->valueX;
+    } else if (event->action == ACTION_SAVE_GAME) {
+        savePersistentGame(*sceneIndex, objects, *count, *heroIndex, values);
     } else if (event->action == ACTION_MOVE_OBJECT) {
         if (event->objectIndex >= *count) return 0;
         struct SceneObject* object = &objects[event->objectIndex];
@@ -572,9 +632,20 @@ void _start(void) {
     unsigned sceneCount = game->sceneCount;
     if (sceneCount == 0 || sceneCount > MAX_SCENES) sceneCount = 1;
     unsigned sceneIndex = game->startScene < sceneCount ? game->startScene : 0;
+    int savedHeroX = 0;
+    int savedHeroY = 0;
+    int restoredSave = loadPersistentGame(game, &sceneIndex, values, &savedHeroX, &savedHeroY);
     unsigned count;
     unsigned heroIndex;
     loadScene(game, sceneIndex, objects, &count, &heroIndex);
+    if (restoredSave && heroIndex < count) {
+        if (savedHeroX < 0) savedHeroX = 0;
+        if (savedHeroY < 0) savedHeroY = 0;
+        if (savedHeroX > SCREEN_W - objects[heroIndex].width) savedHeroX = SCREEN_W - objects[heroIndex].width;
+        if (savedHeroY > SCREEN_H - objects[heroIndex].height) savedHeroY = SCREEN_H - objects[heroIndex].height;
+        objects[heroIndex].x = (int16_t) savedHeroX;
+        objects[heroIndex].y = (int16_t) savedHeroY;
+    }
 
     REG_DISPCNT = 0x0403;
     drawScene(game, sceneIndex, objects, count);

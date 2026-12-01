@@ -20,6 +20,8 @@ public final class RomHarness {
                 GameEvent.Action.SHOW_TEXT, "", "", "Inicio"));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.SET_VARIABLE, "A", "7", "", "puntos"));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SAVE_GAME, "START", "", ""));
         GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 96);
         hero.setColor("#00FF00");
         hero.setSpritePixels("C2011111" + "11111111".repeat(7));
@@ -58,7 +60,7 @@ public final class RomHarness {
         int firstScene = 0x10000 + 8 + GbaRomExporter.MAX_TILES * 36;
         check(read16(rom, firstScene + 2) == 2, "La escena inicial incluye sus dos objetos.");
         check(read16(rom, firstScene + 4) == 1, "La transición de portal se compila.");
-        check(read16(rom, firstScene + 6) == 2, "Los eventos de inicio y botón se compilan en el encabezado de escena.");
+        check(read16(rom, firstScene + 6) == 3, "El inicio, el botón y el guardado se compilan en el encabezado de escena.");
         int transition = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 120;
         check(read16(rom, transition) == 1 && read16(rom, transition + 2) == 1,
                 "El portal apunta al objeto y escena de destino correctos.");
@@ -95,11 +97,17 @@ public final class RomHarness {
                         && read16(rom, startButtonEvent + 8) == 7
                         && read32(rom, startButtonEvent + 12) != 0,
                 "El evento de botón compila una variable numérica con clave estable.");
+        int saveEvent = startButtonEvent + 80;
+        check((rom[saveEvent] & 0xFF) == GameEvent.Trigger.BUTTON.ordinal()
+                        && (rom[saveEvent + 1] & 0xFF) == GameEvent.Action.SAVE_GAME.ordinal()
+                        && (rom[saveEvent + 2] & 0xFF) == (1 << 3),
+                "El evento START de guardado se serializa para el runtime SRAM.");
         check((rom[0x04] & 0xFF) == 0x24 && (rom[0x05] & 0xFF) == 0xFF,
                 "El encabezado lleva el logo GBA requerido.");
         check(rom[0xC0] != 0 || rom[0xC1] != 0, "La ROM incluye el runtime ARM7TDMI compilado.");
         if (args.length > 0) Files.write(Path.of(args[0]), rom);
         if (args.length > 1) Files.write(Path.of(args[1]), physicsRom(exporter));
+        if (args.length > 2) Files.write(Path.of(args[2]), saveRom(exporter));
 
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
@@ -133,6 +141,34 @@ public final class RomHarness {
         scene.getObjects().add(floor);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de física y animación debe validar.");
+        return rom;
+    }
+    private static byte[] saveRom(GbaRomExporter exporter) {
+        GameProject project = GameProject.blank("SRAM Test");
+        GameScene first = project.getStartScene();
+        GameObject firstHero = GameObject.create(GameObject.Kind.HERO, 40, 40);
+        firstHero.setSpeed(2);
+        firstHero.setSpritePixels("1".repeat(64));
+        first.getObjects().add(firstHero);
+        first.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.ADD_VARIABLE, "A", "1", "", "monedas"));
+        first.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SAVE_GAME, "A", "", ""));
+        GameScene second = new GameScene(null, "Continuación", "#146B55");
+        GameObject secondHero = GameObject.create(GameObject.Kind.HERO, 80, 40);
+        secondHero.setSpritePixels("1".repeat(64));
+        second.getObjects().add(secondHero);
+        second.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SAVE_GAME, "", "", ""));
+        second.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.ADD_VARIABLE, "A", "1", "", "monedas"));
+        second.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SAVE_GAME, "A", "", ""));
+        first.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.GO_TO_SCENE, "B", second.getId(), ""));
+        project.getScenes().add(second);
+        byte[] rom = exporter.exportProject(project);
+        check(exporter.validate(rom).isEmpty(), "La ROM SRAM debe pasar su autovalidación.");
         return rom;
     }
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

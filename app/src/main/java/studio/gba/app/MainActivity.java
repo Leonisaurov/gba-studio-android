@@ -1279,7 +1279,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM compila sprites, tiles, colisiones, diálogos y eventos; el Héroe puede usar gravedad, salto y dos fotogramas de caminata. Faltan sistemas de animación y físicas más avanzados, audio, guardado, combate e inventario; las limitaciones aparecen antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM compila sprites, tiles, colisiones, diálogos y eventos; incluye física básica, dos fotogramas de caminata y guardado SRAM al ejecutar el bloque Guardar partida. Faltan audio, condiciones, combate e inventario; el informe marca cada límite antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -1310,7 +1310,8 @@ public final class MainActivity extends Activity {
                 "Al pulsar A → dar un objeto",
                 "Al pulsar A → definir variable",
                 "Al pulsar A → sumar a variable",
-                "Al pulsar A → mostrar diálogo"
+            "Al pulsar A → mostrar diálogo",
+            "Al pulsar START → guardar partida"
         };
         new AlertDialog.Builder(this).setTitle("Elige un bloque").setItems(choices, (dialog, which) -> {
             if (which == 0) promptEventText(scene, GameEvent.Trigger.ON_START, GameEvent.Action.SHOW_TEXT, "", "");
@@ -1337,8 +1338,12 @@ public final class MainActivity extends Activity {
                 promptEventVariable(scene, GameEvent.Action.SET_VARIABLE);
             } else if (which == 9) {
                 promptEventVariable(scene, GameEvent.Action.ADD_VARIABLE);
-            } else {
+            } else if (which == 10) {
                 promptEventText(scene, GameEvent.Trigger.BUTTON, GameEvent.Action.SHOW_TEXT, "A", "");
+            } else {
+                scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                        GameEvent.Action.SAVE_GAME, "START", "", ""));
+                persistProject(); showEditor(4);
             }
         }).show();
     }
@@ -1706,6 +1711,7 @@ public final class MainActivity extends Activity {
             case ADD_CREATURE: action = "añadir al equipo"; break;
             case SET_VARIABLE: action = "definir variable"; break;
             case ADD_VARIABLE: action = "sumar a variable"; break;
+            case SAVE_GAME: action = "guardar partida en SRAM"; break;
             default: action = "acción"; break;
         }
         return trigger + "  →  " + action;

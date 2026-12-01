@@ -25,6 +25,8 @@ public final class ProjectHarness {
         ember.put("PS", "38");
         ember.put("Ataque", "12");
         original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_VARIABLE, "A", "2", "", "puntos"));
+        original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SAVE_GAME, "START", "", ""));
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
         original.getTiles().add(grass);
@@ -58,6 +60,8 @@ public final class ProjectHarness {
         GameDataTable.Record restoredCreature = restored.getDataTables().get(0).getRecords().get(0);
         check("Brasa".equals(restoredCreature.get("Nombre")) && "12".equals(restoredCreature.get("Ataque")), "Los campos personalizados deben conservarse.");
         check(restored.getStartScene().getEvents().get(0).getAction() == GameEvent.Action.ADD_VARIABLE, "Las acciones nuevas deben conservarse en el archivo del proyecto.");
+        check(restored.getStartScene().getEvents().get(1).getAction() == GameEvent.Action.SAVE_GAME,
+                "El bloque de guardado SRAM debe conservarse en el proyecto.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
         check(blank.getStartScene() != null && blank.getScenes().size() == 1 && blank.getStartScene().getObjects().isEmpty() && blank.getStartScene().getEvents().isEmpty(), "Un proyecto en blanco debe abrir una escena sin objetos ni eventos precargados.");
