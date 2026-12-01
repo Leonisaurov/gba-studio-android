@@ -2,32 +2,26 @@
 
 ## Módulos
 
-`core` es Java estándar y no depende de Android. `GameProject` agrupa escenas, objetos y tablas configurables. Cada tabla contiene campos y registros editables; no está limitada a un género. `ProjectCodec` guarda y abre el formato JSON versionado `.gba-project`, y `ProjectValidator` revisa límites básicos antes de exportar.
+`core` es Java estándar y no depende de Android. `GameProject` contiene escenas, objetos, eventos y tablas de datos. `ProjectCodec` guarda y abre el formato JSON versionado `.gba-project`; `ProjectValidator` revisa los límites del proyecto.
 
-`GameRuntime` ejecuta eventos sencillos para la vista de prueba: al iniciar, tocar un objeto o pulsar A/B. Las acciones cubren diálogos, banderas, variables, movimiento, cambios de escena, inventario, equipo y solicitudes de combate. `TurnBattleEngine` resuelve turnos con velocidad, atributos, movimientos y efectividad de tipos configurable.
+`GbaRomExporter` escribe el encabezado GBA, inserta el runtime ARM7TDMI generado desde `core/src/main/gba/engine.c` y serializa hasta 64 escenas. El runtime dibuja la escena inicial, mueve el primer héroe con la cruceta y activa las transiciones Interactuar → Cambiar de escena al pulsar A sobre un portal. El dibujo usa rectángulos de color en modo 3.
 
-`app` presenta el editor Android nativo. Los proyectos nuevos comienzan vacíos; los kits opcionales de RPG de criaturas, plataformas y puzzle solo preparan escenas, objetos y tablas iniciales que se pueden editar o borrar. El editor permite crear tablas y campos para otras mecánicas. Los cambios se guardan automáticamente en preferencias privadas; al importar o exportar, la persona elige un archivo con el selector del sistema Android.
+`app` presenta el editor Android. **Probar** compila el proyecto en memoria y ejecuta esa ROM con el núcleo mGBA fijado como submódulo, igual que la exportación `.gba`. `GbaEmulatorView` mueve el núcleo en un hilo de fondo, muestra los cuadros a 240 × 160, transmite botones y entrega el audio emulado a `AudioTrack`.
 
-`UpdateChecker` consulta en un hilo de fondo el API público de GitHub para buscar releases y tags estables en formato semántico. Si detecta una versión mayor que la instalada, muestra un diálogo y abre la página de esa release. El workflow `android-release.yml` compila el APK para cada tag `vMAJOR.MINOR.PATCH` y lo adjunta a la release.
+El exportador todavía no compila sprites, tiles, colisiones, físicas, animaciones, audio del juego ni guardado. Entre las acciones del editor, por ahora solo las transiciones de portal se ejecutan en la ROM. `getExportWarnings` presenta las funciones que se omitirán. Las tablas y eventos siguen en el `.gba-project`.
 
-El workflow de release firma intencionalmente con la clave debug versionada en `signing/gba-studio-debug.keystore`, con alias y contraseñas estándar `androiddebugkey`/`android`, para que las releases mantengan una identidad sin secretos de Actions. La clave privada queda publicada en el repositorio: cualquiera con acceso puede firmar otra APK con la misma identidad. Es una clave de desarrollo, no apta para Google Play. Las APK de `v0.2.0` y `v0.3.0` salieron con certificados debug efímeros distintos; Android no permite actualizarlas encima de otra firma, así que la transición a esta clave requiere una reinstalación. Las siguientes versiones conservan la firma.
+`UpdateChecker` consulta los releases y tags públicos de GitHub. El workflow `android-release.yml` compila y publica un APK para cada tag `vMAJOR.MINOR.PATCH`; obtiene el submódulo de mGBA y compila el runtime GBA con NDK LLVM.
+
+El workflow firma intencionalmente con la clave debug versionada en `signing/gba-studio-debug.keystore`, alias y contraseñas estándar `androiddebugkey`/`android`, para mantener la identidad entre releases. La clave privada queda publicada en el repositorio: cualquiera con acceso puede firmar otra APK con esa identidad. Es una clave de desarrollo, no apta para Google Play. Las APK de `v0.2.0` y `v0.3.0` salieron con certificados debug efímeros distintos; Android requiere reinstalarlas para pasar a la identidad persistente.
 
 ## Estilo visual
 
-La app arranca sin un proyecto cargado. «Crear juego vacío» entra directamente a una escena sin objetos ni datos; «Ver plantillas de género» abre una galería con tarjetas seleccionables. Para abrir el último trabajo guardado, la persona pulsa «Continuar último proyecto».
+La app arranca sin proyecto abierto. Crear juego vacío entra directamente a una escena sin objetos ni datos; la galería de plantillas es opcional. Las cinco secciones del editor tienen navegación fija. El lienzo bloquea la intercepción táctil al empezar un arrastre, evitando que el scroll padre robe el gesto.
 
-En el editor, las cinco pestañas permanecen visibles sin desplazamiento horizontal. La pantalla de escenas no usa un contenedor de scroll: el selector de escena, el lienzo, la paleta de objetos y las herramientas caben juntos. Las secciones con contenido variable (objetos, datos, eventos y ROM) desplazan su panel bajo las pestañas fijas. El lienzo bloquea la intercepción táctil al empezar sobre una pieza y calcula el arrastre desde su posición inicial, evitando que el scroll padre robe el gesto o acumule desplazamiento.
+La interfaz usa Press Start 2P, una paleta índigo, turquesa y ámbar y marcos de píxel. El lienzo editable muestra una cuadrícula de 8 × 8 y conserva la proporción 240 × 160. La vista «Probar» no usa ese lienzo: muestra los píxeles que produjo mGBA al ejecutar la ROM.
 
-La interfaz usa la fuente pixel art Press Start 2P, una paleta índigo, turquesa y ámbar, marcos rectangulares de borde grueso y un icono con silueta de consola portátil. El lienzo de baja resolución dibuja sprites cuadrados, cuadrícula de tiles de 8 × 8 y líneas de trama. La vista del juego conserva la resolución lógica GBA de 240 × 160.
+## Verificación sin Android
 
-## Exportador actual
+`RomHarness` comprueba el encabezado, logo, runtime, escenas y tabla de transiciones. `MgbaRomHarness.c` arranca esa ROM en el núcleo mGBA de escritorio, comprueba los píxeles, mueve al héroe y verifica la transición al pulsar A. `harnesses/run-mgba-rom-harness.sh` ejecuta ambas partes.
 
-`GbaRomExporter` escribe un encabezado pequeño y código ARM7TDMI para activar el modo de vídeo 3 y dibujar rectángulos. El resultado representa una escena fija; no interpreta eventos, controles, animaciones ni sonido. No se ha ejecutado en hardware o emulador.
-
-## Próximas etapas técnicas
-
-1. Editor de tiles de 8 × 8 y paletas BGR555.
-2. Animaciones, estados de personaje y colisiones.
-3. Condiciones y acciones configurables con más detalle en el editor visual.
-4. Runtime compilado para ROM con controles, sonido y guardado.
-5. Validación de ROM en mGBA y, después, en hardware autorizado.
+La app no incorpora BIOS ni ROM comercial. El arranque omite la BIOS y mGBA ejecuta el código de la ROM con su implementación de hardware GBA.

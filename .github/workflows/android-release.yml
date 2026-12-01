@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Check out tagged source
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -27,7 +29,10 @@ jobs:
           packages: platform-tools
 
       - name: Install Android 36 platform
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Compile the GBA runtime
+        run: ./tools/build-gba-engine.sh
 
       - name: Configure the intentional persistent debug key
         run: |

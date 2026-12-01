@@ -21,7 +21,6 @@ import studio.gba.core.GameEvent;
 import studio.gba.core.GameDataTable;
 import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
-import studio.gba.core.GameRuntime;
 import studio.gba.core.GameScene;
 import studio.gba.core.GbaRomExporter;
 import studio.gba.core.ProjectCodec;
@@ -62,7 +61,7 @@ public final class MainActivity extends Activity {
     private int section;
     private LinearLayout root;
     private PixelCanvasView sceneCanvas;
-    private GameRuntime previewRuntime;
+    private NativeGbaEmulator previewEmulator;
     private boolean previewMode;
 
     @Override protected void onCreate(Bundle state) {
@@ -882,7 +881,7 @@ public final class MainActivity extends Activity {
         LinearLayout tip = card();
         tip.setBackground(drawable(0xFF292047, 1));
         tip.addView(text("Prueba rápida", 14, MINT, true));
-        tip.addView(text("Abre “Probar” para mover al héroe y activar los eventos desde la pantalla del juego.", 12, MUTED, false), spaced(0, 5, 0, 0));
+        tip.addView(text("“Probar” arranca la ROM que genera el exportador dentro del núcleo mGBA. Los eventos que todavía no compila la ROM se señalan en Exportar.", 12, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(tip);
     }
 
@@ -896,23 +895,24 @@ public final class MainActivity extends Activity {
         body.addView(intro, spaced(0, 0, 0, 12));
 
         LinearLayout romCard = card();
-        romCard.addView(pill("EXPORTADOR EXPERIMENTAL", 0xFF4D3821, 0xFFFFD28C), wrap());
-        romCard.addView(text("ROM de escena", 18, WHITE, true), spaced(0, 12, 0, 4));
-        romCard.addView(text("Esta versión dibuja la escena inicial como una imagen GBA de prueba. Aún no exporta controles, música ni los eventos del juego.", 13, MUTED, false), spaced(0, 0, 0, 12));
-        TextView romExport = actionButton("Generar ROM de prueba  ·  .gba", false);
+        romCard.addView(pill("ROM GBA EJECUTABLE", 0xFF163D39, 0xFF8AE7D0), wrap());
+        romCard.addView(text("Exportar juego", 18, WHITE, true), spaced(0, 12, 0, 4));
+        romCard.addView(text("Empaqueta todas las escenas en una ROM GBA. El héroe responde a la cruceta y los portales pueden cambiar de escena al tocar A. “Probar” ejecuta esta misma ROM con mGBA.", 13, MUTED, false), spaced(0, 0, 0, 12));
+        TextView romExport = actionButton("Exportar ROM  ·  .gba", false);
         romExport.setOnClickListener(v -> {
             if (validator.hasErrors(project)) {
                 showValidationIssues();
                 return;
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("ROM experimental")
-                    .setMessage("Genera una escena fija para revisar el encabezado y el dibujo. Los arneses Java validan su estructura; esta versión no se ha arrancado en un emulador ni en una consola GBA.")
+            List<String> warnings = new GbaRomExporter().getExportWarnings(project);
+            if (warnings.isEmpty()) requestExport(REQUEST_EXPORT_ROM);
+            else new AlertDialog.Builder(this).setTitle("Funciones aún no compiladas")
+                    .setMessage(android.text.TextUtils.join("\n\n", warnings))
                     .setNegativeButton("Volver", null)
-                    .setPositiveButton("Continuar", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM))
-                    .show();
+                    .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
+        romCard.addView(text("Por ahora, la ROM dibuja bloques de color y compila movimiento del primer héroe y transiciones de portal. Sprites, colisiones, animación, audio y la mayoría de eventos aún no se ejecutan; las limitaciones aparecen antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -1039,88 +1039,115 @@ public final class MainActivity extends Activity {
     }
 
     private void showPreview() {
-        previewRuntime = new GameRuntime(project);
-        previewMode = true;
-        renderPreview();
+        try {
+            byte[] rom = new GbaRomExporter().exportProject(project);
+            NativeGbaEmulator emulator = new NativeGbaEmulator();
+            if (!emulator.open(rom)) throw new IllegalStateException("mGBA no pudo abrir la ROM compilada.");
+            previewEmulator = emulator;
+            previewMode = true;
+            renderPreview();
+        } catch (Exception | UnsatisfiedLinkError error) {
+            previewMode = false;
+            Toast.makeText(this, "No se pudo iniciar la ROM: " + error.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void renderPreview() {
         root = baseRoot();
-        root.setPadding(dp(18), dp(10), dp(18), dp(18));
-        GameScene scene = project.findScene(previewRuntime.getCurrentSceneId());
-        if (scene == null) scene = currentScene();
+        root.setTag("preview");
+        root.setPadding(dp(14), dp(8), dp(14), dp(10));
 
         LinearLayout top = row();
         TextView back = actionButton("‹  Editor", false);
         back.setOnClickListener(v -> { previewMode = false; showEditor(section); });
         top.addView(back, new LinearLayout.LayoutParams(-2, dp(42)));
-        top.addView(text("  PRUEBA", 12, MUTED, true), new LinearLayout.LayoutParams(0, dp(42), 1));
+        LinearLayout status = column();
+        status.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        status.addView(text("PRUEBA DE ROM", 9, MINT, true));
+        status.addView(text("mGBA · 240 × 160", 10, MUTED, true));
+        top.addView(status, new LinearLayout.LayoutParams(0, dp(42), 1));
         root.addView(top, new LinearLayout.LayoutParams(-1, dp(46)));
 
-        TextView sceneTitle = text(scene == null ? "Escena" : scene.getName(), 20, WHITE, true);
-        root.addView(sceneTitle, spaced(2, 12, 0, 12));
-        PixelCanvasView game = new PixelCanvasView(this);
-        GameScene shownScene = scene;
-        game.setScene(scene, null, new PixelCanvasView.Listener() {
-            @Override public void onPlace(int x, int y) { }
-            @Override public void onSelect(GameObject object) {
-                previewRuntime.interact(object.getId());
-                if (!previewRuntime.getLastMessage().isEmpty()) Toast.makeText(MainActivity.this, previewRuntime.getLastMessage(), Toast.LENGTH_LONG).show();
-                if (previewRuntime.consumeBattleRequest()) simulateCreatureBattle();
-                if (!previewRuntime.getCurrentSceneId().equals(shownScene.getId())) renderPreview();
-            }
-            @Override public void onMove(GameObject object, int x, int y) { }
+        GbaEmulatorView game = new GbaEmulatorView(this, previewEmulator, () -> {
+            previewMode = false;
+            Toast.makeText(MainActivity.this, "El núcleo mGBA dejó de ejecutar la ROM.", Toast.LENGTH_LONG).show();
+            showEditor(section);
         });
         root.addView(game, new LinearLayout.LayoutParams(-1, -2));
+        TextView instructions = text("La pantalla ejecuta la ROM exportada con mGBA. Mantén los botones; entra en un portal y pulsa A. Consulta Exportar para ver qué acciones aún no compila esta ROM.", 11, MUTED, false);
+        root.addView(instructions, spaced(1, 7, 0, 6));
 
-        TextView instructions = text("Toca un objeto para interactuar. Usa la cruceta y los botones para probar los eventos.", 12, MUTED, false);
-        root.addView(instructions, spaced(0, 11, 0, 8));
-        LinearLayout controls = column();
-        controls.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout topKeys = row();
-        topKeys.setGravity(Gravity.CENTER);
-        topKeys.addView(control("▲", () -> moveHero(0, -1)), keyParams());
-        controls.addView(topKeys);
-        LinearLayout bottom = row();
-        bottom.setGravity(Gravity.CENTER);
-        bottom.addView(control("◀", () -> moveHero(-1, 0)), keyParams());
-        bottom.addView(control("▼", () -> moveHero(0, 1)), keyParams());
-        bottom.addView(control("▶", () -> moveHero(1, 0)), keyParams());
-        View spacer = new View(this);
-        bottom.addView(spacer, new LinearLayout.LayoutParams(dp(18), 1));
-        bottom.addView(control("B", () -> { previewRuntime.pressButton("B"); showRuntimeMessage(); }), keyParams());
-        bottom.addView(control("A", () -> { previewRuntime.pressButton("A"); showRuntimeMessage(); }), keyParams());
-        controls.addView(bottom);
+        LinearLayout controls = row();
+        controls.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
+        LinearLayout dpad = column();
+        dpad.setGravity(Gravity.CENTER);
+        LinearLayout up = row();
+        up.setGravity(Gravity.CENTER);
+        up.addView(emptyKey(), keyParams());
+        up.addView(gbaControl("▲", NativeGbaEmulator.UP, game), keyParams());
+        up.addView(emptyKey(), keyParams());
+        dpad.addView(up);
+        LinearLayout horizontal = row();
+        horizontal.setGravity(Gravity.CENTER);
+        horizontal.addView(gbaControl("◀", NativeGbaEmulator.LEFT, game), keyParams());
+        horizontal.addView(emptyKey(), keyParams());
+        horizontal.addView(gbaControl("▶", NativeGbaEmulator.RIGHT, game), keyParams());
+        dpad.addView(horizontal);
+        LinearLayout down = row();
+        down.setGravity(Gravity.CENTER);
+        down.addView(emptyKey(), keyParams());
+        down.addView(gbaControl("▼", NativeGbaEmulator.DOWN, game), keyParams());
+        down.addView(emptyKey(), keyParams());
+        dpad.addView(down);
+        controls.addView(dpad, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout actionPad = column();
+        LinearLayout face = row();
+        face.setGravity(Gravity.CENTER);
+        face.addView(gbaControl("B", NativeGbaEmulator.B, game), keyParams());
+        face.addView(gbaControl("A", NativeGbaEmulator.A, game), keyParams());
+        actionPad.addView(face);
+        LinearLayout meta = row();
+        meta.setGravity(Gravity.CENTER);
+        meta.addView(gbaControl("SELECT", NativeGbaEmulator.SELECT, game), smallKeyParams());
+        meta.addView(gbaControl("START", NativeGbaEmulator.START, game), smallKeyParams());
+        actionPad.addView(meta);
+        controls.addView(actionPad, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
     }
 
-    private void moveHero(int dx, int dy) {
-        GameScene scene = project.findScene(previewRuntime.getCurrentSceneId());
-        GameObject hero = findHero(scene);
-        if (hero == null) return;
-        int speed = Math.max(1, hero.getSpeed());
-        previewRuntime.moveObject(hero.getId(), dx * speed, dy * speed);
-        renderPreview();
-    }
-
-    private void showRuntimeMessage() {
-        String message = previewRuntime.getLastMessage();
-        if (!message.isEmpty()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-        if (previewRuntime.consumeBattleRequest()) simulateCreatureBattle();
-        renderPreview();
-    }
-
-    private TextView control(String label, Runnable action) {
+    private View gbaControl(String label, int key, GbaEmulatorView game) {
         TextView button = actionButton(label, false);
-        button.setTextSize(17);
-        button.setOnClickListener(v -> action.run());
+        button.setTextSize(label.length() > 2 ? 8 : 15);
+        button.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                game.setButton(key, true);
+                view.getParent().requestDisallowInterceptTouchEvent(true);
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                game.setButton(key, false);
+                view.getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            }
+            return true;
+        });
         return button;
     }
 
+    private View emptyKey() { return new View(this); }
+
     private LinearLayout.LayoutParams keyParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), dp(46));
-        params.setMargins(dp(3), dp(3), dp(3), dp(3));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(42), dp(40));
+        params.setMargins(dp(2), dp(2), dp(2), dp(2));
+        return params;
+    }
+
+    private LinearLayout.LayoutParams smallKeyParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(62), dp(32));
+        params.setMargins(dp(2), dp(3), dp(2), dp(0));
         return params;
     }
 
@@ -1245,15 +1272,12 @@ public final class MainActivity extends Activity {
             }
             byte[] bytes;
             if (requestCode == REQUEST_EXPORT_PROJECT) bytes = codec.encode(project).getBytes(StandardCharsets.UTF_8);
-            else {
-                GameScene scene = project.getStartScene();
-                bytes = new GbaRomExporter().exportScene(project, scene);
-            }
+            else bytes = new GbaRomExporter().exportProject(project);
             OutputStream output = getContentResolver().openOutputStream(uri);
             if (output == null) throw new IllegalStateException("No se pudo abrir el archivo de destino.");
             output.write(bytes);
             output.close();
-            Toast.makeText(this, requestCode == REQUEST_EXPORT_PROJECT ? "Proyecto guardado." : "ROM experimental guardada.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, requestCode == REQUEST_EXPORT_PROJECT ? "Proyecto guardado." : "ROM GBA guardada.", Toast.LENGTH_LONG).show();
         } catch (Exception error) {
             Toast.makeText(this, "No se pudo completar: " + error.getMessage(), Toast.LENGTH_LONG).show();
         }

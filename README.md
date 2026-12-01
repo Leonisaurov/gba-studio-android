@@ -1,70 +1,49 @@
 # GBA Studio
 
-Editor Android en español para crear juegos originales de Game Boy Advance desde cero. La app inicia con el espacio de trabajo vacío y sin proyecto abierto. Crear o retomar un proyecto es una decisión explícita. Al crear uno, puedes elegir entre comenzar sin contenido o preparar una plantilla de RPG de criaturas, plataformas o puzzle; todas se pueden modificar libremente.
+Editor Android en español para crear juegos originales de Game Boy Advance. Un proyecto vacío abre una escena vacía; las plantillas son opcionales. Los proyectos se guardan como `.gba-project` y se pueden volver a abrir en la app.
 
-La interfaz usa una fuente pixel art Press Start 2P, una paleta índigo, turquesa y ámbar, paneles rectangulares con bordes de píxel, una insignia de consola de 8 bits y un lienzo de 240 × 160 píxeles con dibujo pixelado y trama tipo CRT.
+## Exportar y probar
 
-## Qué puedes crear
+**Probar** compila el proyecto en ese momento y entrega los mismos bytes `.gba` al núcleo nativo mGBA que incluye la app. mGBA ejecuta el programa ARM7TDMI real de la ROM, recibe los botones GBA y devuelve imagen y audio emulados. No se usa una escena simulada aparte para la prueba.
 
-- Escenas y pantallas propias, con objetos que puedes colocar, mover, cambiar de color y renombrar.
-- Tablas editables con campos y registros personalizados para criaturas, ataques, niveles, cartas, misiones, inventario o cualquier sistema de datos.
-- Eventos visuales para diálogos, banderas, variables, movimiento, cambios de escena, inventario y equipo.
-- Proyectos de RPG de criaturas con tipos, movimientos, atributos y un simulador de combate por turnos. La tabla de efectividad de tipos se puede editar.
-- Guardado e importación del formato `.gba-project`.
+El exportador genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. El runtime de esta versión permite mover el primer objeto Héroe con la cruceta y cambiar de escena con A al solaparse con un Portal que tenga un evento **Interactuar → Cambiar de escena**.
 
-## Estado y límites
+La ROM actual dibuja cada objeto como un bloque de color. Sprites, mapas de tiles, colisiones, físicas, animaciones, audio de juego, guardado y la mayoría de las acciones de evento todavía no se compilan. Las tablas de datos permanecen en el proyecto editable. Antes de exportar, la app enumera las funciones que esa ROM no incluirá; no se anuncian como ejecutables.
 
-El editor y la vista de prueba ejecutan una parte del modelo del juego. El exportador `.gba` sigue siendo experimental: dibuja la escena inicial como una imagen fija y no convierte todavía escenas, eventos, controles, música, animaciones o guardado en una ROM jugable.
+El runtime usa las reglas de pantalla de GBA de 240 × 160 y ejecuta la escena inicial del proyecto. mGBA usa arranque HLE sin incluir una BIOS comercial. No se incluyen ROMs de juegos existentes.
 
-La ROM de prueba incluye encabezado y código ARM generados por el proyecto, pero no la imagen de arranque oficial de Nintendo. Los arneses Java comprueban la estructura y lógica básica sin un emulador; no demuestran el arranque en consola ni en emulador. No se incluye emulador ni ROM comercial.
+## Probar la compilación
 
-## Abrir en Android Studio
-
-Abre la carpeta raíz del repositorio. El proyecto usa Java 17, Android Gradle Plugin 8.11.1 y `compileSdk 36`.
+Con Android SDK, NDK 27.2.12479018, CMake 3.22.1 y Java 21:
 
 ```sh
+./tools/build-gba-engine.sh
+./harnesses/run-harnesses.sh
+./harnesses/run-mgba-rom-harness.sh
 ./gradlew assembleDebug
 ```
 
+`run-mgba-rom-harness.sh` exporta una ROM de dos escenas y la ejecuta con el mismo núcleo mGBA: comprueba dibujo, movimiento por cruceta y transición con A. No necesita Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA para ARM64, ARM de 32 bits y x86_64.
+
 APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 
-La aplicación consulta al abrir los tags semánticos y releases públicos de GitHub. Si encuentra una versión más nueva, muestra un aviso con un enlace a sus notas y archivos. Al subir un tag `vMAJOR.MINOR.PATCH`, el workflow de GitHub Actions compila y publica el APK de esa versión.
+## Versiones Android
 
-Las APK de release se firman intencionalmente con la clave Android debug de `signing/gba-studio-debug.keystore` (alias y contraseñas estándar `androiddebugkey`/`android`). La clave privada está versionada deliberadamente para que GitHub Actions firme todas las releases con la misma identidad, sin secretos de firma; cualquier persona con acceso al repositorio puede usarla para firmar otra APK con esa identidad. Es una clave para desarrollo y pruebas, no se debe usar para Google Play ni se considera una identidad de producción. Las releases antiguas `v0.2.0` y `v0.3.0` tienen certificados debug distintos; para pasar a la primera release con esta clave hay que exportar los proyectos, desinstalar la versión anterior e instalar la nueva. Las siguientes releases conservarán la firma y podrán actualizarse normalmente.
+La app consulta al abrir los tags y releases públicos de GitHub. Si encuentra una versión más nueva, muestra un aviso con un enlace a sus notas y archivos. Al subir un tag `vMAJOR.MINOR.PATCH`, el workflow compila y publica el APK de esa versión.
 
-## Ejecutar los arneses Java
-
-Los arneses compilan el núcleo sin Android ni emulador:
-
-```sh
-./harnesses/run-harnesses.sh
-```
-
-Comprueban el formato JSON, los proyectos vacíos y las plantillas, el movimiento y los eventos, las tablas personalizadas, el combate por turnos, la comparación de versiones, la validación y la estructura del encabezado GBA.
-
-## Flujo de creación
-
-1. Pulsa **Crear juego vacío** para entrar directamente a una escena vacía; no hace falta seleccionar nada.
-2. Si quieres una base de género, vuelve al inicio y abre **Ver plantillas de género**. La galería presenta tarjetas seleccionables para RPG de criaturas, plataformas y puzzle.
-3. En **Escenas**, cambia de pantalla desde el selector superior y coloca elementos con un toque. Mantén un elemento y arrástralo para moverlo; el lienzo queda fuera del scroll para que el gesto no se pierda.
-4. En **Objetos**, edita los elementos de cada escena.
-5. En **Datos**, define tablas, campos y registros propios para las mecánicas de tu juego. Las secciones con listas largas conservan scroll dentro del panel; las pestañas y controles principales permanecen fijos.
-6. En **Eventos**, combina disparadores y acciones; pulsa **Probar** para interactuar con el juego.
-7. En **ROM**, guarda el proyecto editable o genera la ROM de escena experimental.
-
-Los cambios se guardan automáticamente en el almacenamiento privado de la app. Usa **Guardar proyecto** para exportar una copia que puedas compartir.
+Las APK de release se firman intencionalmente con la clave Android debug de `signing/gba-studio-debug.keystore` (alias y contraseñas estándar `androiddebugkey`/`android`). La clave privada está versionada deliberadamente para que GitHub Actions firme todas las releases con la misma identidad, sin secretos de firma; cualquier persona con acceso al repositorio puede usarla para firmar otra APK con esa identidad. Es una clave para desarrollo y pruebas, no se debe usar para Google Play ni se considera una identidad de producción. Las releases antiguas `v0.2.0` y `v0.3.0` tienen certificados debug distintos; las siguientes releases mantienen la firma de `v0.4.0`.
 
 ## Estructura
 
-- `app/`: interfaz Android nativa en Java, lienzo pixelado y acceso al selector de archivos de Android.
-- `core/`: modelo de proyecto, tablas de datos, formato JSON, validador, runtime de prueba, simulador de combate y exportador GBA independiente de Android.
-- `harnesses/`: programas Java ejecutables sin JUnit ni emulador.
-- `docs/`: límites técnicos, arquitectura y decisiones tomadas.
+- `app/`: interfaz Android, controles táctiles y JNI hacia mGBA.
+- `app/src/main/cpp/mgba/`: submódulo oficial mGBA 0.10.5, fijado al commit `26b7884` (MPL-2.0).
+- `core/`: modelo del proyecto, formato JSON, validador y exportador de ROM.
+- `core/src/main/gba/`: runtime freestanding compilado para ARM7TDMI.
+- `harnesses/`: arneses Java y ejecución host del núcleo mGBA.
+- `tools/build-gba-engine.sh`: genera el binario del runtime usando NDK LLVM.
 
-## Fuente incluida
+El archivo de licencia de mGBA se incluye en `app/src/main/assets/licenses/`; sus fuentes se distribuyen en el submódulo del repositorio. La fuente Press Start 2P incluye su licencia SIL OFL.
 
-La fuente `Press Start 2P` se distribuye bajo SIL Open Font License 1.1; el archivo de licencia está junto a la fuente en `app/src/main/assets/fonts/PressStart2P-OFL.txt`.
+## Referencia
 
-## Inspiración técnica
-
-Se consultó [Leonisaurov/GBA2APK](https://github.com/Leonisaurov/GBA2APK) para entender, en términos generales, la separación entre la aplicación Android y las piezas relacionadas con GBA. Este proyecto tiene un objetivo distinto: crear contenido original. No se copiaron sus fuentes, compilaciones, ROMs ni assets.
+Se usó GBA2APK como referencia de alto nivel para la relación entre una app Android, un núcleo nativo y una imagen de juego. Su código, ROM, recursos y assets no se incorporaron. El runtime general de GBA Studio está hecho para proyectos originales y no parte de una ROM Pokémon.
