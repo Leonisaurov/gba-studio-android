@@ -83,6 +83,11 @@ public final class ProjectValidator {
                                 issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» apunta a una escena inexistente: " + instruction.scene));
                                 break;
                             }
+                            if ((instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS)
+                                    && scene.findObjectByNameOrId(instruction.key) == null) {
+                                issues.add(new Issue(Level.ERROR, "El script de «" + scene.getName() + "» apunta a un objeto inexistente: " + instruction.key));
+                                break;
+                            }
                         }
                     } catch (IllegalArgumentException invalid) {
                         issues.add(new Issue(Level.ERROR, "Script de «" + scene.getName() + "»: " + invalid.getMessage()));

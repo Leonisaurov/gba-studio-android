@@ -46,4 +46,12 @@ public final class GameScene {
         for (GameObject object : objects) if (object.getId().equals(objectId)) return object;
         return null;
     }
+
+    public GameObject findObjectByNameOrId(String nameOrId) {
+        if (nameOrId == null) return null;
+        for (GameObject object : objects) {
+            if (object.getId().equals(nameOrId) || object.getName().equalsIgnoreCase(nameOrId.trim())) return object;
+        }
+        return null;
+    }
 }

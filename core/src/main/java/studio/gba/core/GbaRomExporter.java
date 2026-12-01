@@ -308,6 +308,8 @@ public final class GbaRomExporter {
                     for (GameScriptCompiler.Instruction instruction : script.instructions) {
                         if (instruction.op == GameScriptCompiler.Op.SCENE
                                 && findSceneByNameOrId(project.getScenes(), instruction.scene) < 0) return false;
+                        if ((instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS)
+                                && findScriptObjectIndex(scene, instruction.key) < 0) return false;
                     }
                 } catch (IllegalArgumentException invalid) { return false; }
                 break;
@@ -442,11 +444,12 @@ public final class GbaRomExporter {
             byte[] label = asciiText(event.getObjectId());
             System.arraycopy(label, 0, rom, dataOffset, Math.min(63, label.length));
         } else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
-            writeScript(rom, dataOffset, GameScriptCompiler.compile(event.getText()), scenes);
+            writeScript(rom, dataOffset, GameScriptCompiler.compile(event.getText()), scenes, scene);
         }
     }
 
-    private static void writeScript(byte[] rom, int offset, GameScriptCompiler.Program program, List<GameScene> scenes) {
+    private static void writeScript(byte[] rom, int offset, GameScriptCompiler.Program program,
+                                    List<GameScene> scenes, GameScene scene) {
         int cursor = offset;
         for (GameScriptCompiler.Instruction instruction : program.instructions) {
             rom[cursor] = (byte) instruction.op.id;
@@ -456,11 +459,20 @@ public final class GbaRomExporter {
                 aux = (instruction.target << 3) | instruction.comparison.ordinal();
             } else if (instruction.op == GameScriptCompiler.Op.SCENE) {
                 aux = findSceneByNameOrId(scenes, instruction.scene);
+            } else if (instruction.op == GameScriptCompiler.Op.MOVE || instruction.op == GameScriptCompiler.Op.SETPOS) {
+                aux = findScriptObjectIndex(scene, instruction.key);
             }
             rom[cursor + 1] = (byte) aux;
-            int keyHash = instruction.key.isEmpty() ? 0 : hash(instruction.key);
+            int keyHash = instruction.key.isEmpty() || instruction.op == GameScriptCompiler.Op.MOVE
+                    || instruction.op == GameScriptCompiler.Op.SETPOS ? 0 : hash(instruction.key);
             write32(rom, cursor + 2, keyHash);
-            write16(rom, cursor + 6, instruction.value);
+            int operand = instruction.value;
+            if (instruction.op == GameScriptCompiler.Op.MOVE) {
+                operand = (instruction.value & 0xFF) | ((instruction.valueY & 0xFF) << 8);
+            } else if (instruction.op == GameScriptCompiler.Op.SETPOS) {
+                operand = (instruction.value << 8) | (instruction.valueY & 0xFF);
+            }
+            write16(rom, cursor + 6, operand);
             cursor += 8;
         }
         for (GameScriptCompiler.Instruction instruction : program.instructions) {
@@ -477,6 +489,15 @@ public final class GbaRomExporter {
         for (int i = 0; i < scenes.size(); i++) {
             GameScene scene = scenes.get(i);
             if (scene.getId().equals(nameOrId) || scene.getName().equalsIgnoreCase(nameOrId.trim())) return i;
+        }
+        return -1;
+    }
+
+    private static int findScriptObjectIndex(GameScene scene, String nameOrId) {
+        if (scene == null || nameOrId == null) return -1;
+        for (int i = 0; i < scene.getObjects().size(); i++) {
+            GameObject object = scene.getObjects().get(i);
+            if (object.getId().equals(nameOrId) || object.getName().equalsIgnoreCase(nameOrId.trim())) return i;
         }
         return -1;
     }

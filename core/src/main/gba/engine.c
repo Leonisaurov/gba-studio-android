@@ -735,7 +735,7 @@ static int eventHasActionKeyPrefix(const struct SceneEvent* event) {
 
 enum { SCRIPT_SET = 1, SCRIPT_ADD = 2, SCRIPT_SUB = 3, SCRIPT_MUL = 4, SCRIPT_DIV = 5,
        SCRIPT_FLAG = 6, SCRIPT_TOGGLE = 7, SCRIPT_GIVE = 8, SCRIPT_SCENE = 9,
-       SCRIPT_JUMP = 10, SCRIPT_JUMP_IF = 11 };
+       SCRIPT_JUMP = 10, SCRIPT_JUMP_IF = 11, SCRIPT_MOVE = 12, SCRIPT_SETPOS = 13 };
 enum { SCRIPT_EQ = 0, SCRIPT_NE = 1, SCRIPT_GT = 2, SCRIPT_LT = 3, SCRIPT_GE = 4, SCRIPT_LE = 5 };
 
 static int16_t clampScriptValue(int32_t value) {
@@ -803,6 +803,29 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
             drawScene(game, *sceneIndex, objects, *count);
             *messageOpen = 0;
             return 1;
+        }
+        if (opcode == SCRIPT_MOVE || opcode == SCRIPT_SETPOS) {
+            if (aux >= *count) { ++pc; continue; }
+            struct SceneObject* object = &objects[aux];
+            int oldX = object->x;
+            int oldY = object->y;
+            int x = opcode == SCRIPT_MOVE ? oldX + (int8_t) operand : ((uint16_t) operand >> 8);
+            int y = opcode == SCRIPT_MOVE ? oldY + (int8_t) ((uint16_t) operand >> 8) : ((uint16_t) operand & 0xFFu);
+            if (x < 0) x = 0;
+            if (y < 0) y = 0;
+            if (x > SCREEN_W - object->width) x = SCREEN_W - object->width;
+            if (y > SCREEN_H - object->height) y = SCREEN_H - object->height;
+            const struct SceneData* scene = &game->scenes[*sceneIndex];
+            if (object->kind == OBJECT_HERO && collidesWithWorld(game, scene, objects, *count,
+                    aux, x, y, object->width, object->height, object->platformPhysics, y - oldY, oldY)) {
+                ++pc;
+                continue;
+            }
+            object->x = (int16_t) x;
+            object->y = (int16_t) y;
+            drawScene(game, *sceneIndex, objects, *count);
+            ++pc;
+            continue;
         }
         struct RuntimeValue* value = runtimeValue(values, keyHash, 1);
         if (value == 0) { ++pc; continue; }

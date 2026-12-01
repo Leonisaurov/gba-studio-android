@@ -13,7 +13,7 @@ public final class GameScriptCompiler {
     public static final int MAX_INSTRUCTIONS = 32;
 
     public enum Op {
-        SET(1), ADD(2), SUB(3), MUL(4), DIV(5), FLAG(6), TOGGLE(7), GIVE(8), SCENE(9), JUMP(10), JUMP_IF(11);
+        SET(1), ADD(2), SUB(3), MUL(4), DIV(5), FLAG(6), TOGGLE(7), GIVE(8), SCENE(9), JUMP(10), JUMP_IF(11), MOVE(12), SETPOS(13);
         public final int id;
         Op(int id) { this.id = id; }
     }
@@ -25,10 +25,11 @@ public final class GameScriptCompiler {
         public final String key;
         public final String scene;
         public final int value;
+        public final int valueY;
         public final int target;
         public final Comparison comparison;
-        private Instruction(Op op, String key, String scene, int value, int target, Comparison comparison) {
-            this.op = op; this.key = key; this.scene = scene; this.value = value;
+        private Instruction(Op op, String key, String scene, int value, int valueY, int target, Comparison comparison) {
+            this.op = op; this.key = key; this.scene = scene; this.value = value; this.valueY = valueY;
             this.target = target; this.comparison = comparison;
         }
     }
@@ -53,11 +54,15 @@ public final class GameScriptCompiler {
         final String key;
         final String scene;
         final int value;
+        final int valueY;
         final String label;
         final Comparison comparison;
         Pending(int line, Op op, String key, String scene, int value, String label, Comparison comparison) {
+            this(line, op, key, scene, value, 0, label, comparison);
+        }
+        Pending(int line, Op op, String key, String scene, int value, int valueY, String label, Comparison comparison) {
             this.line = line; this.op = op; this.key = key; this.scene = scene;
-            this.value = value; this.label = label; this.comparison = comparison;
+            this.value = value; this.valueY = valueY; this.label = label; this.comparison = comparison;
         }
     }
 
@@ -114,6 +119,24 @@ public final class GameScriptCompiler {
                     pending.add(new Pending(lineIndex + 1, Op.SCENE, "", name(words.get(1), lineIndex + 1), 0, "", null));
                     break;
                 }
+                case "move": {
+                    requireCount(words, 4, lineIndex + 1);
+                    int dx = number(words.get(2), lineIndex + 1);
+                    int dy = number(words.get(3), lineIndex + 1);
+                    if (dx < -128 || dx > 127 || dy < -128 || dy > 127) fail(lineIndex + 1, "move limita cada desplazamiento a -128..127 px.");
+                    pending.add(new Pending(lineIndex + 1, Op.MOVE, name(words.get(1), lineIndex + 1), "", dx, dy, "", null));
+                    break;
+                }
+                case "setpos": {
+                    requireCount(words, 4, lineIndex + 1);
+                    int x = number(words.get(2), lineIndex + 1);
+                    int y = number(words.get(3), lineIndex + 1);
+                    if (x < 0 || x >= GameProject.SCREEN_WIDTH || y < 0 || y >= GameProject.SCREEN_HEIGHT) {
+                        fail(lineIndex + 1, "setpos usa coordenadas dentro de la pantalla 240×160.");
+                    }
+                    pending.add(new Pending(lineIndex + 1, Op.SETPOS, name(words.get(1), lineIndex + 1), "", x, y, "", null));
+                    break;
+                }
                 case "jump": {
                     requireCount(words, 2, lineIndex + 1);
                     pending.add(new Pending(lineIndex + 1, Op.JUMP, "", "", 0, label(words.get(1), lineIndex + 1), null));
@@ -140,7 +163,7 @@ public final class GameScriptCompiler {
                 if (resolved >= pending.size()) fail(item.line, "la etiqueta debe apuntar a una instrucción.");
                 target = resolved;
             }
-            result.add(new Instruction(item.op, item.key, item.scene, item.value, target, item.comparison));
+            result.add(new Instruction(item.op, item.key, item.scene, item.value, item.valueY, target, item.comparison));
         }
         return new Program(result);
     }

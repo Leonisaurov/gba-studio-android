@@ -122,11 +122,16 @@ int main(int argc, char** argv) {
     }
     tap(core, 1u << 0); /* Dismiss inventory */
     tap(core, 1u << 7); /* Run script bytecode on DOWN */
-    if (!savedValue(core, "gold", &value) || value != 4
-            || !savedValue(core, "scripted", &value) || value != 1
-            || !savedValue(core, "Potion +", &value) || value != 2
-            || !savedValue(core, "script_follow", &value) || value != 1) {
-        fprintf(stderr, "El script GBA no ejecutó el bucle, la bandera o el evento encadenado.\n");
+    int hasGold = savedValue(core, "gold", &value); int gold = value;
+    int hasScripted = savedValue(core, "scripted", &value); int scripted = value;
+    int hasPotion = savedValue(core, "Potion +", &value); int potion = value;
+    int hasFollow = savedValue(core, "script_follow", &value); int follow = value;
+    if (sram8(core, 10) != 50 || sram8(core, 11) != 0 || sram8(core, 12) != 62
+            || !hasGold || gold != 4 || !hasScripted || scripted != 1
+            || !hasPotion || potion != 2 || !hasFollow || follow != 1) {
+        fprintf(stderr, "Script: pos=%u,%u gold=%d/%d flag=%d/%d potion=%d/%d follow=%d/%d.\n",
+                (unsigned) sram8(core, 10), (unsigned) sram8(core, 12), hasGold, gold,
+                hasScripted, scripted, hasPotion, potion, hasFollow, follow);
         return 1;
     }
     tap(core, 1u << 2); /* Inventory includes script-given items */

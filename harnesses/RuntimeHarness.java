@@ -156,6 +156,9 @@ public final class RuntimeHarness {
 
         GameProject scriptProject = GameProject.blank("Lógica programable");
         GameScene scriptScene = scriptProject.getStartScene();
+        GameObject crate = GameObject.create(GameObject.Kind.DECORATION, 60, 80);
+        crate.setName("Crate");
+        scriptScene.getObjects().add(crate);
         GameScene secondScene = new GameScene("script-next", "Second", "#202035");
         secondScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SHOW_TEXT, "", "", "Script scene reached"));
@@ -169,6 +172,10 @@ public final class RuntimeHarness {
         afterScript.setCondition(GameEvent.Condition.VARIABLE_EQUALS, "score", 4);
         scriptScene.getEvents().add(afterScript);
         scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT,
+                "B", "", "move \"Crate\" 8 -4"));
+        scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT,
+                "B", "", "setpos Crate 17 21"));
+        scriptScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT,
                 "B", "", "scene \"Second\""));
         GameRuntime scriptRuntime = new GameRuntime(scriptProject);
         scriptRuntime.pressButton("A");
@@ -179,8 +186,9 @@ public final class RuntimeHarness {
                 "Los scripts deben hacer bucles y ramas, calcular números, cambiar banderas, dar objetos y continuar eventos.");
         scriptRuntime.pressButton("B");
         check(scriptRuntime.getCurrentSceneId().equals(secondScene.getId())
-                        && "Script scene reached".equals(scriptRuntime.getLastMessage()),
-                "Un script debe poder cambiar de escena y disparar sus eventos de entrada.");
+                        && "Script scene reached".equals(scriptRuntime.getLastMessage())
+                        && crate.getX() == 17 && crate.getY() == 21,
+                "Un script debe mover objetos, recolocarlos y cambiar de escena.");
         try {
             studio.gba.core.GameScriptCompiler.compile("jump nowhere");
             throw new AssertionError("El compilador debe rechazar saltos a etiquetas ausentes.");

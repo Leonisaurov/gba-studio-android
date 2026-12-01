@@ -322,6 +322,14 @@ public final class GameRuntime {
                 case JUMP: pc = instruction.target; break;
                 case JUMP_IF: pc = compare(numberValue(instruction.key), instruction.comparison, instruction.value)
                         ? instruction.target : pc + 1; break;
+                case MOVE:
+                    moveScriptObject(instruction.key, instruction.value, instruction.valueY, false);
+                    pc++;
+                    break;
+                case SETPOS:
+                    moveScriptObject(instruction.key, instruction.value, instruction.valueY, true);
+                    pc++;
+                    break;
                 case SCENE:
                     GameScene next = project.findSceneByNameOrId(instruction.scene);
                     if (next != null && !next.getId().equals(currentSceneId)) {
@@ -353,6 +361,17 @@ public final class GameRuntime {
         variables.put(key, Integer.toString(value));
         flags.put(key, value != 0);
         if (inventory.containsKey(key)) inventory.put(key, value);
+    }
+
+    private void moveScriptObject(String nameOrId, int x, int y, boolean absolute) {
+        GameScene scene = currentScene();
+        if (scene == null) return;
+        GameObject object = scene.findObjectByNameOrId(nameOrId);
+        if (object == null) return;
+        int nextX = absolute ? x : object.getX() + x;
+        int nextY = absolute ? y : object.getY() + y;
+        object.setX(Math.max(0, Math.min(GameProject.SCREEN_WIDTH - object.getWidth(), nextX)));
+        object.setY(Math.max(0, Math.min(GameProject.SCREEN_HEIGHT - object.getHeight(), nextY)));
     }
 
     private static int clamp16(int value) { return Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, value)); }
