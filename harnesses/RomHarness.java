@@ -2,13 +2,15 @@ package studio.gba.harness;
 
 import studio.gba.core.GameProject;
 import studio.gba.core.GbaRomExporter;
+import studio.gba.core.GameObject;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 public final class RomHarness {
     public static void main(String[] args) {
-        GameProject project = GameProject.sample();
+        GameProject project = GameProject.blank("ROM Test");
+        project.getStartScene().getObjects().add(GameObject.create(GameObject.Kind.HERO, 40, 96));
         GbaRomExporter exporter = new GbaRomExporter();
         byte[] rom = exporter.exportScene(project, project.getStartScene());
         List<String> issues = exporter.validate(rom);

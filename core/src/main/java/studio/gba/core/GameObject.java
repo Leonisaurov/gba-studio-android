@@ -24,7 +24,7 @@ public final class GameObject {
         this.y = y;
         this.width = width;
         this.height = height;
-        this.color = color == null ? "#E7B45A" : color;
+        this.color = color == null ? "#EABF4D" : color;
         this.speed = speed;
     }
 
@@ -34,12 +34,12 @@ public final class GameObject {
         int width = 16;
         int height = 16;
         switch (kind) {
-            case HERO: label = "Héroe"; color = "#78D9A5"; break;
-            case ENEMY: label = "Enemigo"; color = "#E87979"; break;
-            case ITEM: label = "Objeto"; color = "#F2C96D"; break;
-            case PLATFORM: label = "Plataforma"; color = "#9275D8"; width = 32; height = 8; break;
-            case PORTAL: label = "Portal"; color = "#65C5D2"; width = 16; height = 24; break;
-            default: label = "Decoración"; color = "#6BAA79"; width = 24; height = 24; break;
+            case HERO: label = "Héroe"; color = "#A5C56A"; break;
+            case ENEMY: label = "Enemigo"; color = "#CE7150"; break;
+            case ITEM: label = "Objeto"; color = "#EABF4D"; break;
+            case PLATFORM: label = "Plataforma"; color = "#998458"; width = 32; height = 8; break;
+            case PORTAL: label = "Portal"; color = "#77A48A"; width = 16; height = 24; break;
+            default: label = "Decoración"; color = "#6A8C53"; width = 24; height = 24; break;
         }
         return new GameObject(null, label, kind, x, y, width, height, color, kind == Kind.HERO ? 2 : 0);
     }

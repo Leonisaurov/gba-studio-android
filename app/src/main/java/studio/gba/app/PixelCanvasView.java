@@ -17,7 +17,7 @@ public final class PixelCanvasView extends View {
         void onMove(GameObject object, int x, int y);
     }
 
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paint = new Paint();
     private GameScene scene;
     private String selectedId;
     private Listener listener;
@@ -59,6 +59,9 @@ public final class PixelCanvasView extends View {
             for (GameObject object : scene.getObjects()) drawObject(canvas, object);
         }
         drawGrid(canvas);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0x15000000);
+        for (int y = 1; y < GameProject.SCREEN_HEIGHT; y += 3) canvas.drawRect(0, y, GameProject.SCREEN_WIDTH, y + 1, paint);
         canvas.restore();
     }
 
@@ -135,10 +138,10 @@ public final class PixelCanvasView extends View {
 
     private void drawGrid(Canvas canvas) {
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(0.55f);
-        paint.setColor(0x224F6A85);
-        for (int x = 0; x <= GameProject.SCREEN_WIDTH; x += 16) canvas.drawLine(x, 0, x, GameProject.SCREEN_HEIGHT, paint);
-        for (int y = 0; y <= GameProject.SCREEN_HEIGHT; y += 16) canvas.drawLine(0, y, GameProject.SCREEN_WIDTH, y, paint);
+        paint.setStrokeWidth(0.7f);
+        paint.setColor(0x205F7950);
+        for (int x = 0; x <= GameProject.SCREEN_WIDTH; x += 8) canvas.drawLine(x, 0, x, GameProject.SCREEN_HEIGHT, paint);
+        for (int y = 0; y <= GameProject.SCREEN_HEIGHT; y += 8) canvas.drawLine(0, y, GameProject.SCREEN_WIDTH, y, paint);
         paint.setStyle(Paint.Style.FILL);
     }
 

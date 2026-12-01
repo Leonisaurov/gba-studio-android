@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 1;
+    private static final int FORMAT_VERSION = 2;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -18,6 +18,7 @@ public final class ProjectCodec {
         root.put("screenWidth", GameProject.SCREEN_WIDTH);
         root.put("screenHeight", GameProject.SCREEN_HEIGHT);
         root.put("startSceneId", project.getStartSceneId());
+        root.put("template", project.getTemplate().name());
         List<Object> scenes = new ArrayList<>();
         for (GameScene scene : project.getScenes()) {
             Map<String, Object> sceneJson = map();
@@ -55,6 +56,23 @@ public final class ProjectCodec {
             scenes.add(sceneJson);
         }
         root.put("scenes", scenes);
+        List<Object> tables = new ArrayList<>();
+        for (GameDataTable table : project.getDataTables()) {
+            Map<String, Object> tableJson = map();
+            tableJson.put("id", table.getId());
+            tableJson.put("name", table.getName());
+            tableJson.put("fields", new ArrayList<>(table.getFields()));
+            List<Object> records = new ArrayList<>();
+            for (GameDataTable.Record record : table.getRecords()) {
+                Map<String, Object> recordJson = map();
+                recordJson.put("id", record.getId());
+                recordJson.put("values", new LinkedHashMap<>(record.getValues()));
+                records.add(recordJson);
+            }
+            tableJson.put("records", records);
+            tables.add(tableJson);
+        }
+        root.put("dataTables", tables);
         return MiniJson.stringify(root);
     }
 
@@ -62,10 +80,11 @@ public final class ProjectCodec {
         Map<String, Object> root = object(MiniJson.parse(json), "proyecto");
         int version = integer(root.get("formatVersion"), 1);
         if (version > FORMAT_VERSION) throw new IllegalArgumentException("Este archivo usa una versión de proyecto más nueva.");
-        GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""));
+        GameProject.Template template = enumValue(GameProject.Template.class, string(root.get("template"), "BLANK"), GameProject.Template.BLANK);
+        GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""), template);
         for (Object rawScene : array(root.get("scenes"))) {
             Map<String, Object> sceneJson = object(rawScene, "escena");
-            GameScene scene = new GameScene(string(sceneJson.get("id"), ""), string(sceneJson.get("name"), "Escena"), string(sceneJson.get("backgroundColor"), "#1D2A42"));
+            GameScene scene = new GameScene(string(sceneJson.get("id"), ""), string(sceneJson.get("name"), "Escena"), string(sceneJson.get("backgroundColor"), "#303928"));
             for (Object rawObject : array(sceneJson.get("objects"))) {
                 Map<String, Object> objectJson = object(rawObject, "objeto");
                 GameObject.Kind kind = enumValue(GameObject.Kind.class, string(objectJson.get("kind"), "DECORATION"), GameObject.Kind.DECORATION);
@@ -85,6 +104,23 @@ public final class ProjectCodec {
                         string(eventJson.get("objectId"), "")));
             }
             project.getScenes().add(scene);
+        }
+        for (Object rawTable : array(root.get("dataTables"))) {
+            Map<String, Object> tableJson = object(rawTable, "tabla");
+            List<String> fields = new ArrayList<>();
+            for (Object rawField : array(tableJson.get("fields"))) if (rawField instanceof String) fields.add((String) rawField);
+            GameDataTable table = new GameDataTable(string(tableJson.get("id"), ""), string(tableJson.get("name"), "Tabla nueva"), fields);
+            for (Object rawRecord : array(tableJson.get("records"))) {
+                Map<String, Object> recordJson = object(rawRecord, "registro");
+                Map<String, Object> rawValues = object(recordJson.get("values"), "valores");
+                Map<String, String> values = new LinkedHashMap<>();
+                for (Map.Entry<String, Object> entry : rawValues.entrySet()) {
+                    if (entry.getValue() instanceof String) values.put(entry.getKey(), (String) entry.getValue());
+                    else if (entry.getValue() != null) values.put(entry.getKey(), String.valueOf(entry.getValue()));
+                }
+                table.getRecords().add(new GameDataTable.Record(string(recordJson.get("id"), ""), values));
+            }
+            project.getDataTables().add(table);
         }
         return project;
     }

@@ -1,14 +1,20 @@
 package studio.gba.core;
 
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** Simulador pequeño y determinista para probar eventos sin un emulador. */
 public final class GameRuntime {
     private final GameProject project;
     private final Map<String, Boolean> flags = new HashMap<>();
+    private final Map<String, String> variables = new HashMap<>();
+    private final Map<String, Integer> inventory = new HashMap<>();
+    private final List<String> party = new ArrayList<>();
     private String currentSceneId;
     private String lastMessage = "";
+    private boolean battleRequested;
 
     public GameRuntime(GameProject project) {
         this.project = project;
@@ -20,6 +26,10 @@ public final class GameRuntime {
     public String getCurrentSceneId() { return currentSceneId; }
     public String getLastMessage() { return lastMessage; }
     public boolean getFlag(String name) { return Boolean.TRUE.equals(flags.get(name)); }
+    public String getVariable(String name) { return variables.getOrDefault(name, ""); }
+    public int getItemCount(String name) { return inventory.getOrDefault(name, 0); }
+    public List<String> getParty() { return new ArrayList<>(party); }
+    public boolean consumeBattleRequest() { boolean requested = battleRequested; battleRequested = false; return requested; }
 
     public void interact(String objectId) { fire(GameEvent.Trigger.INTERACT, objectId); }
     public void pressButton(String buttonName) { fire(GameEvent.Trigger.BUTTON, buttonName); }
@@ -69,6 +79,29 @@ public final class GameRuntime {
                     try { moveObject(movedObject, Integer.parseInt(delta[0].trim()), Integer.parseInt(delta[1].trim())); }
                     catch (NumberFormatException ignored) { /* Un valor inválido no mueve el objeto. */ }
                 }
+                break;
+            case START_BATTLE:
+                battleRequested = true;
+                break;
+            case GIVE_ITEM:
+                int amount = 1;
+                try { amount = Math.max(1, Integer.parseInt(event.getValue().trim())); }
+                catch (NumberFormatException ignored) { /* Una cantidad vacía equivale a un objeto. */ }
+                String itemName = event.getObjectId().isEmpty() ? "Objeto" : event.getObjectId();
+                inventory.put(itemName, inventory.getOrDefault(itemName, 0) + amount);
+                break;
+            case ADD_CREATURE:
+                String creature = event.getObjectId().isEmpty() ? "Criatura" : event.getObjectId();
+                party.add(creature);
+                break;
+            case SET_VARIABLE:
+                variables.put(event.getObjectId(), event.getValue());
+                break;
+            case ADD_VARIABLE:
+                try {
+                    int current = Integer.parseInt(variables.getOrDefault(event.getObjectId(), "0"));
+                    variables.put(event.getObjectId(), String.valueOf(current + Integer.parseInt(event.getValue())));
+                } catch (NumberFormatException ignored) { /* Sólo se suman variables numéricas. */ }
                 break;
         }
     }

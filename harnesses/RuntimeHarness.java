@@ -9,9 +9,10 @@ import studio.gba.core.ProjectValidator;
 
 public final class RuntimeHarness {
     public static void main(String[] args) {
-        GameProject project = GameProject.blank("Bosque");
+        GameProject project = GameProject.blank("Prueba de eventos");
         GameScene start = project.getStartScene();
-        GameObject hero = start.getObjects().get(0);
+        GameObject hero = GameObject.create(GameObject.Kind.HERO, 32, 112);
+        start.getObjects().add(hero);
         GameObject portal = GameObject.create(GameObject.Kind.PORTAL, 80, 80);
         portal.setName("Portal");
         start.getObjects().add(portal);
@@ -21,6 +22,11 @@ public final class RuntimeHarness {
         project.getScenes().add(next);
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START, GameEvent.Action.SET_FLAG, "", "empezo", ""));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.MOVE_OBJECT, "B", "8,0", "", hero.getId()));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.START_BATTLE, "B", "", ""));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SET_VARIABLE, "A", "4", "", "puntos"));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_VARIABLE, "A", "3", "", "puntos"));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.GIVE_ITEM, "A", "2", "", "Hierba"));
+        start.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.ADD_CREATURE, "A", "", "", "Zorro"));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.SHOW_TEXT, portal.getId(), "", "Un portal brillante."));
         start.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.GO_TO_SCENE, portal.getId(), next.getId(), ""));
 
@@ -30,6 +36,11 @@ public final class RuntimeHarness {
         check(hero.getX() == 0 && hero.getY() == GameProject.SCREEN_HEIGHT - hero.getHeight(), "El movimiento debe mantenerse dentro de la pantalla.");
         runtime.pressButton("B");
         check(hero.getX() == 8, "Un evento B debe poder mover un personaje asociado.");
+        check(runtime.consumeBattleRequest() && !runtime.consumeBattleRequest(), "Un evento debe solicitar combate una sola vez.");
+        runtime.pressButton("A");
+        check("7".equals(runtime.getVariable("puntos")), "Los eventos deben definir y sumar variables numéricas.");
+        check(runtime.getItemCount("Hierba") == 2, "Un evento debe añadir objetos al inventario.");
+        check(runtime.getParty().contains("Zorro"), "Un evento debe añadir criaturas al equipo.");
         runtime.interact(portal.getId());
         check(runtime.getCurrentSceneId().equals(next.getId()), "El portal debe cambiar de escena.");
         check(runtime.getLastMessage().equals("Llegaste a la cueva."), "La escena nueva debe ejecutar su evento inicial.");

@@ -1,12 +1,22 @@
 # GBA Studio
 
-Editor Android en español para crear juegos originales con estética Game Boy Advance. Permite abrir un proyecto de ejemplo, crear uno desde cero, diseñar escenas de 240 × 160, colocar personajes y objetos, conectar eventos visuales y probar el movimiento en una vista previa táctil.
+Editor Android en español para crear juegos originales de Game Boy Advance desde cero. Cada proyecto nuevo empieza vacío. Al crear uno, puedes elegir entre comenzar sin contenido o preparar un kit de RPG de criaturas, plataformas o puzzle; todos se pueden modificar libremente.
 
-## Estado
+La interfaz usa una paleta retro inspirada en pantallas portátiles, controles rectangulares, tipografía monoespaciada y un lienzo de 240 × 160 píxeles con dibujo pixelado.
 
-Este repositorio contiene un **prototipo funcional de editor**. La edición y el formato `.gba-project` ya funcionan. El exportador `.gba` es experimental: renderiza la escena inicial como una imagen fija; todavía no compila los eventos en una ROM jugable, ni incluye música, animaciones o soporte de guardado.
+## Qué puedes crear
 
-La ROM de prueba tiene encabezado y código ARM generados por el proyecto, pero no incluye la imagen de arranque oficial de Nintendo. El arnés Java comprueba la estructura del archivo; no comprueba que arranque en una consola ni en un emulador. No se incluye un emulador ni una ROM comercial.
+- Escenas y pantallas propias, con objetos que puedes colocar, mover, cambiar de color y renombrar.
+- Tablas editables con campos y registros personalizados para criaturas, ataques, niveles, cartas, misiones, inventario o cualquier sistema de datos.
+- Eventos visuales para diálogos, banderas, variables, movimiento, cambios de escena, inventario y equipo.
+- Proyectos de RPG de criaturas con tipos, movimientos, atributos y un simulador de combate por turnos. La tabla de efectividad de tipos se puede editar.
+- Guardado e importación del formato `.gba-project`.
+
+## Estado y límites
+
+El editor y la vista de prueba ejecutan una parte del modelo del juego. El exportador `.gba` sigue siendo experimental: dibuja la escena inicial como una imagen fija y no convierte todavía escenas, eventos, controles, música, animaciones o guardado en una ROM jugable.
+
+La ROM de prueba incluye encabezado y código ARM generados por el proyecto, pero no la imagen de arranque oficial de Nintendo. Los arneses Java comprueban la estructura y lógica básica sin un emulador; no demuestran el arranque en consola ni en emulador. No se incluye emulador ni ROM comercial.
 
 ## Abrir en Android Studio
 
@@ -26,26 +36,26 @@ Los arneses compilan el núcleo sin Android ni emulador:
 ./harnesses/run-harnesses.sh
 ```
 
-Cubren el guardado y la lectura JSON, el movimiento y los eventos, la validación del proyecto y la estructura del encabezado GBA.
+Comprueban el formato JSON, los proyectos vacíos y las plantillas, el movimiento y los eventos, las tablas personalizadas, el combate por turnos, la validación y la estructura del encabezado GBA.
 
 ## Flujo de creación
 
-1. Crea un juego o abre el proyecto de ejemplo.
-2. En **Escenas**, elige una escena, toca un tipo de elemento y colócalo en el lienzo. Arrastra objetos para moverlos.
-3. En **Objetos**, revisa lo que hay en la escena.
-4. En **Lógica**, crea diálogos, banderas, movimientos y transiciones.
-5. Pulsa **Probar** para usar la cruceta virtual y activar interacciones.
-6. En **Exportar**, guarda el proyecto editable o genera una ROM de escena experimental.
+1. Pulsa **Crear juego** y elige en blanco o un kit de género.
+2. En **Escenas**, crea pantallas y coloca elementos en el lienzo.
+3. En **Objetos**, edita los elementos de cada escena.
+4. En **Datos**, define tablas, campos y registros propios para las mecánicas de tu juego.
+5. En **Eventos**, combina disparadores y acciones; pulsa **Probar** para interactuar con el juego.
+6. En **ROM**, guarda el proyecto editable o genera la ROM de escena experimental.
 
-Los proyectos se guardan automáticamente en el almacenamiento privado de la app. Para sacar una copia del teléfono, usa **Guardar proyecto**.
+Los cambios se guardan automáticamente en el almacenamiento privado de la app. Usa **Guardar proyecto** para exportar una copia que puedas compartir.
 
 ## Estructura
 
 - `app/`: interfaz Android nativa en Java, lienzo pixelado y acceso al selector de archivos de Android.
-- `core/`: modelo de proyecto, formato JSON, validador, runtime de prueba y exportador GBA independiente de Android.
+- `core/`: modelo de proyecto, tablas de datos, formato JSON, validador, runtime de prueba, simulador de combate y exportador GBA independiente de Android.
 - `harnesses/`: programas Java ejecutables sin JUnit ni emulador.
 - `docs/`: límites técnicos, arquitectura y decisiones tomadas.
 
 ## Inspiración técnica
 
-Se consultó [Leonisaurov/GBA2APK](https://github.com/Leonisaurov/GBA2APK) para entender su separación entre la aplicación Android y las piezas relacionadas con GBA. Este proyecto parte de otro objetivo: **crear contenido original**, no convertir ni incluir ROMs existentes. No se copiaron sus fuentes, compilaciones, ROMs ni assets.
+Se consultó [Leonisaurov/GBA2APK](https://github.com/Leonisaurov/GBA2APK) para entender, en términos generales, la separación entre la aplicación Android y las piezas relacionadas con GBA. Este proyecto tiene un objetivo distinto: crear contenido original. No se copiaron sus fuentes, compilaciones, ROMs ni assets.

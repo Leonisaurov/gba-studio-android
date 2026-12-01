@@ -14,4 +14,5 @@ javac -encoding UTF-8 --release 17 -cp "$CORE_CLASSES" -d "$HARNESS_CLASSES" "$R
 
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.ProjectHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.RuntimeHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.BattleHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.RomHarness

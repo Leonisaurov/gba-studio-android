@@ -2,20 +2,24 @@
 
 ## Módulos
 
-`core` es Java estándar y no importa clases de Android. `GameProject` contiene escenas; cada escena contiene objetos y reglas. `ProjectCodec` guarda y abre el formato JSON versionado `.gba-project`. `ProjectValidator` revisa límites básicos antes de exportar.
+`core` es Java estándar y no depende de Android. `GameProject` agrupa escenas, objetos y tablas configurables. Cada tabla contiene campos y registros editables; no está limitada a un género. `ProjectCodec` guarda y abre el formato JSON versionado `.gba-project`, y `ProjectValidator` revisa límites básicos antes de exportar.
 
-`GameRuntime` ejecuta una selección pequeña de eventos para la vista previa: al iniciar, al tocar un objeto o al pulsar A/B; sus acciones incluyen diálogo, bandera, movimiento y cambio de escena. La vista previa sirve para revisar el modelo del proyecto, no sustituye un runtime completo de GBA.
+`GameRuntime` ejecuta eventos sencillos para la vista de prueba: al iniciar, tocar un objeto o pulsar A/B. Las acciones cubren diálogos, banderas, variables, movimiento, cambios de escena, inventario, equipo y solicitudes de combate. `TurnBattleEngine` resuelve turnos con velocidad, atributos, movimientos y efectividad de tipos configurable.
 
-`app` presenta el flujo de creación en pantallas nativas. La edición se guarda automáticamente en preferencias privadas; al exportar o importar, el usuario elige un archivo con el selector del sistema Android.
+`app` presenta el editor Android nativo. Los proyectos nuevos comienzan vacíos; los kits opcionales de RPG de criaturas, plataformas y puzzle solo preparan escenas, objetos y tablas iniciales que se pueden editar o borrar. El editor permite crear tablas y campos para otras mecánicas. Los cambios se guardan automáticamente en preferencias privadas; al importar o exportar, la persona elige un archivo con el selector del sistema Android.
+
+## Estilo visual
+
+La aplicación usa una paleta de verde oliva, negro y dorado, bordes rectos, texto monoespaciado y un lienzo de baja resolución sin suavizado. La vista del juego conserva la resolución lógica GBA de 240 × 160.
 
 ## Exportador actual
 
-`GbaRomExporter` escribe un encabezado pequeño, código ARM7TDMI para activar el modo de vídeo 3 y rutinas de relleno por rectángulo. El resultado representa una escena fija y no interpreta eventos, controles, animaciones ni sonido. Todavía no se ha ejecutado en hardware o emulador.
+`GbaRomExporter` escribe un encabezado pequeño y código ARM7TDMI para activar el modo de vídeo 3 y dibujar rectángulos. El resultado representa una escena fija; no interpreta eventos, controles, animaciones ni sonido. No se ha ejecutado en hardware o emulador.
 
-## Siguientes etapas
+## Próximas etapas técnicas
 
 1. Editor de tiles de 8 × 8 y paletas BGR555.
-2. Animaciones y estados de personaje.
-3. Colisiones y reglas visuales con condiciones.
-4. Runtime de juego compilado para ROM con sonido y guardado.
-5. Validación del ROM en mGBA y, después, en hardware autorizado.
+2. Animaciones, estados de personaje y colisiones.
+3. Condiciones y acciones configurables con más detalle en el editor visual.
+4. Runtime compilado para ROM con controles, sonido y guardado.
+5. Validación de ROM en mGBA y, después, en hardware autorizado.

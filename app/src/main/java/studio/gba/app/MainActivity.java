@@ -12,7 +12,6 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -21,6 +20,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import studio.gba.core.GameEvent;
+import studio.gba.core.GameDataTable;
 import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
 import studio.gba.core.GameRuntime;
@@ -28,12 +28,16 @@ import studio.gba.core.GameScene;
 import studio.gba.core.GbaRomExporter;
 import studio.gba.core.ProjectCodec;
 import studio.gba.core.ProjectValidator;
+import studio.gba.core.TurnBattleEngine;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Editor móvil original: escenas, objetos, eventos, vista de prueba y exportación. */
 public final class MainActivity extends Activity {
@@ -41,13 +45,13 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_ROM = 12;
     private static final int REQUEST_IMPORT_PROJECT = 13;
 
-    private static final int INK = Color.rgb(13, 19, 32);
-    private static final int PANEL = Color.rgb(21, 31, 48);
-    private static final int PANEL_LIGHT = Color.rgb(28, 41, 61);
-    private static final int PURPLE = Color.rgb(142, 123, 255);
-    private static final int MINT = Color.rgb(72, 213, 151);
-    private static final int WHITE = Color.rgb(242, 244, 249);
-    private static final int MUTED = Color.rgb(159, 172, 193);
+    private static final int INK = Color.rgb(18, 20, 14);
+    private static final int PANEL = Color.rgb(31, 39, 26);
+    private static final int PANEL_LIGHT = Color.rgb(43, 52, 33);
+    private static final int ACCENT = Color.rgb(232, 180, 63);
+    private static final int MINT = Color.rgb(148, 198, 91);
+    private static final int WHITE = Color.rgb(244, 235, 194);
+    private static final int MUTED = Color.rgb(177, 166, 117);
 
     private final ProjectCodec codec = new ProjectCodec();
     private final ProjectValidator validator = new ProjectValidator();
@@ -85,10 +89,14 @@ public final class MainActivity extends Activity {
     private GameProject loadProject() {
         String saved = getPreferences(MODE_PRIVATE).getString("project", null);
         if (saved != null) {
-            try { return codec.decode(saved); }
-            catch (RuntimeException ignored) { /* Una copia dañada se reemplaza por el ejemplo. */ }
+            try {
+                GameProject loaded = codec.decode(saved);
+                // Descarta el antiguo proyecto incluido en el prototipo anterior.
+                if (!"demo-project".equals(loaded.getId())) return loaded;
+            } catch (RuntimeException ignored) { /* Una copia dañada se reemplaza por un proyecto vacío. */ }
         }
-        return GameProject.sample();
+        getPreferences(MODE_PRIVATE).edit().remove("project").apply();
+        return GameProject.blank("Mi juego");
     }
 
     private void persistProject() {
@@ -112,7 +120,7 @@ public final class MainActivity extends Activity {
         content.addView(text("Crea un mundo\npíxel a píxel.", 31, WHITE, true), spaced(0, 0, 0, 18));
 
         LinearLayout projectCard = card();
-        TextView badge = pill("PROYECTO ABIERTO", 0xFF273844, MINT);
+        TextView badge = pill("PROYECTO ABIERTO", PANEL_LIGHT, MINT);
         projectCard.addView(badge, wrap());
         projectCard.addView(text(project.getName(), 22, WHITE, true), spaced(0, 14, 0, 4));
         GameScene scene = project.getStartScene();
@@ -150,7 +158,7 @@ public final class MainActivity extends Activity {
         content.addView(specs, spaced(0, 0, 0, 18));
 
         LinearLayout note = card();
-        note.setBackground(drawable(PANEL_LIGHT, 16));
+        note.setBackground(drawable(PANEL_LIGHT, 1));
         note.addView(text("Hecho para empezar fácil", 14, WHITE, true));
         note.addView(text("Dibuja escenas, coloca personajes, prueba eventos y comparte tu proyecto.", 13, MUTED, false), spaced(0, 6, 0, 0));
         content.addView(note);
@@ -193,7 +201,8 @@ public final class MainActivity extends Activity {
         body.setPadding(0, 0, 0, dp(18));
         if (section == 0) buildSceneSection(body);
         else if (section == 1) buildObjectsSection(body);
-        else if (section == 2) buildLogicSection(body);
+        else if (section == 2) buildDataSection(body);
+        else if (section == 3) buildLogicSection(body);
         else buildExportSection(body);
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -205,13 +214,13 @@ public final class MainActivity extends Activity {
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tabs = row();
-        String[] labels = {"Escenas", "Objetos", "Lógica", "Exportar"};
+        String[] labels = {"Escenas", "Objetos", "Datos", "Eventos", "ROM"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             TextView tab = text(labels[i], 13, i == section ? WHITE : MUTED, i == section);
             tab.setGravity(Gravity.CENTER);
             tab.setPadding(dp(16), dp(11), dp(16), dp(11));
-            tab.setBackground(drawable(i == section ? 0xFF28354B : Color.TRANSPARENT, 24));
+            tab.setBackground(drawable(i == section ? PANEL_LIGHT : Color.TRANSPARENT, 1));
             tab.setOnClickListener(v -> showEditor(index));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(42));
             params.rightMargin = dp(6);
@@ -250,7 +259,7 @@ public final class MainActivity extends Activity {
         for (GameScene item : project.getScenes()) {
             TextView chip = text(item.getName(), 12, item.getId().equals(currentSceneId) ? WHITE : MUTED, item.getId().equals(currentSceneId));
             chip.setPadding(dp(12), dp(9), dp(12), dp(9));
-            chip.setBackground(drawable(item.getId().equals(currentSceneId) ? 0xFF41405F : 0xFF202D42, 18));
+            chip.setBackground(drawable(item.getId().equals(currentSceneId) ? PANEL_LIGHT : 0xFF20291B, 1));
             chip.setOnClickListener(v -> { currentSceneId = item.getId(); selectedObjectId = null; refreshEditor(); });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(36));
             params.rightMargin = dp(8);
@@ -263,7 +272,7 @@ public final class MainActivity extends Activity {
         sceneName.addTextChangedListener(watcher(value -> { scene.setName(value); persistProject(); }));
         scenesCard.addView(sceneName, spaced(0, 0, 0, 12));
         sceneCanvas = new PixelCanvasView(this);
-        sceneCanvas.setBackground(drawable(0xFF0A101A, 12));
+        sceneCanvas.setBackground(drawable(0xFF11170F, 1));
         sceneCanvas.setScene(scene, selectedObjectId, new PixelCanvasView.Listener() {
             @Override public void onPlace(int x, int y) {
                 if (pendingPlacementKind == null) {
@@ -303,10 +312,10 @@ public final class MainActivity extends Activity {
         LinearLayout palette = card();
         palette.addView(text("Color del fondo", 14, WHITE, true), spaced(0, 0, 0, 10));
         LinearLayout swatches = row();
-        String[] colors = {"#1D2A42", "#263B4A", "#315645", "#513C63", "#77514A", "#3B5577"};
+        String[] colors = {"#303928", "#465F3A", "#665C36", "#344C43", "#745740", "#596947"};
         for (String color : colors) {
             View swatch = new View(this);
-            swatch.setBackground(drawable(PixelCanvasView.color(color), 9));
+            swatch.setBackground(drawable(PixelCanvasView.color(color), 1));
             swatch.setOnClickListener(v -> { scene.setBackgroundColor(color); sceneCanvas.invalidate(); persistProject(); });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(34), dp(34));
             p.rightMargin = dp(9);
@@ -333,10 +342,10 @@ public final class MainActivity extends Activity {
             props.addView(propertyRow);
             props.addView(text("Color del elemento", 12, MUTED, true), spaced(0, 10, 0, 7));
             LinearLayout objectColors = row();
-            String[] swatchColors = {"#78D9A5", "#E87979", "#F2C96D", "#9275D8", "#65C5D2", "#6BAA79", "#E4E7EF"};
+            String[] swatchColors = {"#A5C56A", "#CE7150", "#EABF4D", "#998458", "#77A48A", "#6A8C53", "#E4D9AD"};
             for (String color : swatchColors) {
                 View swatch = new View(this);
-                swatch.setBackground(drawable(PixelCanvasView.color(color), 8));
+                swatch.setBackground(drawable(PixelCanvasView.color(color), 1));
                 swatch.setOnClickListener(v -> { selected.setColor(color); sceneCanvas.invalidate(); persistProject(); });
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(30), dp(30));
                 p.rightMargin = dp(8);
@@ -379,9 +388,9 @@ public final class MainActivity extends Activity {
         for (GameObject object : scene.getObjects()) {
             LinearLayout item = row();
             item.setPadding(dp(10), dp(10), dp(10), dp(10));
-            item.setBackground(drawable(object.getId().equals(selectedObjectId) ? 0xFF2C3C53 : 0xFF19263A, 12));
+            item.setBackground(drawable(object.getId().equals(selectedObjectId) ? 0xFF39462B : 0xFF20291B, 1));
             View swatch = new View(this);
-            swatch.setBackground(drawable(PixelCanvasView.color(object.getColor()), 5));
+            swatch.setBackground(drawable(PixelCanvasView.color(object.getColor()), 1));
             item.addView(swatch, new LinearLayout.LayoutParams(dp(28), dp(28)));
             LinearLayout nameColumn = column();
             nameColumn.addView(text(object.getName(), 13, WHITE, true));
@@ -396,9 +405,264 @@ public final class MainActivity extends Activity {
         body.addView(list);
     }
 
+    private void buildDataSection(LinearLayout body) {
+        LinearLayout intro = card();
+        intro.addView(pill("BASE DE DATOS DEL JUEGO", 0xFF38452B, MINT), wrap());
+        intro.addView(text("Define tus propias piezas", 19, WHITE, true), spaced(0, 10, 0, 4));
+        intro.addView(text("Crea tablas para criaturas, ataques, cartas, niveles, diálogos, inventario o cualquier sistema que necesite tu juego.", 12, MUTED, false));
+        body.addView(intro, spaced(0, 0, 0, 12));
+
+        if (project.getTemplate() == GameProject.Template.CREATURE_RPG) {
+            LinearLayout battleCard = card();
+            battleCard.setBackground(drawable(0xFF303222, 2));
+            battleCard.addView(text("COMBATE POR TURNOS", 13, ACCENT, true));
+            battleCard.addView(text("Agrega dos criaturas y al menos un movimiento para probar velocidad, daño y ventajas de tipo.", 11, MUTED, false), spaced(0, 4, 0, 9));
+            TextView battle = actionButton("⚔  Probar batalla", true);
+            battle.setOnClickListener(v -> simulateCreatureBattle());
+            battleCard.addView(battle);
+            body.addView(battleCard, spaced(0, 0, 0, 12));
+        }
+
+        TextView createTable = actionButton("＋  Crear tabla personalizada", false);
+        createTable.setOnClickListener(v -> createDataTable());
+        body.addView(createTable, spaced(0, 0, 0, 12));
+
+        if (project.getDataTables().isEmpty()) {
+            LinearLayout empty = card();
+            empty.addView(text("Sin tablas todavía", 15, WHITE, true));
+            empty.addView(text("Crea campos con los nombres que use tu juego. No hay un catálogo fijo.", 12, MUTED, false), spaced(0, 5, 0, 0));
+            body.addView(empty);
+            return;
+        }
+
+        for (GameDataTable table : project.getDataTables()) {
+            LinearLayout tableCard = card();
+            LinearLayout heading = row();
+            LinearLayout headingInfo = column();
+            headingInfo.addView(text(table.getName(), 15, WHITE, true));
+            headingInfo.addView(text(table.getRecords().size() + " registros · " + table.getFields().size() + " campos", 10, MUTED, false), spaced(0, 3, 0, 0));
+            heading.addView(headingInfo, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView rename = actionButton("✎", false);
+            rename.setOnClickListener(v -> renameDataTable(table));
+            heading.addView(rename, new LinearLayout.LayoutParams(dp(38), dp(34)));
+            TextView remove = actionButton("−", false);
+            remove.setTextColor(0xFFFFA68E);
+            remove.setOnClickListener(v -> confirmDeleteTable(table));
+            LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(dp(38), dp(34));
+            removeParams.leftMargin = dp(5);
+            heading.addView(remove, removeParams);
+            tableCard.addView(heading);
+
+            TextView fieldList = text(String.join("  ·  ", table.getFields()), 10, MUTED, false);
+            fieldList.setPadding(dp(8), dp(8), dp(8), dp(8));
+            fieldList.setBackground(drawable(0xFF192116, 1));
+            tableCard.addView(fieldList, spaced(0, 10, 0, 9));
+
+            LinearLayout buttons = row();
+            TextView addRecord = actionButton("＋ Registro", true);
+            addRecord.setTextSize(10);
+            addRecord.setOnClickListener(v -> addDataRecord(table));
+            buttons.addView(addRecord, new LinearLayout.LayoutParams(0, dp(38), 1));
+            TextView addField = actionButton("＋ Campo", false);
+            addField.setTextSize(10);
+            addField.setOnClickListener(v -> addDataField(table));
+            LinearLayout.LayoutParams fieldParams = new LinearLayout.LayoutParams(0, dp(38), 1);
+            fieldParams.leftMargin = dp(7);
+            buttons.addView(addField, fieldParams);
+            tableCard.addView(buttons);
+
+            for (GameDataTable.Record record : table.getRecords()) {
+                LinearLayout recordCard = row();
+                recordCard.setPadding(dp(9), dp(8), dp(9), dp(8));
+                recordCard.setBackground(drawable(0xFF20291B, 1));
+                String firstField = table.getFields().isEmpty() ? "Registro" : table.getFields().get(0);
+                String title = record.get(firstField).isEmpty() ? "Registro sin nombre" : record.get(firstField);
+                LinearLayout recordInfo = column();
+                recordInfo.addView(text(title, 12, WHITE, true));
+                recordInfo.addView(text(recordSummary(table, record), 10, MUTED, false), spaced(0, 3, 0, 0));
+                recordCard.addView(recordInfo, new LinearLayout.LayoutParams(0, -2, 1));
+                recordCard.addView(text("›", 19, ACCENT, true), new LinearLayout.LayoutParams(dp(18), -1));
+                recordCard.setOnClickListener(v -> editDataRecord(table, record, false));
+                tableCard.addView(recordCard, spaced(0, 7, 0, 0));
+            }
+            body.addView(tableCard, spaced(0, 0, 0, 12));
+        }
+    }
+
+    private void createDataTable() {
+        LinearLayout form = column();
+        EditText name = editText("", "Nombre de tabla (ej. Misiones)");
+        name.setSingleLine(true);
+        EditText fields = editText("Nombre, Tipo, Valor", "Campos separados por comas");
+        fields.setSingleLine(true);
+        form.addView(name, spaced(0, 5, 0, 8));
+        form.addView(fields, spaced(0, 0, 0, 0));
+        new AlertDialog.Builder(this).setTitle("Nueva tabla").setMessage("Elige los campos que tendrá cada registro.").setView(form)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Crear tabla", (dialog, which) -> {
+                    String tableName = name.getText().toString().trim();
+                    List<String> columnNames = new ArrayList<>();
+                    for (String field : fields.getText().toString().split(",")) if (!field.trim().isEmpty()) columnNames.add(field.trim());
+                    if (tableName.isEmpty() || columnNames.isEmpty()) {
+                        Toast.makeText(this, "Escribe un nombre y al menos un campo.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    project.getDataTables().add(new GameDataTable(null, tableName, columnNames));
+                    persistProject(); showEditor(2);
+                }).show();
+    }
+
+    private void renameDataTable(GameDataTable table) {
+        EditText name = editText(table.getName(), "Nombre de tabla");
+        name.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("Renombrar tabla").setView(name)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar", (dialog, which) -> {
+                    table.setName(name.getText().toString());
+                    persistProject(); showEditor(2);
+                }).show();
+    }
+
+    private void addDataField(GameDataTable table) {
+        EditText field = editText("", "Nombre del campo");
+        field.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("Añadir campo").setView(field)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Añadir", (dialog, which) -> {
+                    if (!table.addField(field.getText().toString())) {
+                        Toast.makeText(this, "Ese campo ya existe o está vacío.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    persistProject(); showEditor(2);
+                }).show();
+    }
+
+    private void addDataRecord(GameDataTable table) {
+        GameDataTable.Record record = table.addRecord();
+        editDataRecord(table, record, true);
+    }
+
+    private void editDataRecord(GameDataTable table, GameDataTable.Record record, boolean newRecord) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout form = column();
+        form.setPadding(dp(4), dp(4), dp(4), dp(10));
+        Map<String, EditText> inputs = new LinkedHashMap<>();
+        for (String field : table.getFields()) {
+            form.addView(text(field, 11, MUTED, true), spaced(0, 7, 0, 3));
+            EditText input = editText(record.get(field), field);
+            input.setSingleLine(true);
+            form.addView(input, spaced(0, 0, 0, 4));
+            inputs.put(field, input);
+        }
+        scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(newRecord ? "Nuevo registro" : table.getName())
+                .setView(scroll)
+                .setNegativeButton("Cancelar", (d, which) -> { if (newRecord) table.getRecords().remove(record); })
+                .setPositiveButton("Guardar", (d, which) -> {
+                    for (Map.Entry<String, EditText> entry : inputs.entrySet()) record.put(entry.getKey(), entry.getValue().getText().toString().trim());
+                    persistProject(); showEditor(2);
+                }).create();
+        dialog.setOnCancelListener(d -> { if (newRecord) table.getRecords().remove(record); });
+        dialog.show();
+    }
+
+    private void confirmDeleteTable(GameDataTable table) {
+        new AlertDialog.Builder(this).setTitle("Eliminar " + table.getName() + "?")
+                .setMessage("También se borrarán sus registros.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Eliminar", (dialog, which) -> {
+                    project.getDataTables().remove(table);
+                    persistProject(); showEditor(2);
+                }).show();
+    }
+
+    private String recordSummary(GameDataTable table, GameDataTable.Record record) {
+        StringBuilder summary = new StringBuilder();
+        for (int i = 1; i < table.getFields().size(); i++) {
+            String field = table.getFields().get(i);
+            String value = record.get(field);
+            if (value.isEmpty()) continue;
+            if (summary.length() > 0) summary.append("  ·  ");
+            summary.append(field).append(": ").append(value);
+            if (summary.length() > 90) { summary.append("…"); break; }
+        }
+        return summary.length() == 0 ? "Toca para editar sus datos" : summary.toString();
+    }
+
+    private void simulateCreatureBattle() {
+        GameDataTable creatures = findTable("Criaturas");
+        if (creatures == null || creatures.getRecords().size() < 2) {
+            Toast.makeText(this, "Añade al menos dos criaturas.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        GameDataTable.Record firstRecord = creatures.getRecords().get(0);
+        GameDataTable.Record secondRecord = creatures.getRecords().get(1);
+        GameDataTable moves = findTable("Movimientos");
+        TurnBattleEngine.Move firstMove = moveFor(creatures, firstRecord, moves, "Movimiento 1");
+        TurnBattleEngine.Move secondMove = moveFor(creatures, secondRecord, moves, "Movimiento 1");
+        TurnBattleEngine engine = new TurnBattleEngine();
+        GameDataTable chart = findTable("Efectividad");
+        if (chart != null) {
+            for (GameDataTable.Record record : chart.getRecords()) {
+                try { engine.setEffectiveness(record.get("Ataque"), record.get("Defensa"), Double.parseDouble(record.get("Multiplicador"))); }
+                catch (RuntimeException ignored) { /* Una fila incompleta queda fuera de la tabla de tipos. */ }
+            }
+        }
+        TurnBattleEngine.Combatant first = combatant(creatures, firstRecord);
+        TurnBattleEngine.Combatant second = combatant(creatures, secondRecord);
+        showBattleTurn(engine, first, firstMove, second, secondMove, "Elige «Jugar turno» para comenzar.");
+    }
+
+    private TurnBattleEngine.Combatant combatant(GameDataTable table, GameDataTable.Record record) {
+        String name = record.get("Nombre");
+        if (name.isEmpty() && !table.getFields().isEmpty()) name = record.get(table.getFields().get(0));
+        return new TurnBattleEngine.Combatant(name, record.get("Tipo"), number(record.get("PS"), 30),
+                number(record.get("Ataque"), 10), number(record.get("Defensa"), 8), number(record.get("Velocidad"), 5));
+    }
+
+    private TurnBattleEngine.Move moveFor(GameDataTable creatures, GameDataTable.Record creature, GameDataTable moves, String moveField) {
+        String moveName = creature.get(moveField);
+        if (moves != null) for (GameDataTable.Record record : moves.getRecords()) {
+            if (record.get("Nombre").equalsIgnoreCase(moveName) || moveName.isEmpty()) {
+                return new TurnBattleEngine.Move(record.get("Nombre"), record.get("Tipo"), number(record.get("Potencia"), 10));
+            }
+        }
+        return new TurnBattleEngine.Move("Golpe", "", 10);
+    }
+
+    private int number(String value, int fallback) {
+        try { return Integer.parseInt(value.trim()); }
+        catch (RuntimeException ignored) { return fallback; }
+    }
+
+    private void showBattleTurn(TurnBattleEngine engine, TurnBattleEngine.Combatant first, TurnBattleEngine.Move firstMove,
+                                TurnBattleEngine.Combatant second, TurnBattleEngine.Move secondMove, String log) {
+        boolean finished = first.isFainted() || second.isFainted();
+        String status = first.getName() + "  PS " + first.getHp() + "/" + first.getMaxHp() + "\n"
+                + second.getName() + "  PS " + second.getHp() + "/" + second.getMaxHp() + "\n\n" + log;
+        if (finished) status += "\n\nGanador: " + (first.isFainted() && second.isFainted() ? "Empate" : first.isFainted() ? second.getName() : first.getName());
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("COMBATE DE PRUEBA")
+                .setMessage(status).setNegativeButton("Cerrar", null)
+                .setPositiveButton(finished ? "Listo" : "Jugar turno", null).create();
+        dialog.setOnShowListener(visible -> {
+            if (finished) return;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                TurnBattleEngine.TurnResult result = engine.playTurn(first, firstMove, second, secondMove);
+                dialog.dismiss();
+                showBattleTurn(engine, first, firstMove, second, secondMove, result.log);
+            });
+        });
+        dialog.show();
+    }
+
+    private GameDataTable findTable(String name) {
+        for (GameDataTable table : project.getDataTables()) if (table.getName().equalsIgnoreCase(name)) return table;
+        return null;
+    }
+
     private void buildLogicSection(LinearLayout body) {
         LinearLayout intro = card();
-        intro.addView(pill("BLOQUES SIN CÓDIGO", 0xFF302C50, 0xFFB9ABFF), wrap());
+        intro.addView(pill("BLOQUES SIN CÓDIGO", PANEL_LIGHT, ACCENT), wrap());
         intro.addView(text("Dale vida a tu juego", 20, WHITE, true), spaced(0, 12, 0, 4));
         intro.addView(text("Los eventos unen una condición con una acción. Empieza con mensajes, botones, banderas y cambios de escena.", 13, MUTED, false));
         body.addView(intro, spaced(0, 0, 0, 12));
@@ -415,9 +679,9 @@ public final class MainActivity extends Activity {
             for (GameEvent event : scene.getEvents()) {
                 LinearLayout block = row();
                 block.setPadding(dp(10), dp(11), dp(10), dp(11));
-                block.setBackground(drawable(0xFF1A263A, 12));
+                block.setBackground(drawable(0xFF20291B, 1));
                 View dot = new View(this);
-                dot.setBackground(drawable(event.getAction() == GameEvent.Action.SHOW_TEXT ? 0xFFF0C76A : PURPLE, 5));
+                dot.setBackground(drawable(event.getAction() == GameEvent.Action.SHOW_TEXT ? 0xFFF0C76A : ACCENT, 1));
                 block.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
                 LinearLayout details = column();
                 details.addView(text(eventSummary(event), 12, WHITE, true));
@@ -428,14 +692,14 @@ public final class MainActivity extends Activity {
                 block.addView(details, p);
                 TextView delete = text("×", 20, MUTED, true);
                 delete.setGravity(Gravity.CENTER);
-                delete.setOnClickListener(v -> { scene.getEvents().remove(event); persistProject(); showEditor(2); });
+                delete.setOnClickListener(v -> { scene.getEvents().remove(event); persistProject(); showEditor(3); });
                 block.addView(delete, new LinearLayout.LayoutParams(dp(26), dp(32)));
                 events.addView(block, spaced(0, 5, 0, 0));
             }
         }
         body.addView(events, spaced(0, 0, 0, 12));
         LinearLayout tip = card();
-        tip.setBackground(drawable(0xFF1D3036, 14));
+        tip.setBackground(drawable(0xFF20291B, 1));
         tip.addView(text("Prueba rápida", 14, MINT, true));
         tip.addView(text("Abre “Probar” para mover al héroe y activar los eventos desde la pantalla del juego.", 12, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(tip);
@@ -451,7 +715,7 @@ public final class MainActivity extends Activity {
         body.addView(intro, spaced(0, 0, 0, 12));
 
         LinearLayout romCard = card();
-        romCard.addView(pill("EXPORTADOR EXPERIMENTAL", 0xFF423341, 0xFFFFD28C), wrap());
+        romCard.addView(pill("EXPORTADOR EXPERIMENTAL", 0xFF423A25, 0xFFFFD28C), wrap());
         romCard.addView(text("ROM de escena", 18, WHITE, true), spaced(0, 12, 0, 4));
         romCard.addView(text("Esta versión dibuja la escena inicial como una imagen GBA de prueba. Aún no exporta controles, música ni los eventos del juego.", 13, MUTED, false), spaced(0, 0, 0, 12));
         TextView romExport = actionButton("Generar ROM de prueba  ·  .gba", false);
@@ -487,23 +751,79 @@ public final class MainActivity extends Activity {
     private void createEvent() {
         GameScene scene = currentScene();
         if (scene == null) return;
-        String[] choices = {"Al iniciar → mostrar diálogo", "Al tocar → mostrar diálogo", "Al pulsar A → activar bandera", "Al tocar → cambiar de escena", "Al pulsar B → mover al héroe"};
+        String[] choices = {
+                "Al iniciar → mostrar diálogo",
+                "Al tocar → mostrar diálogo",
+                "Al pulsar A → activar bandera",
+                "Al tocar → cambiar de escena",
+                "Al pulsar B → mover al héroe",
+                "Al tocar → iniciar combate",
+                "Al tocar → añadir criatura al equipo",
+                "Al pulsar A → dar un objeto",
+                "Al pulsar A → definir variable",
+                "Al pulsar A → sumar a variable"
+        };
         new AlertDialog.Builder(this).setTitle("Elige un bloque").setItems(choices, (dialog, which) -> {
             if (which == 0) promptEventText(scene, GameEvent.Trigger.ON_START, GameEvent.Action.SHOW_TEXT, "", "");
             else if (which == 1) promptEventText(scene, GameEvent.Trigger.INTERACT, GameEvent.Action.SHOW_TEXT, eventTarget(), "");
             else if (which == 2) {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.SET_FLAG, "A", "llave", ""));
-                persistProject(); showEditor(2);
+                persistProject(); showEditor(3);
             } else if (which == 3) chooseDestination(scene);
-            else {
+            else if (which == 4) {
                 GameObject hero = findHero(scene);
                 if (hero == null) Toast.makeText(this, "Añade un personaje primero.", Toast.LENGTH_SHORT).show();
                 else {
                     scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.MOVE_OBJECT, "B", "8,0", "", hero.getId()));
-                    persistProject(); showEditor(2);
+                    persistProject(); showEditor(3);
                 }
+            } else if (which == 5) {
+                scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.START_BATTLE, eventTarget(), "", ""));
+                persistProject(); showEditor(3);
+            } else if (which == 6) {
+                promptEventObject(scene, GameEvent.Trigger.INTERACT, GameEvent.Action.ADD_CREATURE, eventTarget(), "Nombre de la criatura", "Criatura nueva", "");
+            } else if (which == 7) {
+                promptEventObject(scene, GameEvent.Trigger.BUTTON, GameEvent.Action.GIVE_ITEM, "A", "Nombre del objeto", "Poción", "1");
+            } else if (which == 8) {
+                promptEventVariable(scene, GameEvent.Action.SET_VARIABLE);
+            } else {
+                promptEventVariable(scene, GameEvent.Action.ADD_VARIABLE);
             }
         }).show();
+    }
+
+    private void promptEventVariable(GameScene scene, GameEvent.Action action) {
+        LinearLayout form = column();
+        EditText name = editText("puntos", "Nombre de variable");
+        name.setSingleLine(true);
+        EditText value = editText(action == GameEvent.Action.SET_VARIABLE ? "1" : "1", "Valor numérico");
+        value.setSingleLine(true);
+        form.addView(name, spaced(0, 4, 0, 8));
+        form.addView(value);
+        new AlertDialog.Builder(this).setTitle(action == GameEvent.Action.SET_VARIABLE ? "Definir variable" : "Sumar variable")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar bloque", (dialog, which) -> {
+                    String variable = name.getText().toString().trim();
+                    String amount = value.getText().toString().trim();
+                    if (variable.isEmpty()) variable = "puntos";
+                    if (amount.isEmpty()) amount = "1";
+                    scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, action, "A", amount, "", variable));
+                    persistProject(); showEditor(3);
+                }).show();
+    }
+
+    private void promptEventObject(GameScene scene, GameEvent.Trigger trigger, GameEvent.Action action,
+                                   String triggerTarget, String prompt, String defaultName, String value) {
+        EditText input = editText(defaultName, prompt);
+        input.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle(prompt).setView(input)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar bloque", (dialog, which) -> {
+                    String object = input.getText().toString().trim();
+                    if (object.isEmpty()) object = defaultName;
+                    scene.getEvents().add(new GameEvent(null, trigger, action, triggerTarget, value, "", object));
+                    persistProject(); showEditor(3);
+                }).show();
     }
 
     private void promptEventText(GameScene scene, GameEvent.Trigger trigger, GameEvent.Action action, String target, String value) {
@@ -514,7 +834,7 @@ public final class MainActivity extends Activity {
                     String body = input.getText().toString().trim();
                     if (body.isEmpty()) body = "Hola, viajero.";
                     scene.getEvents().add(new GameEvent(null, trigger, action, target, value, body));
-                    persistProject(); showEditor(2);
+                    persistProject(); showEditor(3);
                 }).show();
     }
 
@@ -522,7 +842,7 @@ public final class MainActivity extends Activity {
         for (GameScene destination : project.getScenes()) {
             if (!destination.getId().equals(scene.getId())) {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.GO_TO_SCENE, eventTarget(), destination.getId(), ""));
-                persistProject(); showEditor(2);
+                persistProject(); showEditor(3);
                 return;
             }
         }
@@ -565,6 +885,7 @@ public final class MainActivity extends Activity {
             @Override public void onSelect(GameObject object) {
                 previewRuntime.interact(object.getId());
                 if (!previewRuntime.getLastMessage().isEmpty()) Toast.makeText(MainActivity.this, previewRuntime.getLastMessage(), Toast.LENGTH_LONG).show();
+                if (previewRuntime.consumeBattleRequest()) simulateCreatureBattle();
                 if (!previewRuntime.getCurrentSceneId().equals(shownScene.getId())) renderPreview();
             }
             @Override public void onMove(GameObject object, int x, int y) { }
@@ -605,6 +926,7 @@ public final class MainActivity extends Activity {
     private void showRuntimeMessage() {
         String message = previewRuntime.getLastMessage();
         if (!message.isEmpty()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        if (previewRuntime.consumeBattleRequest()) simulateCreatureBattle();
         renderPreview();
     }
 
@@ -629,8 +951,7 @@ public final class MainActivity extends Activity {
 
     private void addScene() {
         int number = project.getScenes().size() + 1;
-        GameScene scene = new GameScene(null, "Escena " + number, "#24384A");
-        scene.getObjects().add(GameObject.create(GameObject.Kind.HERO, 32, 112));
+        GameScene scene = new GameScene(null, "Escena " + number, "#303928");
         project.getScenes().add(scene);
         currentSceneId = scene.getId();
         selectedObjectId = null;
@@ -668,12 +989,29 @@ public final class MainActivity extends Activity {
     }
 
     private void createProject() {
-        EditText name = editText("Mi aventura", "Nombre del juego");
-        new AlertDialog.Builder(this).setTitle("Crear juego").setMessage("La pantalla GBA mide 240 × 160 píxeles.")
-                .setView(name).setNegativeButton("Cancelar", null)
-                .setPositiveButton("Crear", (dialog, which) -> {
+        String[] options = {
+                "En blanco  ·  empieza desde cero",
+                "RPG de criaturas  ·  equipo, tipos y combates",
+                "Plataformas  ·  saltos y niveles",
+                "Puzzle  ·  piezas y reglas"
+        };
+        new AlertDialog.Builder(this).setTitle("Elige el kit inicial")
+                .setMessage("Todo se puede cambiar después. El kit solo prepara escenas y tablas útiles para empezar.")
+                .setItems(options, (dialog, selected) -> {
+                    GameProject.Template[] templates = GameProject.Template.values();
+                    promptProjectName(templates[selected]);
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void promptProjectName(GameProject.Template template) {
+        EditText name = editText("", "Nombre de tu juego");
+        name.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("Ponle nombre a tu juego")
+                .setMessage("Pantalla GBA: 240 × 160 píxeles.")
+                .setView(name).setNegativeButton("Volver", (dialog, which) -> createProject())
+                .setPositiveButton("Crear juego", (dialog, which) -> {
                     String value = name.getText().toString().trim();
-                    project = GameProject.blank(value.isEmpty() ? "Mi aventura" : value);
+                    project = GameProject.create(value.isEmpty() ? "Mi juego" : value, template);
                     currentSceneId = project.getStartScene().getId();
                     selectedObjectId = null;
                     persistProject();
@@ -790,7 +1128,13 @@ public final class MainActivity extends Activity {
             case SET_FLAG: action = "activar bandera"; break;
             case TOGGLE_FLAG: action = "alternar bandera"; break;
             case GO_TO_SCENE: action = "cambiar de escena"; break;
-            default: action = "mover personaje"; break;
+            case MOVE_OBJECT: action = "mover personaje"; break;
+            case START_BATTLE: action = "iniciar combate"; break;
+            case GIVE_ITEM: action = "dar objeto"; break;
+            case ADD_CREATURE: action = "añadir al equipo"; break;
+            case SET_VARIABLE: action = "definir variable"; break;
+            case ADD_VARIABLE: action = "sumar a variable"; break;
+            default: action = "acción"; break;
         }
         return trigger + "  →  " + action;
     }
@@ -818,7 +1162,7 @@ public final class MainActivity extends Activity {
         LinearLayout brand = row();
         TextView logo = text("G", 18, WHITE, true);
         logo.setGravity(Gravity.CENTER);
-        logo.setBackground(drawable(PURPLE, 14));
+        logo.setBackground(drawable(ACCENT, 1));
         brand.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout names = column();
         names.setGravity(Gravity.CENTER_VERTICAL);
@@ -844,23 +1188,24 @@ public final class MainActivity extends Activity {
 
     private LinearLayout card() {
         LinearLayout card = column();
-        card.setPadding(dp(14), dp(14), dp(14), dp(14));
-        card.setBackground(drawable(PANEL, 16));
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setBackground(drawable(PANEL, 2));
         return card;
     }
 
     private TextView pill(String label, int background, int foreground) {
         TextView view = text(label, 9, foreground, true);
         view.setPadding(dp(9), dp(6), dp(9), dp(6));
-        view.setBackground(drawable(background, 20));
+        view.setBackground(drawable(background, 2));
         return view;
     }
 
     private TextView actionButton(String label, boolean filled) {
-        TextView button = text(label, 13, WHITE, true);
+        TextView button = text(label.toUpperCase(java.util.Locale.ROOT), 12, filled ? INK : WHITE, true);
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(12), dp(10), dp(12), dp(10));
-        button.setBackground(drawable(filled ? PURPLE : PANEL_LIGHT, 13));
+        button.setLetterSpacing(0.04f);
+        button.setBackground(drawable(filled ? ACCENT : PANEL_LIGHT, 1));
         button.setClickable(true);
         button.setFocusable(true);
         return button;
@@ -875,7 +1220,8 @@ public final class MainActivity extends Activity {
         input.setTextSize(14);
         input.setPadding(dp(12), dp(7), dp(12), dp(7));
         input.setSingleLine(false);
-        input.setBackground(drawable(0xFF0F1928, 10));
+        input.setTypeface(Typeface.MONOSPACE);
+        input.setBackground(drawable(0xFF171D13, 1));
         input.setSelectAllOnFocus(false);
         return input;
     }
@@ -893,7 +1239,7 @@ public final class MainActivity extends Activity {
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setTypeface(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL);
         return view;
     }
 
@@ -913,7 +1259,8 @@ public final class MainActivity extends Activity {
     private GradientDrawable drawable(int color, int radius) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(color);
-        background.setCornerRadius(dp(radius));
+        background.setCornerRadius(dp(Math.min(radius, 2)));
+        background.setStroke(dp(1), color == ACCENT ? 0xFFB78A31 : 0xFF586247);
         return background;
     }
 

@@ -5,7 +5,7 @@ import java.util.UUID;
 /** Regla visual: un disparador activa una acción dentro de una escena. */
 public final class GameEvent {
     public enum Trigger { ON_START, INTERACT, BUTTON }
-    public enum Action { SHOW_TEXT, SET_FLAG, TOGGLE_FLAG, GO_TO_SCENE, MOVE_OBJECT }
+    public enum Action { SHOW_TEXT, SET_FLAG, TOGGLE_FLAG, GO_TO_SCENE, MOVE_OBJECT, START_BATTLE, GIVE_ITEM, ADD_CREATURE, SET_VARIABLE, ADD_VARIABLE }
 
     private final String id;
     private Trigger trigger;

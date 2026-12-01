@@ -21,6 +21,7 @@ public final class ProjectValidator {
         if (project.getName().trim().isEmpty()) issues.add(new Issue(Level.ERROR, "Escribe un nombre para el juego."));
         if (project.getScenes().isEmpty()) issues.add(new Issue(Level.ERROR, "Agrega al menos una escena."));
         if (project.getScenes().size() > 64) issues.add(new Issue(Level.ERROR, "El proyecto supera el límite de 64 escenas de esta versión."));
+        if (project.getDataTables().size() > 64) issues.add(new Issue(Level.ERROR, "El proyecto supera el límite de 64 tablas de datos."));
         if (project.getStartScene() == null) issues.add(new Issue(Level.ERROR, "Selecciona una escena inicial válida."));
 
         for (GameScene scene : project.getScenes()) {
@@ -43,6 +44,16 @@ public final class ProjectValidator {
                 }
                 if (event.getAction() == GameEvent.Action.SHOW_TEXT && event.getText().trim().isEmpty()) {
                     issues.add(new Issue(Level.WARNING, "Hay un diálogo sin texto en " + scene.getName() + "."));
+                }
+            }
+        }
+        for (GameDataTable table : project.getDataTables()) {
+            if (table.getName().trim().isEmpty()) issues.add(new Issue(Level.ERROR, "Hay una tabla de datos sin nombre."));
+            if (table.getFields().isEmpty()) issues.add(new Issue(Level.WARNING, table.getName() + " no tiene campos."));
+            if (table.getRecords().size() > 2000) issues.add(new Issue(Level.ERROR, table.getName() + " supera los 2000 registros."));
+            for (GameDataTable.Record record : table.getRecords()) {
+                for (String field : table.getFields()) {
+                    if (record.get(field).length() > 512) issues.add(new Issue(Level.WARNING, table.getName() + " tiene un valor demasiado largo en " + field + "."));
                 }
             }
         }
