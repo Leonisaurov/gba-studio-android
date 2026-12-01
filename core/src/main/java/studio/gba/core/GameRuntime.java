@@ -27,6 +27,7 @@ public final class GameRuntime {
     private int lastSampleFrequencyHz;
     private int lastSampleDurationFrames;
     private String lastSampleWaveform = "";
+    private boolean autoSaveEnabled;
 
     public GameRuntime(GameProject project) {
         this.project = project;
@@ -47,6 +48,7 @@ public final class GameRuntime {
     public int getLastSampleFrequencyHz() { return lastSampleFrequencyHz; }
     public int getLastSampleDurationFrames() { return lastSampleDurationFrames; }
     public String getLastSampleWaveform() { return lastSampleWaveform; }
+    public boolean isAutoSaveEnabled() { return autoSaveEnabled; }
     public boolean consumeBattleRequest() { boolean requested = battleRequested; battleRequested = false; return requested; }
 
     /** Restores the last SAVE_GAME event in this in-memory simulation. */
@@ -74,6 +76,7 @@ public final class GameRuntime {
         if (object == null) return;
         object.setX(Math.max(0, Math.min(GameProject.SCREEN_WIDTH - object.getWidth(), object.getX() + dx)));
         object.setY(Math.max(0, Math.min(GameProject.SCREEN_HEIGHT - object.getHeight(), object.getY() + dy)));
+        if (autoSaveEnabled) saveSnapshot();
     }
 
     private void fire(GameEvent.Trigger trigger, String target) {
@@ -82,8 +85,27 @@ public final class GameRuntime {
         for (GameEvent event : scene.getEvents()) {
             if (event.getTrigger() != trigger) continue;
             if (!event.getTargetId().isEmpty() && !event.getTargetId().equals(target)) continue;
+            if (!passesCondition(event)) continue;
             apply(event);
             if (!currentSceneId.equals(scene.getId())) return;
+        }
+        if (autoSaveEnabled) saveSnapshot();
+    }
+
+    private boolean passesCondition(GameEvent event) {
+        String key = event.getConditionKey();
+        switch (event.getCondition()) {
+            case NONE: return true;
+            case FLAG_TRUE: return getFlag(key);
+            case FLAG_FALSE: return !getFlag(key);
+            case VARIABLE_NONZERO:
+                try { return Integer.parseInt(getVariable(key)) != 0; }
+                catch (NumberFormatException ignored) { return false; }
+            case VARIABLE_ZERO:
+                try { return Integer.parseInt(getVariable(key)) == 0; }
+                catch (NumberFormatException ignored) { return true; }
+            case ITEM_AVAILABLE: return getItemCount(key) > 0;
+            default: return false;
         }
     }
 
@@ -137,15 +159,7 @@ public final class GameRuntime {
                 } catch (NumberFormatException ignored) { /* Sólo se suman variables numéricas. */ }
                 break;
             case SAVE_GAME:
-                savedSceneId = currentSceneId;
-                savedFlags.clear(); savedFlags.putAll(flags);
-                savedVariables.clear(); savedVariables.putAll(variables);
-                savedInventory.clear(); savedInventory.putAll(inventory);
-                savedParty.clear(); savedParty.addAll(party);
-                savedObjectPositions.clear();
-                for (GameScene scene : project.getScenes()) for (GameObject object : scene.getObjects()) {
-                    savedObjectPositions.put(object.getId(), new int[]{object.getX(), object.getY()});
-                }
+                saveSnapshot();
                 break;
             case PLAY_TONE:
                 String[] tone = event.getValue().split(",");
@@ -169,7 +183,69 @@ public final class GameRuntime {
                     } catch (NumberFormatException ignored) { /* El exportador rechaza frecuencias inválidas. */ }
                 }
                 break;
+            case ENABLE_AUTOSAVE:
+                autoSaveEnabled = true;
+                saveSnapshot();
+                break;
+            case OPEN_INVENTORY:
+                lastMessage = inventorySummary();
+                break;
+            case OPEN_PARTY:
+                lastMessage = partySummary();
+                break;
+            case SET_VARIABLE_FROM_TABLE:
+                String tableValue = resolveTableValue(event.getValue());
+                if (tableValue != null) variables.put(event.getObjectId(), tableValue);
+                break;
         }
+    }
+
+    private void saveSnapshot() {
+        if (project == null) return;
+        savedSceneId = currentSceneId;
+        savedFlags.clear(); savedFlags.putAll(flags);
+        savedVariables.clear(); savedVariables.putAll(variables);
+        savedInventory.clear(); savedInventory.putAll(inventory);
+        savedParty.clear(); savedParty.addAll(party);
+        savedObjectPositions.clear();
+        for (GameScene scene : project.getScenes()) for (GameObject object : scene.getObjects()) {
+            savedObjectPositions.put(object.getId(), new int[]{object.getX(), object.getY()});
+        }
+    }
+
+    private String inventorySummary() {
+        if (inventory.isEmpty()) return "Inventario vacío.";
+        StringBuilder summary = new StringBuilder("Inventario: ");
+        for (Map.Entry<String, Integer> item : inventory.entrySet()) {
+            if (summary.length() > 12) summary.append(", ");
+            summary.append(item.getKey()).append(" x").append(item.getValue());
+            if (summary.length() >= 60) break;
+        }
+        return summary.toString();
+    }
+
+    private String partySummary() {
+        if (party.isEmpty()) return "Equipo vacío.";
+        StringBuilder summary = new StringBuilder("Equipo: ");
+        for (String creature : party) {
+            if (summary.length() > 8) summary.append(", ");
+            summary.append(creature);
+            if (summary.length() >= 60) break;
+        }
+        return summary.toString();
+    }
+
+    private String resolveTableValue(String reference) {
+        if (project == null || reference == null) return null;
+        String[] parts = reference.split("\\|", 3);
+        if (parts.length != 3) return null;
+        for (GameDataTable table : project.getDataTables()) {
+            if (!table.getId().equals(parts[0])) continue;
+            for (GameDataTable.Record record : table.getRecords()) {
+                if (record.getId().equals(parts[1])) return record.get(parts[2]);
+            }
+        }
+        return null;
     }
 
     private GameScene currentScene() { return project == null ? null : project.findScene(currentSceneId); }

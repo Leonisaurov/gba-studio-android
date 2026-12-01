@@ -6,19 +6,23 @@ Editor Android en español para crear juegos originales de Game Boy Advance. Un 
 
 **Probar** compila el proyecto en ese momento y entrega los mismos bytes `.gba` al núcleo nativo mGBA que incluye la app. mGBA ejecuta el programa ARM7TDMI real de la ROM, recibe los botones GBA y devuelve imagen y audio emulados. No se usa una escena simulada aparte para la prueba.
 
-El exportador genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. El runtime mueve al primer Héroe con la cruceta, dibuja el mapa de tiles de cada escena y detiene al jugador ante tiles sólidos o plataformas. Ejecuta diálogos de inicio e interacción, acciones de botón, movimientos sencillos y cambios de escena; un Portal con **Interactuar → Cambiar de escena** abre la siguiente escena al pulsar A.
+El exportador genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. El runtime mueve al primer Héroe con la cruceta, dibuja cada mapa de tiles y detiene al jugador ante tiles sólidos o plataformas. Ejecuta diálogos, eventos de botón e interacción, movimientos, transiciones, condiciones, variables, inventario/equipo, combate básico, audio, tablas numéricas y guardados.
 
-La ROM compila sprites de objeto y tiles de 8×8 píxeles con transparencia y una paleta retro compartida de 16 colores. Cada escena tiene un mapa de 30×20 celdas; los tiles pueden bloquear el paso. El Héroe conserva el control cenital o puede activar el modo plataformas, que añade gravedad, salto con A, aceleración, frenado y plataformas de un solo sentido. Se pueden dibujar hasta dos fotogramas que se alternan al caminar. Los eventos pueden emitir tonos cuadrados, reproducir una secuencia de hasta 21 notas al entrar a una escena y disparar muestras dibujadas de 32 pasos en el canal de onda GBA. El bloque **Guardar partida** escribe en SRAM la escena, posición del Héroe y hasta 32 banderas o variables; al volver a abrir la ROM, restaura esos valores y rechaza datos dañados mediante checksum. Aún faltan bucles musicales, varias pistas simultáneas, guardado automático, ramas condicionales, combate e inventario. Las tablas de datos permanecen en el proyecto editable. Antes de exportar, la app enumera las funciones que esa ROM no incluirá.
+La ROM compila sprites y tiles 8×8 con transparencia y una paleta de 16 colores. Cada escena tiene un mapa de 30×20 celdas. El Héroe puede usar control cenital o física de plataformas con gravedad, salto, aceleración y plataformas unidireccionales. Cada tile define colisión y fricción de 0 (hielo) a 4 (agarre alto); cada objeto admite hasta dos fotogramas de caminata.
+
+Los eventos admiten condiciones por bandera, variable u objeto; botones, diálogos, movimiento, transiciones, guardado y autosave; suma de objetos/equipo, abrir esas listas, y combate por turnos con PS y daño configurables. «Leer dato» copia a una variable campos numéricos de tablas. Cada escena admite 32 bloques; las partidas almacenan hasta 32 valores en SRAM y validan un checksum al restaurarse.
+
+El audio reproduce tonos, muestras de 32 pasos y dos secuencias musicales simultáneas, cada una de hasta 21 notas con opción de repetición. Puedes dibujar poses distintas del Héroe para frente, arriba, izquierda y derecha; las direcciones personalizadas todavía no tienen ciclos de animación separados. También faltan más materiales físicos, un combate con movimientos/tipos/equipo de varias criaturas y datos de texto de las tablas dentro de la ROM. Inventario y equipo se guardan como contadores; aún no tienen acciones de usar/equipar. La app avisa de los bloques no compatibles antes de exportar.
 
 Para editar arte, selecciona un objeto en la escena y abre **Dibujar sprite 8×8**. Toca o arrastra sobre la cuadrícula y elige uno de los 15 colores o transparencia. Los objetos empiezan con un sprite pixelado editable, y el archivo de proyecto conserva los píxeles.
 
-La pestaña **Tiles** permite crear tiles, editar su dibujo y decidir si bloquean el movimiento. Elige un tile y pinta o arrastra en el mapa; el botón de borrador limpia celdas. El atlas y los mapas de cada escena se guardan en el proyecto y se compilan en la ROM.
+La pestaña **Tiles** permite crear tiles, dibujarlos y ajustar colisión y fricción de suelo. Elige un tile y pinta o arrastra en el mapa; el borrador limpia celdas. El atlas y los mapas se guardan en el proyecto y se compilan en la ROM.
 
-En **Objetos**, edita el Héroe y activa **Modo plataformas** para configurar velocidad máxima, gravedad, fuerza de salto y aceleración/frenado. Desde **Fotogramas de caminata** añade y dibuja hasta dos variantes de sprite; la ROM las alterna mientras el jugador se desplaza horizontalmente.
+En **Objetos**, edita el Héroe y activa **Modo plataformas** para configurar velocidad máxima, gravedad, fuerza de salto y aceleración. En **Sprites por dirección** dibuja poses de frente, arriba, izquierda y derecha. **Fotogramas de caminata** añade dos variantes compartidas para animar sprites sin pose personalizada.
 
 El runtime usa las reglas de pantalla de GBA de 240 × 160 y ejecuta la escena inicial del proyecto. mGBA usa arranque HLE sin incluir una BIOS comercial. No se incluyen ROMs de juegos existentes.
 
-Para persistir una partida en la ROM, crea un bloque de evento **Al pulsar START → guardar partida** después de definir el estado que quieres conservar. También puedes ejecutar ese bloque desde otros disparadores disponibles.
+Para guardar automáticamente la escena, posición y estado en SRAM, crea **Al iniciar → activar guardado automático**. También puedes pulsar START en un bloque **Guardar partida** para guardar en un momento concreto.
 
 ## Probar la compilación
 
@@ -31,7 +35,7 @@ Con Android SDK, NDK 27.2.12479018, CMake 3.22.1 y Java 21:
 ./gradlew assembleDebug
 ```
 
-`run-mgba-rom-harness.sh` exporta cuatro ROMs y las ejecuta con el mismo núcleo mGBA: comprueba escenas, eventos, diálogos, colisión sólida, gravedad, aterrizaje, salto, aceleración, animación, SRAM, secuencia musical, tono y muestra PCM, incluyendo reinicio y checksum dañado. No necesita Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA para ARM64, ARM de 32 bits y x86_64.
+`run-mgba-rom-harness.sh` exporta cinco ROMs y las ejecuta con el mismo núcleo mGBA: comprueba escenas, eventos, diálogos, colisiones, gravedad, salto, fricción, animación, SRAM, condiciones, tablas, inventario, combate, autosave y audio PCM en dos canales, incluyendo reinicio y checksum dañado. No necesita Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA para ARM64, ARM de 32 bits y x86_64.
 
 APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 

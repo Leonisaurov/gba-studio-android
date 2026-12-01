@@ -6,10 +6,12 @@ import studio.gba.core.GameObject;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameEvent;
 import studio.gba.core.GameTile;
+import studio.gba.core.GameDataTable;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 
 public final class RomHarness {
@@ -27,6 +29,7 @@ public final class RomHarness {
         GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 96);
         hero.setColor("#00FF00");
         hero.setSpritePixels("C2011111" + "11111111".repeat(7));
+        hero.setDirectionalSprite(GameObject.Direction.LEFT, "3".repeat(64));
         hero.addWalkFrame("2".repeat(64));
         GameObject portal = GameObject.create(GameObject.Kind.PORTAL, 0, 0);
         portal.setWidth(GameProject.SCREEN_WIDTH);
@@ -45,6 +48,7 @@ public final class RomHarness {
         GameTile wall = GameTile.create("Muro");
         wall.setColor("#F26868");
         wall.setSolid(true);
+        wall.setFriction(3);
         project.getTiles().add(wall);
         next.setTileAt(5, 4, 1);
         project.getScenes().add(next);
@@ -63,7 +67,7 @@ public final class RomHarness {
         check(read16(rom, firstScene + 2) == 2, "La escena inicial incluye sus dos objetos.");
         check(read16(rom, firstScene + 4) == 1, "La transición de portal se compila.");
         check(read16(rom, firstScene + 6) == 4, "El inicio, el botón, el guardado y el tono se compilan en la escena.");
-        int transition = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 120;
+        int transition = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 216;
         check(read16(rom, transition) == 1 && read16(rom, transition + 2) == 1,
                 "El portal apunta al objeto y escena de destino correctos.");
         check((rom[firstScene + 8 + 24] & 0xFF) == 0x2C, "El sprite 4bpp se serializa con dos índices de color por byte.");
@@ -71,14 +75,18 @@ public final class RomHarness {
         check(read16(rom, firstScene + 8 + 14) == 1
                         && (rom[firstScene + 8 + 56] & 0xFF) == 0x22,
                 "La ROM incluye el contador y los píxeles del fotograma de caminata.");
-        int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 120 + GbaRomExporter.MAX_TRANSITIONS * 4
+        check(read16(rom, firstScene + 8 + 22) == 4
+                        && (rom[firstScene + 8 + 120 + 32] & 0xFF) == 0x33,
+                "El sprite izquierdo se guarda aparte y activa su bit direccional.");
+        int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS + GbaRomExporter.MAX_EVENTS * 80;
         int destinationScene = firstScene + sceneStride;
-        int map = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 120 + GbaRomExporter.MAX_TRANSITIONS * 4;
+        int map = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4;
         check((rom[map + 4 * GameScene.TILE_MAP_WIDTH + 5] & 0xFF) == 1, "La celda de mapa se incorpora a los datos de escena.");
-        check(read16(rom, 0x10000 + 8 + 2) == 1, "La bandera de colisión sólida acompaña el tile.");
+        check(read16(rom, 0x10000 + 8 + 2) == 7,
+                "El tile exporta tanto la colisión como su coeficiente de fricción.");
         check(read16(rom, destinationScene + 6) == 2, "La interacción y el evento de botón se compilan en el destino.");
-        int destinationEvent = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 120
+        int destinationEvent = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 216
                 + GbaRomExporter.MAX_TRANSITIONS * 4 + GameScene.TILE_MAP_CELLS;
         int interactEvent = destinationEvent;
         int buttonEvent = destinationEvent + 80;
@@ -92,7 +100,7 @@ public final class RomHarness {
                         && (rom[buttonEvent + 4] & 0xFF) == 0
                         && read16(rom, buttonEvent + 8) == 0xFFFC,
                 "El evento B mueve el objeto destino cuatro píxeles a la izquierda.");
-        int startButtonEvent = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 120
+        int startButtonEvent = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 216
                 + GbaRomExporter.MAX_TRANSITIONS * 4 + GameScene.TILE_MAP_CELLS + 80;
         check((rom[startButtonEvent] & 0xFF) == GameEvent.Trigger.BUTTON.ordinal()
                         && (rom[startButtonEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
@@ -116,6 +124,7 @@ public final class RomHarness {
         if (args.length > 1) Files.write(Path.of(args[1]), physicsRom(exporter));
         if (args.length > 2) Files.write(Path.of(args[2]), saveRom(exporter));
         if (args.length > 3) Files.write(Path.of(args[3]), audioRom(exporter));
+        if (args.length > 4) Files.write(Path.of(args[4]), systemsRom(exporter));
 
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
@@ -140,6 +149,7 @@ public final class RomHarness {
         hero.setJumpStrength(6);
         hero.setAcceleration(1);
         hero.setSpritePixels("1".repeat(64));
+        hero.setDirectionalSprite(GameObject.Direction.LEFT, "3".repeat(64));
         hero.addWalkFrame("2".repeat(64));
         hero.addWalkFrame("3".repeat(64));
         GameObject floor = GameObject.create(GameObject.Kind.PLATFORM, 0, 64);
@@ -147,6 +157,10 @@ public final class RomHarness {
         floor.setHeight(8);
         scene.getObjects().add(hero);
         scene.getObjects().add(floor);
+        GameTile sticky = GameTile.create("Suelo rugoso");
+        sticky.setFriction(4);
+        project.getTiles().add(sticky);
+        for (int column = 0; column < GameScene.TILE_MAP_WIDTH; column++) scene.setTileAt(column, 8, 1);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de física y animación debe validar.");
         return rom;
@@ -187,7 +201,9 @@ public final class RomHarness {
         check(!GbaRomExporter.supportsSample("440,8,xyz"), "El exportador debe rechazar muestras truncadas o no hexadecimales.");
         GameScene scene = project.getStartScene();
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
-                GameEvent.Action.PLAY_MUSIC, "", "240|C4:1,D4:1,E4:1", ""));
+                GameEvent.Action.PLAY_MUSIC, "", "240|C4:1,D4:1,E4:1", "", "1,0"));
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.PLAY_MUSIC, "", "240|G4:1,A4:1,B4:1", "", "2,1"));
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.PLAY_TONE, "A", "440,15", ""));
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
@@ -195,17 +211,72 @@ public final class RomHarness {
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de audio debe pasar su autovalidación.");
         int eventOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
-                + 8 + GbaRomExporter.MAX_OBJECTS * 120 + GbaRomExporter.MAX_TRANSITIONS * 4
+                + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS;
         check((rom[eventOffset + 1] & 0xFF) == GameEvent.Action.PLAY_MUSIC.ordinal()
                         && read16(rom, eventOffset + 8) == 3 && read16(rom, eventOffset + 10) == 240
                         && read16(rom, eventOffset + 16) > 0 && (rom[eventOffset + 18] & 0xFF) == 15,
                 "La melodía debe exportar cantidad, tempo, frecuencia y duración de notas.");
-        int sampleOffset = eventOffset + 2 * 80;
+        int secondTrackOffset = eventOffset + 80;
+        check((rom[secondTrackOffset + 1] & 0xFF) == GameEvent.Action.PLAY_MUSIC.ordinal()
+                        && (read16(rom, secondTrackOffset + 6) & 0x0300) == 0x0300,
+                "La segunda pista compila como canal 2 con repetición activada.");
+        int sampleOffset = eventOffset + 3 * 80;
         check((rom[sampleOffset + 1] & 0xFF) == GameEvent.Action.PLAY_SAMPLE.ordinal()
                         && read16(rom, sampleOffset + 8) == 1751 && read16(rom, sampleOffset + 10) == 12
                         && (rom[sampleOffset + 16] & 0xFF) == 0x10,
                 "La muestra debe exportar frecuencia, duración y forma de onda compactada.");
+        return rom;
+    }
+
+    private static byte[] systemsRom(GbaRomExporter exporter) {
+        GameProject project = GameProject.blank("Systems Test");
+        GameScene scene = project.getStartScene();
+        GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 40);
+        scene.getObjects().add(hero);
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SET_VARIABLE, "", "1", "", "gate"));
+        GameEvent skipped = new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SET_VARIABLE, "", "99", "", "should_skip");
+        skipped.setCondition(GameEvent.Condition.VARIABLE_ZERO, "gate");
+        scene.getEvents().add(skipped);
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.ENABLE_AUTOSAVE, "", "", ""));
+        GameEvent guarded = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE, "A", "7", "", "confirmed");
+        guarded.setCondition(GameEvent.Condition.FLAG_TRUE, "gate");
+        scene.getEvents().add(guarded);
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.GIVE_ITEM, "A", "2", "", "Potion"));
+        GameDataTable table = new GameDataTable(null, "Moves", Arrays.asList("Name", "Power"));
+        GameDataTable.Record record = table.addRecord();
+        record.put("Name", "Spark"); record.put("Power", "22");
+        project.getDataTables().add(table);
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE_FROM_TABLE, "A", table.getId() + "|" + record.getId() + "|Power", "", "power"));
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.OPEN_INVENTORY, "SELECT", "", ""));
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
+                GameEvent.Action.START_BATTLE, hero.getId(), "8,4,1", "", "Rival"));
+        byte[] rom = exporter.exportProject(project);
+        check(exporter.validate(rom).isEmpty(), "La ROM de sistemas debe incluir condiciones, tabla, combate y autosave.");
+        int eventOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
+                + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
+                + GameScene.TILE_MAP_CELLS;
+        int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
+        check(read16(rom, sceneHeader + 6) == 8, "La escena de sistemas compila los ocho eventos.");
+        check((rom[eventOffset + 80 + 6] & 0xFF) == GameEvent.Condition.VARIABLE_ZERO.ordinal()
+                        && read32(rom, eventOffset + 80 + 12) != 0,
+                "La condición se almacena en el evento sin perder su clave.");
+        int tableEvent = eventOffset + 5 * 80;
+        check((rom[tableEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
+                        && read16(rom, tableEvent + 8) == 22,
+                "Leer dato compila el número de tabla como una acción de variable ejecutable.");
+        int battleEvent = eventOffset + 7 * 80;
+        check((rom[battleEvent + 1] & 0xFF) == GameEvent.Action.START_BATTLE.ordinal()
+                        && read16(rom, battleEvent + 8) == 8 && read16(rom, battleEvent + 10) == 4
+                        && (rom[battleEvent + 4] & 0xFF) == 1,
+                "El combate compila PS, daño propio y contraataque.");
         return rom;
     }
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

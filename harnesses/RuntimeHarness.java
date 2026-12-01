@@ -1,6 +1,7 @@
 package studio.gba.harness;
 
 import studio.gba.core.GameEvent;
+import studio.gba.core.GameDataTable;
 import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
 import studio.gba.core.GameScene;
@@ -61,10 +62,50 @@ public final class RuntimeHarness {
         check(runtime.getLastToneFrequencyHz() == 440 && runtime.getLastToneDurationFrames() == 6,
                 "El simulador de eventos debe conservar el tono y su duración.");
 
+        GameProject advanced = GameProject.blank("Prueba de sistemas");
+        GameScene advancedScene = advanced.getStartScene();
+        GameDataTable table = new GameDataTable(null, "Movimientos", java.util.Arrays.asList("Nombre", "Potencia"));
+        GameDataTable.Record record = table.addRecord();
+        record.put("Nombre", "Chispa"); record.put("Potencia", "22");
+        advanced.getDataTables().add(table);
+        advancedScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SET_FLAG, "", "acceso", ""));
+        GameEvent skipped = new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SET_VARIABLE, "", "1", "", "omitido");
+        skipped.setCondition(GameEvent.Condition.FLAG_FALSE, "acceso");
+        advancedScene.getEvents().add(skipped);
+        advancedScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.ENABLE_AUTOSAVE, "", "", ""));
+        advancedScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.GIVE_ITEM, "A", "2", "", "Poción"));
+        GameEvent hasItem = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE, "A", "1", "", "tiene_pocion");
+        hasItem.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Poción");
+        advancedScene.getEvents().add(hasItem);
+        advancedScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SET_VARIABLE_FROM_TABLE, "A", table.getId() + "|" + record.getId() + "|Potencia", "", "poder"));
+        advancedScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.OPEN_INVENTORY, "SELECT", "", ""));
+        GameRuntime advancedRuntime = new GameRuntime(advanced);
+        check(advancedRuntime.isAutoSaveEnabled() && advancedRuntime.getFlag("acceso")
+                        && advancedRuntime.getVariable("omitido").isEmpty(),
+                "Las condiciones de bandera deben saltar los bloques que no cumplen su regla.");
+        advancedRuntime.pressButton("A");
+        check(advancedRuntime.getItemCount("Poción") == 2
+                        && "1".equals(advancedRuntime.getVariable("tiene_pocion"))
+                        && "22".equals(advancedRuntime.getVariable("poder")),
+                "Inventario, condición por objeto y lectura numérica de tabla deben ejecutarse en el simulador.");
+        check(advancedRuntime.restoreSavedGame() && advancedRuntime.getItemCount("Poción") == 2
+                        && "22".equals(advancedRuntime.getVariable("poder")),
+                "El guardado automático debe recuperar el inventario y las variables.");
+        advancedRuntime.pressButton("SELECT");
+        check(advancedRuntime.getLastMessage().contains("Poción x2"),
+                "Abrir inventario debe presentar el contenido acumulado.");
+
         ProjectValidator validator = new ProjectValidator();
         hero.setX(GameProject.SCREEN_WIDTH + 1);
         check(validator.hasErrors(project), "El validador debe detectar objetos fuera de pantalla.");
-        System.out.println("RuntimeHarness: OK — eventos, transición, movimiento y validación.");
+        System.out.println("RuntimeHarness: OK — eventos, condiciones, tablas, guardado automático, transición y validación.");
     }
 
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

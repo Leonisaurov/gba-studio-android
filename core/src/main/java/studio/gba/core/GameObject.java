@@ -3,11 +3,15 @@ package studio.gba.core;
 import java.util.UUID;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.EnumMap;
+import java.util.Map;
 
 /** Entidad sencilla que se coloca en una escena GBA de 240 × 160 píxeles. */
 public final class GameObject {
     public static final int MAX_WALK_FRAMES = 2;
     public enum Kind { HERO, ENEMY, ITEM, PLATFORM, DECORATION, PORTAL }
+    /** Optional sprites other than the base/down-facing sprite. */
+    public enum Direction { UP, LEFT, RIGHT }
 
     private final String id;
     private String name;
@@ -20,6 +24,7 @@ public final class GameObject {
     private int speed;
     private String spritePixels;
     private final List<String> walkFrames = new ArrayList<>();
+    private final Map<Direction, String> directionalSprites = new EnumMap<>(Direction.class);
     private boolean platformPhysics;
     private int gravity = 1;
     private int jumpStrength = 6;
@@ -74,6 +79,13 @@ public final class GameObject {
     public String getSpritePixels() { return spritePixels; }
     public void setSpritePixels(String pixels) {
         spritePixels = normalizeSprite(pixels);
+    }
+    public String getDirectionalSprite(Direction direction) { return directionalSprites.getOrDefault(direction, ""); }
+    public Map<Direction, String> getDirectionalSprites() { return directionalSprites; }
+    public void setDirectionalSprite(Direction direction, String pixels) {
+        if (direction == null) return;
+        if (pixels == null || pixels.isEmpty()) directionalSprites.remove(direction);
+        else directionalSprites.put(direction, normalizeSprite(pixels));
     }
     public List<String> getWalkFrames() { return walkFrames; }
     public void setWalkFrame(int index, String pixels) {

@@ -505,7 +505,8 @@ public final class MainActivity extends Activity {
     private String tilePickerLabel() {
         if (selectedTileIndex <= 0 || selectedTileIndex > project.getTiles().size()) return "Selecciona tile para pintar  ▼";
         GameTile tile = project.getTiles().get(selectedTileIndex - 1);
-        return "Pintar: " + tile.getName() + (tile.isSolid() ? " · sólido" : " · atravesable") + "  ▼";
+        return "Pintar: " + tile.getName() + (tile.isSolid() ? " · sólido" : " · atravesable")
+                + " · fricción " + tile.getFriction() + "  ▼";
     }
 
     private void showTilePicker() {
@@ -513,7 +514,8 @@ public final class MainActivity extends Activity {
         labels[0] = "Borrador · borrar tile";
         for (int i = 0; i < project.getTiles().size(); i++) {
             GameTile tile = project.getTiles().get(i);
-            labels[i + 1] = (i + 1) + ". " + tile.getName() + (tile.isSolid() ? " · sólido" : " · atravesable");
+            labels[i + 1] = (i + 1) + ". " + tile.getName() + (tile.isSolid() ? " · sólido" : " · atravesable")
+                    + " · fricción " + tile.getFriction();
         }
         new AlertDialog.Builder(this).setTitle("Tile para pintar").setItems(labels, (dialog, which) -> {
             selectedTileIndex = which;
@@ -561,6 +563,12 @@ public final class MainActivity extends Activity {
         solid.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         solid.setChecked(target.isSolid());
         form.addView(solid, spaced(0, 3, 0, 0));
+        LinearLayout surface = row();
+        TextView frictionLabel = text("Fricción al soltar  ·  0 hielo / 4 pegajoso", 10, MUTED, false);
+        surface.addView(frictionLabel, new LinearLayout.LayoutParams(0, dp(42), 1));
+        EditText friction = numericEditText(String.valueOf(target.getFriction()), "0–4");
+        surface.addView(friction, new LinearLayout.LayoutParams(dp(72), dp(42)));
+        form.addView(surface, spaced(0, 2, 0, 0));
 
         AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                 .setTitle(creating ? "Crear tile" : "Editar tile")
@@ -573,6 +581,7 @@ public final class MainActivity extends Activity {
                     target.setColor(chosenColor[0]);
                     target.setSpritePixels(sprite.getSpritePixels());
                     target.setSolid(solid.isChecked());
+                    target.setFriction(Math.max(0, Math.min(4, number(friction.getText().toString(), target.getFriction()))));
                     if (creating) project.getTiles().add(target);
                     selectedTileIndex = project.getTiles().indexOf(target) + 1;
                     persistProject();
@@ -661,6 +670,10 @@ public final class MainActivity extends Activity {
         editSprite.setOnClickListener(v -> showSpriteEditor(selected));
         form.addView(editSprite, spaced(0, 0, 0, 12));
         if (selected.getKind() == GameObject.Kind.HERO) {
+            TextView directions = actionButton("↕  Sprites por dirección · "
+                    + selected.getDirectionalSprites().size() + "/3", false);
+            directions.setOnClickListener(v -> showDirectionalSprites(selected));
+            form.addView(directions, spaced(0, 0, 0, 12));
             TextView animationButton = actionButton("🎞  Fotogramas de caminata · " + selected.getWalkFrames().size() + "/2", false);
             animationButton.setOnClickListener(v -> showWalkFrames(selected));
             form.addView(animationButton, spaced(0, 0, 0, 12));
@@ -828,10 +841,31 @@ public final class MainActivity extends Activity {
     }
 
     private void showSpriteEditor(GameObject object) {
+        showSpriteEditor(object, null);
+    }
+
+    private void showDirectionalSprites(GameObject object) {
+        GameObject.Direction[] directions = {GameObject.Direction.UP, GameObject.Direction.LEFT, GameObject.Direction.RIGHT};
+        String[] labels = new String[4];
+        labels[0] = "Frente / abajo · sprite principal";
+        String[] names = {"Arriba", "Izquierda", "Derecha"};
+        for (int i = 0; i < directions.length; i++) {
+            labels[i + 1] = names[i] + (object.getDirectionalSprite(directions[i]).isEmpty() ? " · usar sprite principal" : " · personalizado");
+        }
+        new AlertDialog.Builder(this).setTitle("Sprites por dirección")
+                .setItems(labels, (dialog, which) -> {
+                    if (which == 0) showSpriteEditor(object);
+                    else showSpriteEditor(object, directions[which - 1]);
+                }).show();
+    }
+
+    private void showSpriteEditor(GameObject object, GameObject.Direction direction) {
         LinearLayout content = column();
         content.setPadding(dp(12), dp(8), dp(12), dp(4));
+        String title = direction == null ? "Sprite frontal · 8×8" : "Sprite " + direction.name().toLowerCase(java.util.Locale.ROOT) + " · 8×8";
         content.addView(text("Pinta píxeles y arrastra para dibujar. El color transparente borra.", 12, MUTED, false), spaced(0, 0, 0, 8));
-        PixelSpriteEditorView editor = new PixelSpriteEditorView(this, object.getSpritePixels());
+        String current = direction == null ? object.getSpritePixels() : object.getDirectionalSprite(direction);
+        PixelSpriteEditorView editor = new PixelSpriteEditorView(this, current.isEmpty() ? object.getSpritePixels() : current);
         content.addView(editor, new LinearLayout.LayoutParams(-1, dp(224)));
         GridLayout palette = new GridLayout(this);
         palette.setColumnCount(8);
@@ -864,11 +898,12 @@ public final class MainActivity extends Activity {
             palette.addView(swatch, params);
         }
         content.addView(palette, spaced(0, 7, 0, 0));
-        new AlertDialog.Builder(this).setTitle("Editor de sprite · 8×8")
+        new AlertDialog.Builder(this).setTitle(title)
                 .setView(content)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Guardar sprite", (dialog, which) -> {
-                    object.setSpritePixels(editor.getSpritePixels());
+                    if (direction == null) object.setSpritePixels(editor.getSpritePixels());
+                    else object.setDirectionalSprite(direction, editor.getSpritePixels());
                     persistProject();
                     if (sceneCanvas != null) sceneCanvas.invalidate();
                     refreshEditor();
@@ -1237,6 +1272,12 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
                 p.leftMargin = dp(9);
                 block.addView(details, p);
+                TextView condition = text(event.getCondition() == GameEvent.Condition.NONE ? "◇" : "◆", 15,
+                        event.getCondition() == GameEvent.Condition.NONE ? MUTED : MINT, true);
+                condition.setGravity(Gravity.CENTER);
+                condition.setContentDescription("Editar condición del evento");
+                condition.setOnClickListener(v -> editEventCondition(scene, event));
+                block.addView(condition, new LinearLayout.LayoutParams(dp(30), dp(32)));
                 TextView delete = text("×", 20, MUTED, true);
                 delete.setGravity(Gravity.CENTER);
                 delete.setOnClickListener(v -> { scene.getEvents().remove(event); persistProject(); showEditor(4); });
@@ -1279,7 +1320,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
-        romCard.addView(text("La ROM compila sprites, tiles, colisiones, secuencias musicales, muestras de onda, tonos, física básica y guardado SRAM. Las secuencias admiten 21 notas y no se repiten solas; el informe marca los límites antes de exportar.", 11, MUTED, false), spaced(0, 9, 0, 0));
+        romCard.addView(text("La ROM compila sprites, tiles, colisiones, física de plataformas, eventos condicionales, tablas numéricas, guardado SRAM, inventario, equipo, combates, dos pistas musicales simultáneas y muestras de onda. Cada pista admite 21 notas y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -1312,11 +1353,32 @@ public final class MainActivity extends Activity {
                 "Al pulsar A → sumar a variable",
             "Al pulsar A → mostrar diálogo",
             "Al pulsar A → reproducir tono",
-            "Al iniciar → reproducir música",
+                "Al iniciar → música pista 1",
+                "Al iniciar → música pista 2",
             "Al pulsar B → reproducir muestra",
-            "Al pulsar START → guardar partida"
+                "Al pulsar START → guardar partida",
+                "Al iniciar → activar guardado automático",
+                "Al pulsar SELECT → abrir inventario",
+                "Al pulsar START → abrir equipo",
+                "Al pulsar A → leer un dato de tabla"
         };
-        new AlertDialog.Builder(this).setTitle("Elige un bloque").setItems(choices, (dialog, which) -> {
+        String[] categories = {"Diálogos y escenas", "Movimiento", "Variables y guardado",
+                "Inventario y equipo", "Combate", "Audio", "Tablas de datos"};
+        int[][] mappings = {
+                {0, 1, 3, 10}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18}, {5}, {11, 12, 13, 14}, {19}
+        };
+        new AlertDialog.Builder(this).setTitle("Elige una categoría")
+                .setItems(categories, (dialog, category) -> {
+                    int[] mapping = mappings[category];
+                    String[] actions = new String[mapping.length];
+                    for (int i = 0; i < mapping.length; i++) actions[i] = choices[mapping[i]];
+                    new AlertDialog.Builder(this).setTitle(categories[category]).setItems(actions,
+                            (ignored, selected) -> createEventChoice(scene, mapping[selected])).setNegativeButton("Volver", null).show();
+                }).show();
+    }
+
+    private void createEventChoice(GameScene scene, int which) {
+        {
             if (which == 0) promptEventText(scene, GameEvent.Trigger.ON_START, GameEvent.Action.SHOW_TEXT, "", "");
             else if (which == 1) promptEventText(scene, GameEvent.Trigger.INTERACT, GameEvent.Action.SHOW_TEXT, eventTarget(), "");
             else if (which == 2) {
@@ -1331,8 +1393,7 @@ public final class MainActivity extends Activity {
                     persistProject(); showEditor(4);
                 }
             } else if (which == 5) {
-                scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT, GameEvent.Action.START_BATTLE, eventTarget(), "", ""));
-                persistProject(); showEditor(4);
+                promptEventBattle(scene);
             } else if (which == 6) {
                 promptEventObject(scene, GameEvent.Trigger.INTERACT, GameEvent.Action.ADD_CREATURE, eventTarget(), "Nombre de la criatura", "Criatura nueva", "");
             } else if (which == 7) {
@@ -1345,23 +1406,143 @@ public final class MainActivity extends Activity {
                 promptEventText(scene, GameEvent.Trigger.BUTTON, GameEvent.Action.SHOW_TEXT, "A", "");
             } else if (which == 11) {
                 promptEventTone(scene);
-            } else if (which == 12) {
-                promptEventMusic(scene);
-            } else if (which == 13) {
+            } else if (which == 12 || which == 13) {
+                promptEventMusic(scene, which == 12 ? 1 : 2);
+            } else if (which == 14) {
                 promptEventSample(scene);
-            } else {
+            } else if (which == 15) {
                 scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                         GameEvent.Action.SAVE_GAME, "START", "", ""));
                 persistProject(); showEditor(4);
+            } else if (which == 16) {
+                scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                        GameEvent.Action.ENABLE_AUTOSAVE, "", "", ""));
+                persistProject(); showEditor(4);
+            } else if (which == 17) {
+                scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                        GameEvent.Action.OPEN_INVENTORY, "SELECT", "", ""));
+                persistProject(); showEditor(4);
+            } else if (which == 18) {
+                scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                        GameEvent.Action.OPEN_PARTY, "START", "", ""));
+                persistProject(); showEditor(4);
+            } else {
+                chooseTableValue(scene);
             }
-        }).show();
+        }
+    }
+
+    private void promptEventBattle(GameScene scene) {
+        LinearLayout form = column();
+        EditText enemy = editText("Rival", "Nombre del rival"); enemy.setSingleLine(true);
+        EditText hp = numericEditText("12", "PS del rival · 1–99");
+        EditText playerAttack = numericEditText("4", "Daño de A · 1–30");
+        EditText enemyAttack = numericEditText("2", "Daño de respuesta · 1–99");
+        form.addView(enemy, spaced(0, 4, 0, 8));
+        form.addView(hp, spaced(0, 0, 0, 8));
+        form.addView(playerAttack, spaced(0, 0, 0, 8));
+        form.addView(enemyAttack);
+        new AlertDialog.Builder(this).setTitle("Combate por turnos")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Crear combate", (dialog, which) -> {
+                    String name = enemy.getText().toString().trim();
+                    if (name.isEmpty()) name = "Rival";
+                    int enemyHp = Math.max(1, Math.min(99, number(hp.getText().toString(), 12)));
+                    int attack = Math.max(1, Math.min(30, number(playerAttack.getText().toString(), 4)));
+                    int counter = Math.max(1, Math.min(99, number(enemyAttack.getText().toString(), 2)));
+                    scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
+                            GameEvent.Action.START_BATTLE, eventTarget(), enemyHp + "," + attack + "," + counter, "", name));
+                    persistProject(); showEditor(4);
+                }).show();
+    }
+
+    private void chooseTableValue(GameScene scene) {
+        if (project.getDataTables().isEmpty()) {
+            Toast.makeText(this, "Crea primero una tabla en la sección Datos.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[project.getDataTables().size()];
+        for (int i = 0; i < names.length; i++) names[i] = project.getDataTables().get(i).getName();
+        new AlertDialog.Builder(this).setTitle("Elige la tabla")
+                .setItems(names, (dialog, selectedTable) -> chooseTableRecord(scene, project.getDataTables().get(selectedTable)))
+                .show();
+    }
+
+    private void chooseTableRecord(GameScene scene, GameDataTable table) {
+        if (table.getRecords().isEmpty() || table.getFields().isEmpty()) {
+            Toast.makeText(this, "Añade registros y campos a esa tabla antes de leerla.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[table.getRecords().size()];
+        String labelField = table.getFields().get(0);
+        for (int i = 0; i < names.length; i++) {
+            String label = table.getRecords().get(i).get(labelField).trim();
+            names[i] = label.isEmpty() ? "Registro " + (i + 1) : label;
+        }
+        new AlertDialog.Builder(this).setTitle("Elige el registro")
+                .setItems(names, (dialog, selectedRecord) -> chooseTableField(scene, table, table.getRecords().get(selectedRecord)))
+                .show();
+    }
+
+    private void chooseTableField(GameScene scene, GameDataTable table, GameDataTable.Record record) {
+        String[] fields = table.getFields().toArray(new String[0]);
+        new AlertDialog.Builder(this).setTitle("Elige el campo numérico")
+                .setItems(fields, (dialog, selectedField) -> {
+                    String rawValue = record.get(fields[selectedField]).trim();
+                    try {
+                        int numericValue = Integer.parseInt(rawValue);
+                        if (numericValue < Short.MIN_VALUE || numericValue > Short.MAX_VALUE) throw new NumberFormatException();
+                    } catch (NumberFormatException invalid) {
+                        Toast.makeText(this, "Este campo debe contener un número entre -32768 y 32767 para incluirlo en la ROM.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    EditText variable = editText("dato", "Variable de destino");
+                    variable.setSingleLine(true);
+                    new AlertDialog.Builder(this).setTitle("Guardar en variable")
+                            .setView(variable).setNegativeButton("Cancelar", null)
+                            .setPositiveButton("Crear bloque", (ignored, which) -> {
+                                String key = variable.getText().toString().trim();
+                                if (key.isEmpty()) key = "dato";
+                                String reference = table.getId() + "|" + record.getId() + "|" + fields[selectedField];
+                                scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                                        GameEvent.Action.SET_VARIABLE_FROM_TABLE, "A", reference, "", key));
+                                persistProject(); showEditor(4);
+                            }).show();
+                }).show();
+    }
+
+    private void editEventCondition(GameScene scene, GameEvent event) {
+        String[] choices = {"Sin condición", "Bandera activada", "Bandera desactivada",
+                "Variable distinta de cero", "Variable igual a cero", "Hay objetos disponibles"};
+        new AlertDialog.Builder(this).setTitle("Ejecutar bloque cuando…")
+                .setItems(choices, (dialog, selected) -> {
+                    GameEvent.Condition[] conditions = GameEvent.Condition.values();
+                    GameEvent.Condition chosen = conditions[selected];
+                    if (chosen == GameEvent.Condition.NONE) {
+                        event.setCondition(chosen, "");
+                        persistProject(); showEditor(4);
+                        return;
+                    }
+                    EditText key = editText(event.getConditionKey().isEmpty() ? "llave" : event.getConditionKey(),
+                            chosen == GameEvent.Condition.ITEM_AVAILABLE ? "Nombre del objeto" : "Nombre de bandera o variable");
+                    key.setSingleLine(true);
+                    new AlertDialog.Builder(this).setTitle(choices[selected]).setView(key)
+                            .setNegativeButton("Cancelar", null)
+                            .setPositiveButton("Aplicar", (ignored, which) -> {
+                                String name = key.getText().toString().trim();
+                                if (name.isEmpty()) name = "llave";
+                                event.setCondition(chosen, name);
+                                persistProject(); showEditor(4);
+                            }).show();
+                }).show();
     }
 
     private void promptEventVariable(GameScene scene, GameEvent.Action action) {
         LinearLayout form = column();
         EditText name = editText("puntos", "Nombre de variable");
         name.setSingleLine(true);
-        EditText value = editText(action == GameEvent.Action.SET_VARIABLE ? "1" : "1", "Valor numérico");
+        EditText value = editText("1", "Valor numérico · −32768 a 32767");
+        value.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
         value.setSingleLine(true);
         form.addView(name, spaced(0, 4, 0, 8));
         form.addView(value);
@@ -1369,9 +1550,10 @@ public final class MainActivity extends Activity {
                 .setView(form).setNegativeButton("Cancelar", null)
                 .setPositiveButton("Guardar bloque", (dialog, which) -> {
                     String variable = name.getText().toString().trim();
-                    String amount = value.getText().toString().trim();
                     if (variable.isEmpty()) variable = "puntos";
-                    if (amount.isEmpty()) amount = "1";
+                    int numericValue = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE,
+                            number(value.getText().toString(), 1)));
+                    String amount = String.valueOf(numericValue);
                     scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, action, "A", amount, "", variable));
                     persistProject(); showEditor(4);
                 }).show();
@@ -1395,16 +1577,19 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
-    private void promptEventMusic(GameScene scene) {
+    private void promptEventMusic(GameScene scene, int track) {
         GameEvent existing = null;
         for (GameEvent event : scene.getEvents()) {
-            if (event.getAction() == GameEvent.Action.PLAY_MUSIC) { existing = event; break; }
+            if (event.getAction() == GameEvent.Action.PLAY_MUSIC
+                    && event.getObjectId().startsWith(track + ",")) { existing = event; break; }
         }
         String initialTempo = "120";
         String initialNotes = "C4:1,D4:1,E4:1,G4:2";
+        boolean initialLoop = false;
         if (existing != null) {
             String[] current = existing.getValue().split("\\|", 2);
             if (current.length == 2) { initialTempo = current[0]; initialNotes = current[1]; }
+            initialLoop = existing.getObjectId().endsWith(",1");
         }
         final GameEvent existingEvent = existing;
         LinearLayout form = column();
@@ -1414,9 +1599,13 @@ public final class MainActivity extends Activity {
         notes.setMinLines(2);
         notes.setMaxLines(3);
         notes.setGravity(Gravity.TOP | Gravity.START);
+        CheckBox loop = new CheckBox(this);
+        loop.setText("Repetir al terminar"); loop.setTextColor(WHITE); loop.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        loop.setChecked(initialLoop);
         form.addView(tempo, spaced(0, 4, 0, 8));
         form.addView(notes);
         form.addView(text("Escribe hasta 21 notas separadas por coma, por ejemplo C4:1,D4:1,R:1,G4:2. Usa R para silencio; cada número indica pulsos.", 11, MUTED, false), spaced(0, 8, 0, 0));
+        form.addView(loop, spaced(0, 6, 0, 0));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Secuencia musical")
                 .setView(form).setNegativeButton("Cancelar", null)
                 .setPositiveButton("Guardar música", null).create();
@@ -1428,9 +1617,12 @@ public final class MainActivity extends Activity {
                 Toast.makeText(this, "Revisa las notas: tempo 60–240, notas C3–B6, 1–4 pulsos y hasta 21 pasos.", Toast.LENGTH_LONG).show();
                 return;
             }
-            if (existingEvent != null) existingEvent.setValue(encoded);
+            if (existingEvent != null) {
+                existingEvent.setValue(encoded);
+                existingEvent.setObjectId(track + "," + (loop.isChecked() ? "1" : "0"));
+            }
             else scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
-                    GameEvent.Action.PLAY_MUSIC, "", encoded, ""));
+                    GameEvent.Action.PLAY_MUSIC, "", encoded, "", track + "," + (loop.isChecked() ? "1" : "0")));
             persistProject(); showEditor(4); dialog.dismiss();
         }));
         dialog.show();
@@ -1833,16 +2025,36 @@ public final class MainActivity extends Activity {
             case PLAY_TONE: action = "reproducir tono"; break;
             case PLAY_MUSIC: action = "reproducir música"; break;
             case PLAY_SAMPLE: action = "reproducir muestra"; break;
+            case ENABLE_AUTOSAVE: action = "activar guardado automático"; break;
+            case OPEN_INVENTORY: action = "abrir inventario"; break;
+            case OPEN_PARTY: action = "abrir equipo"; break;
+            case SET_VARIABLE_FROM_TABLE: action = "leer dato de tabla"; break;
             default: action = "acción"; break;
         }
-        return trigger + "  →  " + action;
+        String summary = trigger + "  →  " + action;
+        if (event.getCondition() != GameEvent.Condition.NONE) summary += "  ·  " + conditionLabel(event.getCondition()) + " " + event.getConditionKey();
+        return summary;
+    }
+
+    private String conditionLabel(GameEvent.Condition condition) {
+        switch (condition) {
+            case FLAG_TRUE: return "bandera activa:";
+            case FLAG_FALSE: return "bandera inactiva:";
+            case VARIABLE_NONZERO: return "variable distinta de cero:";
+            case VARIABLE_ZERO: return "variable igual a cero:";
+            case ITEM_AVAILABLE: return "objeto disponible:";
+            default: return "siempre";
+        }
     }
 
     private String eventDetail(GameEvent event) {
         if (event.getAction() == GameEvent.Action.PLAY_MUSIC) {
             String[] music = event.getValue().split("\\|", 2);
             int notes = music.length == 2 && !music[1].isEmpty() ? music[1].split(",").length : 0;
-            return music[0] + " BPM · " + notes + " notas";
+            String[] track = event.getObjectId().split(",", 2);
+            String detail = "Pista " + (track.length == 0 || track[0].isEmpty() ? "1" : track[0]);
+            if (track.length > 1 && track[1].equals("1")) detail += " · repetición";
+            return detail + " · " + music[0] + " BPM · " + notes + " notas";
         }
         if (event.getAction() == GameEvent.Action.PLAY_SAMPLE) {
             String[] sample = event.getValue().split(",", 3);
@@ -1853,6 +2065,13 @@ public final class MainActivity extends Activity {
             String[] tone = event.getValue().split(",", 2);
             if (tone.length == 2) return tone[0] + " Hz · " + tone[1] + " cuadros";
         }
+        if (event.getAction() == GameEvent.Action.START_BATTLE) return event.getObjectId() + " · PS/daño: " + event.getValue();
+        if (event.getAction() == GameEvent.Action.GIVE_ITEM) return event.getObjectId() + " ×" + (event.getValue().isEmpty() ? "1" : event.getValue());
+        if (event.getAction() == GameEvent.Action.ADD_CREATURE) return event.getObjectId();
+        if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE) return event.getObjectId() + " ← " + event.getValue();
+        if (event.getAction() == GameEvent.Action.ENABLE_AUTOSAVE) return "Guarda tras eventos y movimiento";
+        if (event.getAction() == GameEvent.Action.OPEN_INVENTORY) return "Muestra los objetos reunidos";
+        if (event.getAction() == GameEvent.Action.OPEN_PARTY) return "Muestra las criaturas reunidas";
         return event.getText().isEmpty() ? event.getValue() : event.getText();
     }
 

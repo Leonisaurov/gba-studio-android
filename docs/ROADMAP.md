@@ -4,20 +4,20 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 
 ## Etapa 1 — Mapa y colisiones de tiles
 
-**Completada.** Atlas de 64 tiles editables de 8×8, mapa por escena de 30×20 celdas, pintura y borrado, transparencia y colisión sólida por tile. El formato v4 guarda mapas y atlas. `ProjectHarness`, `RomHarness` y mGBA confirman persistencia, dibujo y bloqueo de una celda sólida.
+**Completada.** Atlas de 64 tiles editables de 8×8, mapa por escena de 30×20 celdas, pintura y borrado, transparencia, colisión y fricción por tile. El formato v7 migra proyectos anteriores. `ProjectHarness`, `RomHarness` y mGBA confirman persistencia, dibujo y bloqueo de tiles sólidos.
 
 ## Etapa 2 — Eventos ejecutables
 
-**Primera capa implementada y ejecutada en mGBA.** Compila inicio, botón e interacción para diálogos, banderas/variables, mover objetos, cambiar de escena y el bloque explícito `SAVE_GAME`; A cierra cuadros de diálogo después de soltar y volver a pulsar. Al guardar, SRAM conserva escena, posición del primer héroe y hasta 32 valores. `RomHarness` revisa el formato y mGBA ejecuta diálogo, interacción, movimiento, transición y recarga de estado. La app avisa de las acciones no compiladas. Faltan condiciones y más pruebas específicas para banderas.
+**Implementada y ejecutada en mGBA.** El runtime compila eventos de inicio, botón e interacción para diálogos, banderas y variables, condiciones por bandera/variable/objeto, movimiento de objetos, transiciones, combate básico, inventario y equipo, guardado explícito o automático, y lectura de valores numéricos de tablas. Un diálogo requiere soltar y volver a pulsar para cerrarse. SRAM conserva escena, posición del primer héroe y hasta 32 valores. `ProjectHarness`, `RuntimeHarness`, `RomHarness` y `MgbaSystemsHarness` prueban serialización, condiciones, estado, tablas, combate y autosave. El combate ofrece PS, daño fijo y victoria/derrota; no es todavía un sistema Pokémon con movimientos, tipos y varios combatientes.
 
 ## Etapa 3 — Movimiento y animación
 
-**Primera capa implementada y ejecutada en mGBA.** Cada Héroe puede conservar controles cenitales o activar física de plataformas con gravedad, salto A, aceleración/frenado y plataformas unidireccionales; cada objeto admite dos fotogramas de caminata. El arnés mGBA comprueba caída, aterrizaje, salto, movimiento horizontal y alternancia de cuadros. Faltan físicas configurables por tipo de material, clips por dirección/estado y más pruebas de límites y esquinas.
+**Primera capa implementada y ejecutada en mGBA.** Cada Héroe puede conservar controles cenitales o activar física de plataformas con gravedad, salto A, aceleración y plataformas unidireccionales; cada objeto admite dos fotogramas de caminata y el Héroe puede usar sprites base distintos al mirar arriba, izquierda o derecha. Los tiles configuran fricción de 0 (hielo) a 4 (agarre alto). El arnés mGBA comprueba salto, aterrizaje, sprite direccional, aceleración, fricción y cuadros de caminata. Siguen pendientes ciclos de animación separados por dirección/estado, más tipos de material (por ejemplo, rebote) y pruebas automatizadas de esquinas y límites.
 
 ## Etapa 4 — Audio y partidas guardadas
 
-**Primera capa de audio y guardado implementada y ejecutada en mGBA.** Un evento reproduce tonos en el canal 1, secuencias de hasta 21 notas al entrar en una escena y muestras editables de 32 pasos con el canal de onda 3; el arnés recoge PCM de las tres rutas. Guardar partida escribe firma, checksum FNV-1a, escena, posición del héroe y hasta 32 banderas/variables en SRAM de 32 KiB. Al reiniciar, el runtime valida y recupera el estado; el arnés también corrompe un byte y confirma que vuelve a la escena inicial. Siguen pendientes bucles y pistas simultáneas, autosave, inventario persistente y pruebas en un cartucho/emulador Android.
+**Implementada y ejecutada en mGBA.** Dos pistas musicales independientes pueden tocar simultáneamente en los canales cuadrados 1 y 2; cada una admite hasta 21 notas y repetición. También se compilan tonos y muestras editables de 32 pasos en el canal de onda 3, y `MgbaAudioHarness` comprueba PCM. El guardado almacena firma, checksum FNV-1a, escena, posición del héroe y hasta 32 valores en SRAM de 32 KiB. El runtime valida y recupera el estado; los arneses prueban restauración y rechazo de checksum dañado. El equipo e inventario persisten como contadores, pero todavía no tienen acciones de usar/equipar ni base de datos de objetos en la ROM.
 
 ## Etapa 5 — Release y compatibilidad
 
-En curso. Generar ROMs con encabezado válido, ejecutar los arneses Java y mGBA y publicar el APK con el mismo paquete y firma persistente. Mantener en la app una lista explícita de lo que aún no se compila.
+**Verificada para la versión en curso.** Se ejecutan los arneses Java y cinco ROMs de prueba en mGBA, y Android compila con el paquete y la firma persistente de las versiones anteriores. La vista «Probar» abre en memoria los mismos bytes de ROM del exportador. Cada release conserva advertencias de las funciones que no entran en la ROM.

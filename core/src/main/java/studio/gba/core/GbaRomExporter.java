@@ -22,7 +22,7 @@ public final class GbaRomExporter {
     public static final int MAX_TILES = GameProject.MAX_TILES;
     public static final int MAX_MUSIC_NOTES = 21;
     private static final int SCENE_HEADER_SIZE = 8;
-    private static final int OBJECT_SIZE = 120;
+    private static final int OBJECT_SIZE = 216;
     private static final int TRANSITION_SIZE = 4;
     private static final int TILE_DATA_SIZE = 36;
     private static final int EVENT_DATA_SIZE = 80;
@@ -71,20 +71,27 @@ public final class GbaRomExporter {
         List<String> warnings = new ArrayList<>();
         if (project == null) return warnings;
         if (!project.getDataTables().isEmpty()) {
-            warnings.add("Las tablas de datos se conservan en el proyecto editable, pero todavía no se incorporan a la ROM.");
+            warnings.add("La ROM compila los campos numéricos de tablas que se usan con «Leer dato»; texto y registros sin referencia siguen solo en el proyecto.");
         }
         boolean hasVolatileState = false;
         boolean hasSaveEvent = false;
         for (GameScene scene : project.getScenes()) {
             int heroCount = 0;
-            for (GameObject object : scene.getObjects()) if (object.getKind() == GameObject.Kind.HERO) heroCount++;
+            for (GameObject object : scene.getObjects()) {
+                if (object.getKind() == GameObject.Kind.HERO) heroCount++;
+                if (!object.getDirectionalSprites().isEmpty() && !object.getWalkFrames().isEmpty()) {
+                    warnings.add("«" + object.getName() + "» usa sprites direccionales estáticos; los fotogramas compartidos de caminata solo se aplican a direcciones sin dibujo personalizado.");
+                }
+            }
             if (heroCount > 1) warnings.add("En «" + scene.getName() + "» solo se mueve el primer objeto de tipo Héroe.");
             for (GameEvent event : scene.getEvents()) {
                 if (event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
-                        || event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE) {
+                        || event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
+                        || event.getAction() == GameEvent.Action.GIVE_ITEM || event.getAction() == GameEvent.Action.ADD_CREATURE) {
                     hasVolatileState = true;
                 }
-                if (event.getAction() == GameEvent.Action.SAVE_GAME) hasSaveEvent = true;
+                if (event.getAction() == GameEvent.Action.SAVE_GAME
+                        || event.getAction() == GameEvent.Action.ENABLE_AUTOSAVE) hasSaveEvent = true;
                 if (isPortalTransition(scene, event) || isRuntimeEventSupported(scene, project, event)) continue;
                 warnings.add("La ROM aún no ejecuta eventos " + event.getTrigger() + " → " + event.getAction()
                         + " de «" + scene.getName() + "».");
@@ -107,8 +114,7 @@ public final class GbaRomExporter {
                 }
             }
         }
-        if (hasVolatileState && !hasSaveEvent) warnings.add("Las banderas y variables aún son temporales: añade un bloque «Guardar partida» para persistir la escena, la posición del héroe y hasta 32 valores en SRAM.");
-        if (!project.getScenes().isEmpty()) warnings.add("La ROM compila secuencias de hasta 21 notas, muestras GBA de 32 pasos y tonos por evento. La música no se repite automáticamente; siguen pendientes bucles de audio, música editable por pistas, guardado automático, condiciones, tablas de datos, combate e inventario.");
+        if (hasVolatileState && !hasSaveEvent) warnings.add("Las banderas, variables, inventario y equipo son temporales: añade «Guardar partida» o activa «Guardado automático» para persistir la escena, la posición del héroe y hasta 32 valores en SRAM.");
         return warnings;
     }
 
@@ -161,7 +167,7 @@ public final class GbaRomExporter {
             GameTile tile = project.getTiles().get(i);
             int tileOffset = GAME_DATA_OFFSET + 8 + i * TILE_DATA_SIZE;
             write16(rom, tileOffset, gbaColor(tile.getColor()));
-            write16(rom, tileOffset + 2, tile.isSolid() ? 1 : 0);
+            write16(rom, tileOffset + 2, (tile.isSolid() ? 1 : 0) | (tile.getFriction() << 1));
             writeSprite(rom, tileOffset + 4, tile.getSpritePixels());
         }
         for (int i = 0; i < scenes.size(); i++) writeScene(rom, project, scenes, i, scenes.get(i));
@@ -192,10 +198,18 @@ public final class GbaRomExporter {
             write16(rom, objectOffset + 16, object.getGravity());
             write16(rom, objectOffset + 18, object.getJumpStrength());
             write16(rom, objectOffset + 20, object.getAcceleration());
-            write16(rom, objectOffset + 22, object.isPlatformPhysics() ? 1 : 0);
+            int objectFlags = object.isPlatformPhysics() ? 1 : 0;
+            for (GameObject.Direction direction : GameObject.Direction.values()) {
+                if (!object.getDirectionalSprite(direction).isEmpty()) objectFlags |= 1 << (direction.ordinal() + 1);
+            }
+            write16(rom, objectOffset + 22, objectFlags);
             writeSprite(rom, objectOffset + 24, object.getSpritePixels());
             for (int frame = 0; frame < object.getWalkFrames().size(); frame++) {
                 writeSprite(rom, objectOffset + 56 + frame * 32, object.getWalkFrames().get(frame));
+            }
+            for (GameObject.Direction direction : GameObject.Direction.values()) {
+                String pixels = object.getDirectionalSprite(direction);
+                if (!pixels.isEmpty()) writeSprite(rom, objectOffset + 120 + direction.ordinal() * 32, pixels);
             }
         }
         int transitionIndex = 0;
@@ -214,7 +228,7 @@ public final class GbaRomExporter {
         int eventIndex = 0;
         for (GameEvent event : scene.getEvents()) {
             if (isPortalTransition(scene, event) || !isRuntimeEventSupported(scene, project, event)) continue;
-            writeEvent(rom, offset + EVENTS_OFFSET + eventIndex++ * EVENT_DATA_SIZE, scene, scenes, event);
+            writeEvent(rom, offset + EVENTS_OFFSET + eventIndex++ * EVENT_DATA_SIZE, project, scene, scenes, event);
         }
         write16(rom, offset + 6, eventIndex);
     }
@@ -251,6 +265,7 @@ public final class GbaRomExporter {
     }
 
     private static boolean isRuntimeEventSupported(GameScene scene, GameProject project, GameEvent event) {
+        if (event.getCondition() != GameEvent.Condition.NONE && event.getConditionKey().trim().isEmpty()) return false;
         switch (event.getAction()) {
             case SHOW_TEXT:
             case SET_FLAG:
@@ -264,13 +279,33 @@ public final class GbaRomExporter {
                 if (toneParameters(event.getValue()) == null) return false;
                 break;
             case PLAY_MUSIC:
-                if (event.getTrigger() != GameEvent.Trigger.ON_START || musicParameters(event.getValue()) == null) return false;
+                if (event.getTrigger() != GameEvent.Trigger.ON_START || event.getCondition() != GameEvent.Condition.NONE
+                        || musicParameters(event.getValue()) == null || musicTrackFlags(event.getObjectId()) < 0) return false;
                 break;
             case PLAY_SAMPLE:
                 if (event.getTrigger() != GameEvent.Trigger.BUTTON || sampleParameters(event.getValue()) == null) return false;
                 break;
             case GO_TO_SCENE:
                 if (findSceneIndex(project.getScenes(), event.getValue()) < 0) return false;
+                break;
+            case START_BATTLE:
+                if (event.getTrigger() != GameEvent.Trigger.INTERACT || battleParameters(event.getValue()) == null) return false;
+                break;
+            case GIVE_ITEM:
+                if (event.getObjectId().trim().isEmpty() || itemAmount(event.getValue()) < 1) return false;
+                break;
+            case ADD_CREATURE:
+                if (event.getObjectId().trim().isEmpty()) return false;
+                break;
+            case ENABLE_AUTOSAVE:
+                if (event.getTrigger() != GameEvent.Trigger.ON_START) return false;
+                break;
+            case OPEN_INVENTORY:
+            case OPEN_PARTY:
+                if (event.getTrigger() != GameEvent.Trigger.BUTTON) return false;
+                break;
+            case SET_VARIABLE_FROM_TABLE:
+                if (event.getObjectId().trim().isEmpty() || resolveNumericTableValue(project, event.getValue()) == null) return false;
                 break;
             default:
                 return false;
@@ -285,43 +320,144 @@ public final class GbaRomExporter {
         return true;
     }
 
-    private static void writeEvent(byte[] rom, int offset, GameScene scene, List<GameScene> scenes, GameEvent event) {
+    private static void writeEvent(byte[] rom, int offset, GameProject project, GameScene scene,
+                                    List<GameScene> scenes, GameEvent event) {
         rom[offset] = (byte) event.getTrigger().ordinal();
-        rom[offset + 1] = (byte) event.getAction().ordinal();
+        rom[offset + 1] = (byte) (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE
+                ? GameEvent.Action.SET_VARIABLE.ordinal() : event.getAction().ordinal());
         rom[offset + 2] = (byte) buttonMask(event.getTargetId());
         int targetObject = event.getTrigger() == GameEvent.Trigger.INTERACT ? findObjectIndex(scene, event.getTargetId()) : -1;
         int object = event.getAction() == GameEvent.Action.MOVE_OBJECT
-                ? findObjectIndex(scene, event.getObjectId().isEmpty() ? event.getTargetId() : event.getObjectId()) : -1;
+                ? findObjectIndex(scene, event.getObjectId().isEmpty() ? event.getTargetId() : event.getObjectId())
+                : event.getAction() == GameEvent.Action.START_BATTLE ? battleParameters(event.getValue())[2] : -1;
         rom[offset + 3] = (byte) (targetObject < 0 ? 0xFF : targetObject);
         rom[offset + 4] = (byte) (object < 0 ? 0xFF : object);
         int targetScene = event.getAction() == GameEvent.Action.GO_TO_SCENE ? findSceneIndex(scenes, event.getValue()) : -1;
         rom[offset + 5] = (byte) (targetScene < 0 ? 0xFF : targetScene);
-        int[] movement = event.getAction() == GameEvent.Action.MOVE_OBJECT ? delta(event.getValue()) : null;
-        int[] tone = event.getAction() == GameEvent.Action.PLAY_TONE ? toneParameters(event.getValue()) : null;
+        int[] battle = event.getAction() == GameEvent.Action.START_BATTLE ? battleParameters(event.getValue()) : null;
         int[] sample = event.getAction() == GameEvent.Action.PLAY_SAMPLE ? sampleParameters(event.getValue()) : null;
         MusicData music = event.getAction() == GameEvent.Action.PLAY_MUSIC ? musicParameters(event.getValue()) : null;
-        int number = event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
-                ? parseInteger(event.getValue()) : music != null ? music.notes.length
-                : tone != null ? tone[0] : sample != null ? sample[0] : 0;
-        write16(rom, offset + 8, movement == null ? number : movement[0]);
-        write16(rom, offset + 10, movement != null ? movement[1] : music != null ? music.bpm
-                : tone != null ? tone[1] : sample != null ? sample[1] : 0);
-        String key = event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
-                ? event.getValue() : event.getObjectId();
-        write32(rom, offset + 12, hash(key));
+        Integer tableValue = event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE
+                ? resolveNumericTableValue(project, event.getValue()) : null;
+        int[] movement = event.getAction() == GameEvent.Action.MOVE_OBJECT ? delta(event.getValue()) : null;
+        int[] tone = event.getAction() == GameEvent.Action.PLAY_TONE ? toneParameters(event.getValue()) : null;
+        int valueX = 0;
+        int valueY = 0;
+        if (movement != null) { valueX = movement[0]; valueY = movement[1]; }
+        else if (music != null) { valueX = music.notes.length; valueY = music.bpm; }
+        else if (tone != null) { valueX = tone[0]; valueY = tone[1]; }
+        else if (sample != null) { valueX = sample[0]; valueY = sample[1]; }
+        else if (battle != null) { valueX = battle[0]; valueY = battle[1]; }
+        else if (event.getAction() == GameEvent.Action.GIVE_ITEM) valueX = itemAmount(event.getValue());
+        else if (event.getAction() == GameEvent.Action.ADD_CREATURE) valueX = 1;
+        else if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE && tableValue != null) valueX = tableValue;
+        else if (event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE) valueX = parseInteger(event.getValue());
+        write16(rom, offset + 8, valueX);
+        write16(rom, offset + 10, valueY);
+        int condition = event.getCondition().ordinal();
+        int reserved = condition;
+        if (music != null) reserved |= musicTrackFlags(event.getObjectId());
+        write16(rom, offset + 6, reserved);
+        String key = eventUsesActionKey(event.getAction())
+                ? (event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
+                    ? event.getValue() : event.getObjectId()) : "";
+        int actionHash = hash(key);
+        int eventHash = condition == GameEvent.Condition.NONE.ordinal() ? actionHash : hash(event.getConditionKey());
+        write32(rom, offset + 12, eventHash);
+        int dataOffset = offset + 16;
+        boolean actionKeyInText = condition != GameEvent.Condition.NONE.ordinal()
+                && (eventUsesActionKey(event.getAction()) || event.getAction() == GameEvent.Action.START_BATTLE
+                || event.getAction() == GameEvent.Action.PLAY_SAMPLE);
+        if (actionKeyInText) {
+            write32(rom, dataOffset, actionHash);
+            dataOffset += 4;
+        }
         if (event.getAction() == GameEvent.Action.SHOW_TEXT) {
             byte[] text = asciiText(event.getText());
             System.arraycopy(text, 0, rom, offset + 16, Math.min(63, text.length));
         } else if (music != null) {
-            int dataOffset = offset + 16;
             for (int i = 0; i < music.notes.length; i++) {
                 write16(rom, dataOffset + i * 3, music.notes[i][0]);
                 rom[dataOffset + i * 3 + 2] = (byte) music.notes[i][1];
             }
         } else if (sample != null) {
-            int dataOffset = offset + 16;
             for (int i = 0; i < 16; i++) rom[dataOffset + i] = (byte) sample[i + 2];
+        } else if (event.getAction() == GameEvent.Action.GIVE_ITEM || event.getAction() == GameEvent.Action.ADD_CREATURE
+                || event.getAction() == GameEvent.Action.START_BATTLE) {
+            byte[] label = asciiText(event.getObjectId());
+            System.arraycopy(label, 0, rom, dataOffset, Math.min(63, label.length));
         }
+    }
+
+    private static boolean eventUsesActionKey(GameEvent.Action action) {
+        switch (action) {
+            case SET_FLAG:
+            case TOGGLE_FLAG:
+                return true;
+            case SET_VARIABLE:
+            case ADD_VARIABLE:
+            case GIVE_ITEM:
+            case ADD_CREATURE:
+            case SET_VARIABLE_FROM_TABLE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Returns enemy HP, player attack and enemy attack. */
+    private static int[] battleParameters(String value) {
+        if (value == null) return null;
+        String[] parts = value.split(",", -1);
+        if (parts.length != 3) return null;
+        int enemyHp = parseInteger(parts[0]);
+        int playerAttack = parseInteger(parts[1]);
+        int enemyAttack = parseInteger(parts[2]);
+        if (enemyHp < 1 || enemyHp > 99 || playerAttack < 1 || playerAttack > 30
+                || enemyAttack < 1 || enemyAttack > 99) return null;
+        return new int[]{enemyHp, playerAttack, enemyAttack};
+    }
+
+    private static int itemAmount(String value) {
+        if (value == null || value.trim().isEmpty()) return 1;
+        int amount = parseInteger(value);
+        return amount >= 1 && amount <= 99 ? amount : 0;
+    }
+
+    /** Encodes track 1/2 and an optional loop bit, or returns -1 for an invalid configuration. */
+    private static int musicTrackFlags(String value) {
+        if (value == null || value.trim().isEmpty()) return 0;
+        String[] parts = value.split(",", -1);
+        if (parts.length > 2) return -1;
+        String track = parts[0].trim();
+        int flags;
+        if (track.equals("1")) flags = 0;
+        else if (track.equals("2")) flags = 0x0200;
+        else return -1;
+        if (parts.length == 1) return flags;
+        String loop = parts[1].trim();
+        if (loop.equals("1") || loop.equalsIgnoreCase("true")) return flags | 0x0100;
+        if (loop.equals("0") || loop.equalsIgnoreCase("false")) return flags;
+        return -1;
+    }
+
+    private static Integer resolveNumericTableValue(GameProject project, String reference) {
+        if (project == null || reference == null) return null;
+        String[] parts = reference.split("\\|", 3);
+        if (parts.length != 3) return null;
+        for (GameDataTable table : project.getDataTables()) {
+            if (!table.getId().equals(parts[0])) continue;
+            for (GameDataTable.Record record : table.getRecords()) {
+                if (!record.getId().equals(parts[1])) continue;
+                try {
+                    int value = Integer.parseInt(record.get(parts[2]).trim());
+                    return value >= Short.MIN_VALUE && value <= Short.MAX_VALUE ? value : null;
+                } catch (RuntimeException invalid) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     private static int buttonMask(String name) {

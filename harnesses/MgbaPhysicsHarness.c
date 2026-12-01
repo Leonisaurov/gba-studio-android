@@ -17,6 +17,13 @@ static void closeCore(struct mCore* core) {
     core->deinit(core);
 }
 
+static int heroX(const uint32_t* pixels, uint32_t background) {
+    for (int x = 0; x < WIDTH - 16; ++x) {
+        if (pixels[48 * WIDTH + x] != background) return x;
+    }
+    return -1;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) {
         fprintf(stderr, "Uso: MgbaPhysicsHarness archivo.gba\n");
@@ -66,6 +73,36 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    core->setKeys(core, 1u << 5); /* facing left uses its custom sprite */
+    runFrames(core, 4);
+    int foundLeftSprite = 0;
+    for (int y = 48; y < 64; ++y) {
+        for (int x = 0; x < 80; ++x) {
+            uint32_t pixel = pixels[y * WIDTH + x];
+            if (pixel != background && pixel != idleColor) foundLeftSprite = 1;
+        }
+    }
+    if (!foundLeftSprite) {
+        fprintf(stderr, "La cruceta izquierda no seleccionó el sprite direccional propio.\n");
+        closeCore(core);
+        return 1;
+    }
+    core->setKeys(core, 0);
+    runFrames(core, 8);
+
+    core->setKeys(core, 1u << 4); /* avanzar sobre la superficie rugosa */
+    runFrames(core, 8);
+    int positionWithInput = heroX(pixels, background);
+    core->setKeys(core, 0);
+    runFrames(core, 8);
+    int positionAfterRelease = heroX(pixels, background);
+    if (positionWithInput < 0 || positionAfterRelease - positionWithInput > 2) {
+        fprintf(stderr, "La fricción rugosa no detuvo el deslizamiento (entrada=%d suelto=%d).\n",
+                positionWithInput, positionAfterRelease);
+        closeCore(core);
+        return 1;
+    }
+
     core->setKeys(core, 1u << 4); /* caminar a la derecha */
     int moved = 0;
     uint32_t animationColor1 = 0;
@@ -91,6 +128,6 @@ int main(int argc, char** argv) {
     core->setKeys(core, 0);
     runFrames(core, 2);
     closeCore(core);
-    puts("MgbaPhysicsHarness: OK — caída, aterrizaje, salto, aceleración lateral y fotogramas animados en mGBA.");
+    puts("MgbaPhysicsHarness: OK — salto, sprite direccional, fricción de superficie y animación en mGBA.");
     return 0;
 }

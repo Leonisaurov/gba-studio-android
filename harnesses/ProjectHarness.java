@@ -18,6 +18,7 @@ public final class ProjectHarness {
         originalHero.setAcceleration(2);
         originalHero.addWalkFrame("2".repeat(64));
         originalHero.addWalkFrame("3".repeat(64));
+        originalHero.setDirectionalSprite(GameObject.Direction.LEFT, "4".repeat(64));
         GameDataTable creatures = original.getDataTables().get(0);
         GameDataTable.Record ember = creatures.addRecord();
         ember.put("Nombre", "Brasa");
@@ -31,8 +32,10 @@ public final class ProjectHarness {
                 GameEvent.Action.PLAY_MUSIC, "", "120|C4:1,D4:2,R:1", ""));
         original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.PLAY_SAMPLE, "B", "440,8,0123456789ABCDEFEDCBA98765432100", ""));
+        original.getStartScene().getEvents().get(2).setCondition(GameEvent.Condition.FLAG_TRUE, "llave");
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
+        grass.setFriction(4);
         original.getTiles().add(grass);
         original.getStartScene().setTileAt(4, 12, 1);
         ProjectCodec codec = new ProjectCodec();
@@ -42,7 +45,9 @@ public final class ProjectHarness {
         check(restored.getName().equals(original.getName()), "El nombre con Unicode y comillas debe conservarse.");
         check(restored.getTemplate() == GameProject.Template.CREATURE_RPG, "Debe conservarse la plantilla elegida.");
         check(restored.getScenes().size() == 2, "Deben conservarse las escenas del kit RPG.");
-        check(restored.getTiles().size() == 1 && restored.getTiles().get(0).isSolid(), "El atlas de tiles y sus colisiones se guardan en el proyecto.");
+        check(restored.getTiles().size() == 1 && restored.getTiles().get(0).isSolid()
+                        && restored.getTiles().get(0).getFriction() == 4,
+                "El atlas, la colisión y el material de fricción se guardan en el proyecto.");
         check(restored.getStartScene().getTileAt(4, 12) == 1, "El mapa por escena conserva las celdas pintadas.");
         GameScene scene = restored.getStartScene();
         check(scene != null && scene.getObjects().size() == 1, "El kit prepara un personaje editable.");
@@ -54,6 +59,8 @@ public final class ProjectHarness {
                         && restoredHero.getWalkFrames().get(0).equals("2".repeat(64))
                         && restoredHero.getWalkFrames().get(1).equals("3".repeat(64)),
                 "Los fotogramas de caminata se guardan y restauran en orden.");
+        check(restoredHero.getDirectionalSprite(GameObject.Direction.LEFT).equals("4".repeat(64)),
+                "Los sprites direccionales también sobreviven a la serialización del proyecto.");
         String originalSprite = scene.getObjects().get(0).getSpritePixels();
         check(originalSprite.length() == 64 && !originalSprite.equals("0".repeat(64)), "Los personajes reciben un sprite pixelado inicial.");
         scene.getObjects().get(0).setSpritePixels("0123456789ABCDEF".repeat(4));
@@ -69,8 +76,10 @@ public final class ProjectHarness {
         check(restored.getStartScene().getEvents().get(2).getAction() == GameEvent.Action.PLAY_MUSIC
                         && restored.getStartScene().getEvents().get(2).getValue().equals("120|C4:1,D4:2,R:1")
                         && restored.getStartScene().getEvents().get(3).getAction() == GameEvent.Action.PLAY_SAMPLE
-                        && restored.getStartScene().getEvents().get(3).getValue().endsWith("0123456789ABCDEFEDCBA98765432100"),
-                "Las melodías y formas de onda deben conservarse en el proyecto editable.");
+                        && restored.getStartScene().getEvents().get(3).getValue().endsWith("0123456789ABCDEFEDCBA98765432100")
+                        && restored.getStartScene().getEvents().get(2).getCondition() == GameEvent.Condition.FLAG_TRUE
+                        && restored.getStartScene().getEvents().get(2).getConditionKey().equals("llave"),
+                "Las melodías, formas de onda y condiciones deben conservarse en el proyecto editable.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
         check(blank.getStartScene() != null && blank.getScenes().size() == 1 && blank.getStartScene().getObjects().isEmpty() && blank.getStartScene().getEvents().isEmpty(), "Un proyecto en blanco debe abrir una escena sin objetos ni eventos precargados.");
@@ -91,13 +100,23 @@ public final class ProjectHarness {
         versionFourSource.getTiles().add(GameTile.create("Piso"));
         versionFourSource.getStartScene().setTileAt(2, 3, 1);
         String versionFourJson = codec.encode(versionFourSource)
-                .replace("\"formatVersion\":5", "\"formatVersion\":4")
+                .replace("\"formatVersion\":8", "\"formatVersion\":4")
+                .replace(",\"friction\":1", "")
+                .replace(",\"directionSprites\":{}", "")
                 .replace(",\"walkFrames\":[],\"platformPhysics\":false,\"gravity\":1,\"jumpStrength\":6,\"acceleration\":1", "");
         GameProject migratedV4 = codec.decode(versionFourJson);
         check(migratedV4.getStartScene().getObjects().get(0).getWalkFrames().isEmpty()
                         && !migratedV4.getStartScene().getObjects().get(0).isPlatformPhysics()
                         && migratedV4.getStartScene().getTileAt(2, 3) == 1,
                 "Los proyectos v4 conservan mapas y reciben valores base para física y animación.");
+        GameProject frictionV6 = GameProject.blank("Proyecto v6");
+        frictionV6.getTiles().add(GameTile.create("Hielo"));
+        String versionSixJson = codec.encode(frictionV6)
+                .replace("\"formatVersion\":8", "\"formatVersion\":6")
+                .replace(",\"friction\":1", "")
+                .replace(",\"directionSprites\":{}", "");
+        check(codec.decode(versionSixJson).getTiles().get(0).getFriction() == 1,
+                "Los proyectos v6 migran a fricción normal por defecto.");
         GameProject platformer = GameProject.create("Plataformas", GameProject.Template.PLATFORMER);
         GameProject puzzle = GameProject.create("Puzzle", GameProject.Template.PUZZLE);
         check(platformer.getStartScene().getObjects().size() == 2

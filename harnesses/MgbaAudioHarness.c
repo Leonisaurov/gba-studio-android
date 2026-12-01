@@ -62,13 +62,16 @@ static int runAudioFrames(struct mCore* core, int frames, uint16_t keys,
 static int checkMusic(const char* path) {
     struct mCore* core = openCore(path);
     if (!core) return 0;
-    int channelSeen = 0;
+    int channelOneSeen = 0;
+    int channelTwoSeen = 0;
     uint16_t master = 0;
-    int audible = runAudioFrames(core, 12, 0, 0x0001u, &channelSeen, &master);
+    int channelOneAudible = runAudioFrames(core, 12, 0, 0x0001u, &channelOneSeen, &master);
+    int channelTwoAudible = runAudioFrames(core, 60, 0, 0x0002u, &channelTwoSeen, &master);
     closeCore(core);
-    if (!audible || !channelSeen || (master & 0x0080u) == 0) {
-        fprintf(stderr, "La secuencia musical no activó el canal 1 o no produjo PCM (master=%04x active=%d pcm=%d).\n",
-                master, channelSeen, audible);
+    if (!channelOneAudible || !channelOneSeen || !channelTwoAudible || !channelTwoSeen
+            || (master & 0x0082u) != 0x0082u) {
+        fprintf(stderr, "Las pistas no mantuvieron los canales 1 y 2 con PCM (master=%04x ch1=%d/%d ch2=%d/%d).\n",
+                master, channelOneSeen, channelOneAudible, channelTwoSeen, channelTwoAudible);
         return 0;
     }
     return 1;
@@ -114,6 +117,6 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (!checkMusic(argv[1]) || !checkTone(argv[1]) || !checkSample(argv[1])) return 1;
-    puts("MgbaAudioHarness: OK — secuencia musical, tono cuadrado y muestra de onda produjeron PCM en mGBA.");
+    puts("MgbaAudioHarness: OK — dos pistas simultáneas con repetición, tono y muestra produjeron PCM en mGBA.");
     return 0;
 }

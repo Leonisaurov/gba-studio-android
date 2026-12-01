@@ -28,6 +28,8 @@
 #define REG_SOUND1CNT_L (*(volatile uint16_t*) 0x04000060u)
 #define REG_SOUND1CNT_H (*(volatile uint16_t*) 0x04000062u)
 #define REG_SOUND1CNT_X (*(volatile uint16_t*) 0x04000064u)
+#define REG_SOUND2CNT_L (*(volatile uint16_t*) 0x04000068u)
+#define REG_SOUND2CNT_H (*(volatile uint16_t*) 0x0400006Cu)
 #define REG_SOUND3CNT_L (*(volatile uint16_t*) 0x04000070u)
 #define REG_SOUND3CNT_H (*(volatile uint16_t*) 0x04000072u)
 #define REG_SOUND3CNT_X (*(volatile uint16_t*) 0x04000074u)
@@ -42,13 +44,21 @@ enum {
     ACTION_TOGGLE_FLAG = 2,
     ACTION_GO_TO_SCENE = 3,
     ACTION_MOVE_OBJECT = 4,
+    ACTION_START_BATTLE = 5,
+    ACTION_GIVE_ITEM = 6,
+    ACTION_ADD_CREATURE = 7,
     ACTION_SET_VARIABLE = 8,
     ACTION_ADD_VARIABLE = 9,
     ACTION_SAVE_GAME = 10,
     ACTION_PLAY_TONE = 11,
     ACTION_PLAY_MUSIC = 12,
-    ACTION_PLAY_SAMPLE = 13
+    ACTION_PLAY_SAMPLE = 13,
+    ACTION_ENABLE_AUTOSAVE = 14,
+    ACTION_OPEN_INVENTORY = 15,
+    ACTION_OPEN_PARTY = 16
 };
+enum { CONDITION_NONE = 0, CONDITION_FLAG_TRUE = 1, CONDITION_FLAG_FALSE = 2,
+       CONDITION_VARIABLE_NONZERO = 3, CONDITION_VARIABLE_ZERO = 4, CONDITION_ITEM_AVAILABLE = 5 };
 enum {
     KEY_A = 1u << 0,
     KEY_B = 1u << 1,
@@ -75,6 +85,7 @@ struct RomObject {
     uint16_t platformPhysics;
     uint8_t sprite[32];
     uint8_t walkFrames[MAX_WALK_FRAMES][32];
+    uint8_t directionSprites[3][32];
 };
 
 struct SceneObject {
@@ -92,10 +103,13 @@ struct SceneObject {
     uint16_t platformPhysics;
     uint8_t sprite[32];
     uint8_t walkFrames[MAX_WALK_FRAMES][32];
+    uint8_t directionSprites[3][32];
+    uint8_t directionFlags;
     int16_t velocityX;
     int16_t velocityY;
     uint8_t animationFrame;
     uint8_t animationTicks;
+    uint8_t facing;
 };
 
 struct TileData {
@@ -141,9 +155,9 @@ struct GameData {
     struct SceneData scenes[MAX_SCENES];
 };
 
-typedef char RomObjectLayoutMustBe120Bytes[(sizeof(struct RomObject) == 120) ? 1 : -1];
+typedef char RomObjectLayoutMustBe216Bytes[(sizeof(struct RomObject) == 216) ? 1 : -1];
 typedef char SceneEventLayoutMustBe80Bytes[(sizeof(struct SceneEvent) == 80) ? 1 : -1];
-typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 18784) ? 1 : -1];
+typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 31072) ? 1 : -1];
 
 struct RuntimeValue {
     uint32_t keyHash;
@@ -154,6 +168,24 @@ struct MusicPlayer {
     const struct SceneEvent* event;
     unsigned noteIndex;
     unsigned framesLeft;
+    unsigned channel;
+    unsigned loop;
+};
+
+struct BattleState {
+    unsigned active;
+    unsigned playerHp;
+    unsigned playerMaxHp;
+    unsigned enemyHp;
+    unsigned enemyMaxHp;
+    unsigned playerAttack;
+    unsigned enemyAttack;
+    char enemyName[24];
+};
+
+struct RuntimeState {
+    struct MusicPlayer music[2];
+    struct BattleState battle;
 };
 
 struct PersistentSave {
@@ -194,7 +226,18 @@ static const uint16_t SPRITE_PALETTE[16] = {
 static void drawObject(const struct SceneObject* object) {
     if (object->width <= 0 || object->height <= 0) return;
     const uint8_t* sprite = object->sprite;
-    if (object->animationFrame > 0 && object->animationFrame <= object->walkFrameCount
+    int flip = 0;
+    int customDirection = 0;
+    if (object->facing == 1) {
+        if ((object->directionFlags & 2u) != 0) { sprite = object->directionSprites[1]; customDirection = 1; }
+        else flip = 1;
+    } else if (object->facing == 2) {
+        if ((object->directionFlags & 4u) != 0) { sprite = object->directionSprites[2]; customDirection = 1; }
+    } else if (object->facing == 3 && (object->directionFlags & 1u) != 0) {
+        sprite = object->directionSprites[0];
+        customDirection = 1;
+    }
+    if (!customDirection && object->animationFrame > 0 && object->animationFrame <= object->walkFrameCount
             && object->animationFrame <= MAX_WALK_FRAMES) {
         sprite = object->walkFrames[object->animationFrame - 1u];
     }
@@ -202,8 +245,9 @@ static void drawObject(const struct SceneObject* object) {
         int top = object->y + (int) (py * (unsigned) object->height / 8u);
         int bottom = object->y + (int) ((py + 1u) * (unsigned) object->height / 8u);
         for (unsigned px = 0; px < 8; ++px) {
-            unsigned packed = sprite[(py * 8u + px) / 2u];
-            unsigned colorIndex = (px & 1u) ? packed >> 4 : packed & 0x0Fu;
+            unsigned sourceX = flip ? 7u - px : px;
+            unsigned packed = sprite[(py * 8u + sourceX) / 2u];
+            unsigned colorIndex = (sourceX & 1u) ? packed >> 4 : packed & 0x0Fu;
             if (colorIndex == 0) continue;
             int left = object->x + (int) (px * (unsigned) object->width / 8u);
             int right = object->x + (int) ((px + 1u) * (unsigned) object->width / 8u);
@@ -289,6 +333,60 @@ static void drawMessage(const char* text) {
     }
 }
 
+static unsigned appendText(char* output, unsigned length, unsigned limit, const char* input) {
+    if (input == 0) return length;
+    for (unsigned i = 0; input[i] != '\0' && length + 1u < limit; ++i) output[length++] = input[i];
+    output[length] = '\0';
+    return length;
+}
+
+static unsigned appendNumber(char* output, unsigned length, unsigned limit, unsigned value) {
+    char digits[10];
+    unsigned count = 0;
+    do {
+        digits[count++] = (char) ('0' + value % 10u);
+        value /= 10u;
+    } while (value != 0 && count < sizeof(digits));
+    while (count > 0 && length + 1u < limit) output[length++] = digits[--count];
+    output[length] = '\0';
+    return length;
+}
+
+static void drawBattle(const struct BattleState* battle) {
+    drawColorRectangle(13, 15, 214, 82, 0x1C64);
+    drawColorRectangle(16, 18, 208, 76, 0x0000);
+    drawColorRectangle(20, 24, 200, 2, 0x26FF);
+    drawColorRectangle(20, 88, 200, 2, 0x26FF);
+    unsigned enemyWidth = 176;
+    unsigned enemyFill = 0;
+    for (unsigned pixel = 1; pixel <= enemyWidth; ++pixel) {
+        if (battle->enemyHp * enemyWidth >= battle->enemyMaxHp * pixel) ++enemyFill;
+    }
+    drawColorRectangle(32, 48, (int) enemyWidth, 5, 0x38EA);
+    drawColorRectangle(32, 48, (int) enemyFill, 5, battle->enemyHp * 3u > battle->enemyMaxHp ? 0x2CF5 : 0x2165);
+    unsigned playerWidth = 176;
+    unsigned playerFill = 0;
+    for (unsigned pixel = 1; pixel <= playerWidth; ++pixel) {
+        if (battle->playerHp * playerWidth >= battle->playerMaxHp * pixel) ++playerFill;
+    }
+    drawColorRectangle(32, 69, (int) playerWidth, 5, 0x38EA);
+    drawColorRectangle(32, 69, (int) playerFill, 5, battle->playerHp * 3u > battle->playerMaxHp ? 0x2CF5 : 0x2165);
+    char line[64];
+    unsigned length = 0;
+    line[0] = '\0';
+    length = appendText(line, length, sizeof(line), battle->enemyName);
+    length = appendText(line, length, sizeof(line), " ENEMIGO ");
+    length = appendNumber(line, length, sizeof(line), battle->enemyHp);
+    length = appendText(line, length, sizeof(line), "/");
+    length = appendNumber(line, length, sizeof(line), battle->enemyMaxHp);
+    length = appendText(line, length, sizeof(line), " TU ");
+    length = appendNumber(line, length, sizeof(line), battle->playerHp);
+    length = appendText(line, length, sizeof(line), "/");
+    length = appendNumber(line, length, sizeof(line), battle->playerMaxHp);
+    appendText(line, length, sizeof(line), " A ATACA B HUIR");
+    drawMessage(line);
+}
+
 static void restoreHeroUnderlay(const struct GameData* game, const struct SceneData* scene,
                                 const struct SceneObject* objects,
                                 unsigned count, unsigned heroIndex, int x, int y,
@@ -358,6 +456,18 @@ static int collidesWithWorld(const struct GameData* game, const struct SceneData
     return 0;
 }
 
+static unsigned surfaceFriction(const struct GameData* game, const struct SceneData* scene,
+                                const struct SceneObject* hero) {
+    int column = (hero->x + hero->width / 2) / 8;
+    int row = (hero->y + hero->height) / 8;
+    if (row >= TILE_MAP_H) row = TILE_MAP_H - 1;
+    if (column < 0 || column >= TILE_MAP_W || row < 0 || row >= TILE_MAP_H) return 1;
+    unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
+    if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return 1;
+    unsigned friction = (game->tiles[tileIndex - 1u].flags >> 1) & 7u;
+    return friction > 4u ? 4u : friction;
+}
+
 static void loadScene(const struct GameData* game, unsigned index,
                       struct SceneObject* objects, unsigned* count,
                       unsigned* heroIndex) {
@@ -378,15 +488,22 @@ static void loadScene(const struct GameData* game, unsigned index,
         objects[i].gravity = source->gravity;
         objects[i].jumpStrength = source->jumpStrength;
         objects[i].acceleration = source->acceleration;
-        objects[i].platformPhysics = source->platformPhysics;
+        objects[i].platformPhysics = source->platformPhysics & 1u;
+        objects[i].directionFlags = (uint8_t) ((source->platformPhysics >> 1) & 7u);
         for (unsigned p = 0; p < sizeof(objects[i].sprite); ++p) objects[i].sprite[p] = source->sprite[p];
         for (unsigned frame = 0; frame < MAX_WALK_FRAMES; ++frame) {
             for (unsigned p = 0; p < 32; ++p) objects[i].walkFrames[frame][p] = source->walkFrames[frame][p];
+        }
+        for (unsigned direction = 0; direction < 3; ++direction) {
+            for (unsigned p = 0; p < 32; ++p) {
+                objects[i].directionSprites[direction][p] = source->directionSprites[direction][p];
+            }
         }
         objects[i].velocityX = 0;
         objects[i].velocityY = 0;
         objects[i].animationFrame = 0;
         objects[i].animationTicks = 0;
+        objects[i].facing = 0;
         if (*heroIndex == MAX_OBJECTS && objects[i].kind == OBJECT_HERO) *heroIndex = i;
     }
 }
@@ -434,9 +551,10 @@ static void savePersistentGame(unsigned sceneIndex, const struct SceneObject* ob
     for (unsigned i = 0; i < 4; ++i) SRAM[i] = bytes[i];
 }
 
-static void playTone(struct MusicPlayer* music, unsigned frequencyRegister, unsigned durationFrames) {
+static void playTone(struct RuntimeState* state, unsigned frequencyRegister, unsigned durationFrames) {
     if (frequencyRegister == 0 || frequencyRegister > 2047 || durationFrames == 0) return;
-    music->event = 0;
+    state->music[0].event = 0;
+    state->music[0].framesLeft = 0;
     unsigned lengthUnits = durationFrames * 4u;
     if (lengthUnits > 64) lengthUnits = 64;
     REG_SOUNDCNT_X = 0x0080;
@@ -447,59 +565,83 @@ static void playTone(struct MusicPlayer* music, unsigned frequencyRegister, unsi
     REG_SOUND1CNT_X = (uint16_t) (0xC000u | (frequencyRegister & 0x07FFu));
 }
 
-static void stopMusic(struct MusicPlayer* music) {
-    music->event = 0;
-    music->noteIndex = 0;
-    music->framesLeft = 0;
-    REG_SOUND1CNT_H = 0x0080u;
+static void muteMusicTrack(const struct MusicPlayer* music) {
+    if (music->channel == 2) REG_SOUND2CNT_L = 0x0080u;
+    else REG_SOUND1CNT_H = 0x0080u;
 }
 
-static void startMusic(struct MusicPlayer* music, const struct SceneEvent* event) {
+static void stopMusic(struct RuntimeState* state) {
+    for (unsigned i = 0; i < 2; ++i) {
+        state->music[i].event = 0;
+        state->music[i].noteIndex = 0;
+        state->music[i].framesLeft = 0;
+        state->music[i].channel = i + 1u;
+    }
+    REG_SOUND1CNT_H = 0x0080u;
+    REG_SOUND2CNT_L = 0x0080u;
+}
+
+static void startMusic(struct RuntimeState* state, const struct SceneEvent* event) {
     unsigned count = (unsigned) event->valueX;
     if (count == 0 || count > MAX_MUSIC_NOTES) return;
     REG_SOUNDCNT_X = 0x0080u;
-    REG_SOUNDCNT_L = 0x1177u;
+    REG_SOUNDCNT_L = 0x3377u;
     REG_SOUNDCNT_H = 0x0002u;
+    unsigned channel = (event->reserved & 0x0200u) != 0 ? 2u : 1u;
+    struct MusicPlayer* music = &state->music[channel - 1u];
     music->event = event;
     music->noteIndex = 0;
     music->framesLeft = 0;
+    music->channel = channel;
+    music->loop = (event->reserved & 0x0100u) != 0;
 }
 
-static void updateMusic(struct MusicPlayer* music) {
-    if (music->event == 0) return;
-    if (music->framesLeft > 0) {
-        --music->framesLeft;
-        if (music->framesLeft > 0) return;
+static void updateMusic(struct RuntimeState* state) {
+    for (unsigned track = 0; track < 2; ++track) {
+        struct MusicPlayer* music = &state->music[track];
+        if (music->event == 0) continue;
+        if (music->framesLeft > 0) {
+            --music->framesLeft;
+            if (music->framesLeft > 0) continue;
+        }
+        unsigned count = (unsigned) music->event->valueX;
+        if (music->noteIndex >= count || music->noteIndex >= MAX_MUSIC_NOTES) {
+            if (music->loop) music->noteIndex = 0;
+            else {
+                music->event = 0;
+                muteMusicTrack(music);
+                continue;
+            }
+        }
+        unsigned dataOffset = music->noteIndex * 3u;
+        const uint8_t* data = (const uint8_t*) music->event->text;
+        unsigned frequencyRegister = (unsigned) data[dataOffset]
+                | ((unsigned) data[dataOffset + 1u] << 8);
+        unsigned frames = data[dataOffset + 2u];
+        if (frames == 0) frames = 1;
+        music->framesLeft = frames;
+        ++music->noteIndex;
+        if (frequencyRegister == 0) {
+            muteMusicTrack(music);
+            continue;
+        }
+        REG_SOUNDCNT_X = 0x0080u;
+        REG_SOUNDCNT_L = 0x3377u;
+        REG_SOUNDCNT_H = 0x0002u;
+        if (music->channel == 2) {
+            REG_SOUND2CNT_L = 0xF080u;
+            REG_SOUND2CNT_H = (uint16_t) (0x8000u | (frequencyRegister & 0x07FFu));
+        } else {
+            REG_SOUND1CNT_L = 0;
+            REG_SOUND1CNT_H = 0xF080u;
+            REG_SOUND1CNT_X = (uint16_t) (0x8000u | (frequencyRegister & 0x07FFu));
+        }
     }
-    unsigned count = (unsigned) music->event->valueX;
-    if (music->noteIndex >= count || music->noteIndex >= MAX_MUSIC_NOTES) {
-        stopMusic(music);
-        return;
-    }
-    unsigned dataOffset = music->noteIndex * 3u;
-    const uint8_t* data = (const uint8_t*) music->event->text;
-    unsigned frequencyRegister = (unsigned) data[dataOffset]
-            | ((unsigned) data[dataOffset + 1u] << 8);
-    unsigned frames = data[dataOffset + 2u];
-    if (frames == 0) frames = 1;
-    music->framesLeft = frames;
-    ++music->noteIndex;
-    if (frequencyRegister == 0) {
-        REG_SOUND1CNT_H = 0x0080u;
-        return;
-    }
-    REG_SOUNDCNT_X = 0x0080u;
-    REG_SOUNDCNT_L = 0x1177u;
-    REG_SOUNDCNT_H = 0x0002u;
-    REG_SOUND1CNT_L = 0;
-    REG_SOUND1CNT_H = 0xF080u;
-    REG_SOUND1CNT_X = (uint16_t) (0x8000u | (frequencyRegister & 0x07FFu));
 }
 
-static void playSample(struct MusicPlayer* music, unsigned frequencyRegister, unsigned durationFrames,
+static void playSample(struct RuntimeState* state, unsigned frequencyRegister, unsigned durationFrames,
                        const char* packedSamples) {
     if (frequencyRegister == 0 || frequencyRegister > 2047 || durationFrames == 0) return;
-    music->event = 0;
     REG_SOUNDCNT_X = 0x0080u;
     REG_SOUNDCNT_L = 0x4477u;
     REG_SOUNDCNT_H = 0;
@@ -529,7 +671,142 @@ static struct RuntimeValue* runtimeValue(struct RuntimeValue* values, uint32_t k
     return empty;
 }
 
-static int applyEvent(const struct GameData* game, struct MusicPlayer* music, unsigned* sceneIndex,
+static uint32_t hashText(const char* text) {
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; text[i] != '\0'; ++i) hash = (hash ^ (uint8_t) text[i]) * 16777619u;
+    return hash == 0 ? 1 : hash;
+}
+
+static uint32_t actionKeyHash(const struct SceneEvent* event) {
+    if ((event->reserved & 0x00FFu) == CONDITION_NONE) return event->keyHash;
+    const uint8_t* bytes = (const uint8_t*) event->text;
+    return (uint32_t) bytes[0] | ((uint32_t) bytes[1] << 8)
+            | ((uint32_t) bytes[2] << 16) | ((uint32_t) bytes[3] << 24);
+}
+
+static int conditionMatches(const struct SceneEvent* event, const struct RuntimeValue* values) {
+    unsigned condition = event->reserved & 0x00FFu;
+    if (condition == CONDITION_NONE) return 1;
+    const struct RuntimeValue* match = 0;
+    for (unsigned i = 0; i < MAX_RUNTIME_VALUES; ++i) {
+        if (values[i].keyHash == event->keyHash) { match = &values[i]; break; }
+    }
+    int32_t value = match == 0 ? 0 : match->value;
+    if (condition == CONDITION_FLAG_TRUE || condition == CONDITION_VARIABLE_NONZERO) return value != 0;
+    if (condition == CONDITION_FLAG_FALSE || condition == CONDITION_VARIABLE_ZERO) return value == 0;
+    if (condition == CONDITION_ITEM_AVAILABLE) return value > 0;
+    return 0;
+}
+
+static const char* eventLabel(const struct SceneEvent* event) {
+    return event->text + (((event->reserved & 0x00FFu) == CONDITION_NONE) ? 0 : 4);
+}
+
+static void drawCollection(const struct GameData* game, struct RuntimeValue* values,
+                           uint8_t itemAction, int* messageOpen) {
+    char summary[64];
+    uint32_t seen[MAX_RUNTIME_VALUES];
+    unsigned seenCount = 0;
+    unsigned length = 0;
+    summary[0] = '\0';
+    length = appendText(summary, length, sizeof(summary), itemAction == 6 ? "OBJETOS: " : "EQUIPO: ");
+    for (unsigned sceneIndex = 0; sceneIndex < game->sceneCount && sceneIndex < MAX_SCENES; ++sceneIndex) {
+        const struct SceneData* scene = &game->scenes[sceneIndex];
+        unsigned eventCount = scene->eventCount > MAX_EVENTS ? MAX_EVENTS : scene->eventCount;
+        for (unsigned eventIndex = 0; eventIndex < eventCount; ++eventIndex) {
+            const struct SceneEvent* event = &scene->events[eventIndex];
+            if (event->action != itemAction) continue;
+            uint32_t key = actionKeyHash(event);
+            int duplicate = 0;
+            for (unsigned i = 0; i < seenCount; ++i) if (seen[i] == key) duplicate = 1;
+            if (duplicate) continue;
+            if (seenCount < MAX_RUNTIME_VALUES) seen[seenCount++] = key;
+            struct RuntimeValue* value = runtimeValue(values, key, 0);
+            if (value == 0 || value->value <= 0) continue;
+            if (length > 9u) length = appendText(summary, length, sizeof(summary), ", ");
+            length = appendText(summary, length, sizeof(summary), eventLabel(event));
+            length = appendText(summary, length, sizeof(summary), " X");
+            length = appendNumber(summary, length, sizeof(summary), (unsigned) value->value);
+            if (length >= 58u) break;
+        }
+        if (length >= 58u) break;
+    }
+    if (length == 9u || length == 8u) appendText(summary, length, sizeof(summary), "VACIO");
+    drawMessage(summary);
+    *messageOpen = 1;
+}
+
+static void saveIfAutosave(const struct GameData* game, unsigned sceneIndex,
+                           const struct SceneObject* objects, unsigned count, unsigned heroIndex,
+                           struct RuntimeValue* values) {
+    struct RuntimeValue* enabled = runtimeValue(values, hashText("AUTOSAVE"), 0);
+    if (enabled != 0 && enabled->value != 0) {
+        savePersistentGame(sceneIndex, objects, count, heroIndex, values);
+    }
+}
+
+static void startBattle(struct RuntimeState* state, struct RuntimeValue* values,
+                        const struct SceneEvent* event) {
+    struct BattleState* battle = &state->battle;
+    battle->active = 1;
+    battle->enemyMaxHp = (unsigned) event->valueX;
+    if (battle->enemyMaxHp == 0 || battle->enemyMaxHp > 99) battle->enemyMaxHp = 12;
+    battle->enemyHp = battle->enemyMaxHp;
+    battle->playerMaxHp = 20;
+    struct RuntimeValue* playerHp = runtimeValue(values, hashText("PLAYERHP"), 1);
+    if (playerHp == 0 || playerHp->value <= 0 || playerHp->value > 99) {
+        if (playerHp != 0) playerHp->value = (int32_t) battle->playerMaxHp;
+        battle->playerHp = battle->playerMaxHp;
+    } else {
+        battle->playerHp = (unsigned) playerHp->value;
+        battle->playerMaxHp = playerHp->value > 20 ? (unsigned) playerHp->value : 20u;
+    }
+    battle->playerAttack = event->valueY > 0 ? (unsigned) event->valueY : 4u;
+    if (battle->playerAttack > 30u) battle->playerAttack = 30u;
+    battle->enemyAttack = event->objectIndex > 0 && event->objectIndex < 100 ? event->objectIndex : 2u;
+    const char* label = eventLabel(event);
+    unsigned i = 0;
+    for (; i + 1u < sizeof(battle->enemyName) && label[i] != '\0'; ++i) battle->enemyName[i] = label[i];
+    battle->enemyName[i] = '\0';
+    drawBattle(battle);
+}
+
+static void battleAction(struct RuntimeState* state, struct RuntimeValue* values,
+                         const struct GameData* game, unsigned sceneIndex,
+                         struct SceneObject* objects, unsigned count, unsigned heroIndex,
+                         uint16_t key, int* messageOpen) {
+    struct BattleState* battle = &state->battle;
+    if (!battle->active) return;
+    if (key == KEY_B) {
+        battle->active = 0;
+        drawScene(game, sceneIndex, objects, count);
+        return;
+    }
+    if (key != KEY_A) return;
+    if (battle->enemyHp > battle->playerAttack) battle->enemyHp -= battle->playerAttack;
+    else battle->enemyHp = 0;
+    if (battle->enemyHp == 0) {
+        struct RuntimeValue* wins = runtimeValue(values, hashText("VICTORIAS"), 1);
+        if (wins != 0) ++wins->value;
+        battle->active = 0;
+        drawMessage("VICTORIA");
+        *messageOpen = 1;
+        return;
+    }
+    if (battle->playerHp > battle->enemyAttack) battle->playerHp -= battle->enemyAttack;
+    else battle->playerHp = 0;
+    struct RuntimeValue* playerHp = runtimeValue(values, hashText("PLAYERHP"), 1);
+    if (playerHp != 0) playerHp->value = (int32_t) battle->playerHp;
+    if (battle->playerHp == 0) {
+        battle->active = 0;
+        drawMessage("DERROTA");
+        *messageOpen = 1;
+        return;
+    }
+    drawBattle(battle);
+}
+
+static int applyEvent(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
                       struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                       struct RuntimeValue* values, int* messageOpen,
                       const struct SceneEvent* event) {
@@ -537,20 +814,34 @@ static int applyEvent(const struct GameData* game, struct MusicPlayer* music, un
         drawMessage(event->text);
         *messageOpen = 1;
     } else if (event->action == ACTION_SET_FLAG || event->action == ACTION_TOGGLE_FLAG) {
-        struct RuntimeValue* value = runtimeValue(values, event->keyHash, 1);
+        struct RuntimeValue* value = runtimeValue(values, actionKeyHash(event), 1);
         if (value != 0) value->value = event->action == ACTION_SET_FLAG ? 1 : !value->value;
     } else if (event->action == ACTION_SET_VARIABLE || event->action == ACTION_ADD_VARIABLE) {
-        struct RuntimeValue* value = runtimeValue(values, event->keyHash, 1);
+        struct RuntimeValue* value = runtimeValue(values, actionKeyHash(event), 1);
         if (value != 0) value->value = event->action == ACTION_SET_VARIABLE
                 ? event->valueX : value->value + event->valueX;
     } else if (event->action == ACTION_SAVE_GAME) {
         savePersistentGame(*sceneIndex, objects, *count, *heroIndex, values);
     } else if (event->action == ACTION_PLAY_TONE) {
-        playTone(music, (unsigned) event->valueX, (unsigned) event->valueY);
+        playTone(state, (unsigned) event->valueX, (unsigned) event->valueY);
     } else if (event->action == ACTION_PLAY_MUSIC) {
-        startMusic(music, event);
+        startMusic(state, event);
     } else if (event->action == ACTION_PLAY_SAMPLE) {
-        playSample(music, (unsigned) event->valueX, (unsigned) event->valueY, event->text);
+        playSample(state, (unsigned) event->valueX, (unsigned) event->valueY, eventLabel(event));
+    } else if (event->action == ACTION_START_BATTLE) {
+        startBattle(state, values, event);
+        return 2;
+    } else if (event->action == ACTION_GIVE_ITEM || event->action == ACTION_ADD_CREATURE) {
+        struct RuntimeValue* count = runtimeValue(values, actionKeyHash(event), 1);
+        if (count != 0) count->value += event->valueX > 0 ? event->valueX : 1;
+    } else if (event->action == ACTION_ENABLE_AUTOSAVE) {
+        struct RuntimeValue* autosave = runtimeValue(values, hashText("AUTOSAVE"), 1);
+        if (autosave != 0) autosave->value = 1;
+        saveIfAutosave(game, *sceneIndex, objects, *count, *heroIndex, values);
+    } else if (event->action == ACTION_OPEN_INVENTORY) {
+        drawCollection(game, values, 6, messageOpen);
+    } else if (event->action == ACTION_OPEN_PARTY) {
+        drawCollection(game, values, 7, messageOpen);
     } else if (event->action == ACTION_MOVE_OBJECT) {
         if (event->objectIndex >= *count) return 0;
         struct SceneObject* object = &objects[event->objectIndex];
@@ -577,7 +868,7 @@ static int applyEvent(const struct GameData* game, struct MusicPlayer* music, un
     return 0;
 }
 
-static int runEvents(const struct GameData* game, struct MusicPlayer* music, unsigned* sceneIndex,
+static int runEvents(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
                      struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                      struct RuntimeValue* values, int* messageOpen,
                      unsigned trigger, uint16_t pressedKeys, int interactObject) {
@@ -587,22 +878,25 @@ static int runEvents(const struct GameData* game, struct MusicPlayer* music, uns
     for (unsigned i = 0; i < eventCount; ++i) {
         const struct SceneEvent* event = &scene->events[i];
         if (event->trigger != trigger) continue;
+        if (!conditionMatches(event, values)) continue;
         if (trigger == EVENT_BUTTON && (event->buttonMask & pressedKeys) == 0) continue;
         if (trigger == EVENT_INTERACT && event->targetObject != 0xFF
                 && event->targetObject != (unsigned) interactObject) continue;
-        if (applyEvent(game, music, sceneIndex, objects, count, heroIndex, values, messageOpen, event)) return 1;
+        int result = applyEvent(game, state, sceneIndex, objects, count, heroIndex, values, messageOpen, event);
+        if (result != 0) return result;
         if (*messageOpen) return 0;
     }
     return 0;
 }
 
-static void runStartEvents(const struct GameData* game, struct MusicPlayer* music, unsigned* sceneIndex,
+static void runStartEvents(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
                            struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                            struct RuntimeValue* values, int* messageOpen) {
-    stopMusic(music);
+    stopMusic(state);
     for (unsigned chained = 0; chained < MAX_SCENES; ++chained) {
-        if (!runEvents(game, music, sceneIndex, objects, count, heroIndex, values, messageOpen,
-                       EVENT_ON_START, 0, -1)) return;
+        int result = runEvents(game, state, sceneIndex, objects, count, heroIndex, values, messageOpen,
+                               EVENT_ON_START, 0, -1);
+        if (result == 0 || result == 2) return;
     }
 }
 
@@ -615,7 +909,14 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
     int oldX = hero->x;
     int oldY = hero->y;
     uint8_t oldFrame = hero->animationFrame;
+    uint8_t oldFacing = hero->facing;
     int dx = ((keys & KEY_RIGHT) != 0) - ((keys & KEY_LEFT) != 0);
+    int dy = 0;
+    if (!hero->platformPhysics) dy = ((keys & KEY_DOWN) != 0) - ((keys & KEY_UP) != 0);
+    if (dx < 0) hero->facing = 1;
+    else if (dx > 0) hero->facing = 2;
+    else if (dy < 0) hero->facing = 3;
+    else if (dy > 0) hero->facing = 0;
 
     if (hero->platformPhysics) {
         int maximum = hero->speed > 0 ? hero->speed : 1;
@@ -625,10 +926,12 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
             if (hero->velocityX > maximum) hero->velocityX = (int16_t) maximum;
             if (hero->velocityX < -maximum) hero->velocityX = (int16_t) -maximum;
         } else if (hero->velocityX > 0) {
-            hero->velocityX -= acceleration;
+            unsigned friction = surfaceFriction(game, scene, hero);
+            hero->velocityX -= (int16_t) (acceleration * friction);
             if (hero->velocityX < 0) hero->velocityX = 0;
         } else if (hero->velocityX < 0) {
-            hero->velocityX += acceleration;
+            unsigned friction = surfaceFriction(game, scene, hero);
+            hero->velocityX += (int16_t) (acceleration * friction);
             if (hero->velocityX > 0) hero->velocityX = 0;
         }
 
@@ -673,7 +976,6 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
             hero->velocityY = 0;
         }
     } else {
-        int dy = ((keys & KEY_DOWN) != 0) - ((keys & KEY_UP) != 0);
         int speed = hero->speed > 0 ? hero->speed : 1;
         int x = hero->x + dx * speed;
         int y = hero->y + dy * speed;
@@ -689,7 +991,7 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
         hero->y = (int16_t) y;
     }
 
-    if (hero->walkFrameCount > 0 && dx != 0 && oldX != hero->x) {
+    if (hero->walkFrameCount > 0 && ((dx != 0 && oldX != hero->x) || (dy != 0 && oldY != hero->y))) {
         if (++hero->animationTicks >= 6) {
             hero->animationTicks = 0;
             hero->animationFrame = hero->animationFrame >= hero->walkFrameCount
@@ -700,14 +1002,14 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
         hero->animationFrame = 0;
     }
 
-    if (oldX != hero->x || oldY != hero->y || oldFrame != hero->animationFrame) {
+    if (oldX != hero->x || oldY != hero->y || oldFrame != hero->animationFrame || oldFacing != hero->facing) {
         restoreHeroUnderlay(game, scene, objects, count, heroIndex,
                 oldX, oldY, hero->width, hero->height);
         drawObject(hero);
     }
 }
 
-static int runInteractionEvents(const struct GameData* game, struct MusicPlayer* music, unsigned* sceneIndex,
+static int runInteractionEvents(const struct GameData* game, struct RuntimeState* state, unsigned* sceneIndex,
                                 struct SceneObject* objects, unsigned* count, unsigned* heroIndex,
                                 struct RuntimeValue* values, int* messageOpen) {
     if (*heroIndex == MAX_OBJECTS) return 0;
@@ -717,12 +1019,14 @@ static int runInteractionEvents(const struct GameData* game, struct MusicPlayer*
     for (unsigned i = 0; i < eventCount; ++i) {
         const struct SceneEvent* event = &scene->events[i];
         if (event->trigger != EVENT_INTERACT) continue;
+        if (!conditionMatches(event, values)) continue;
         int targetOverlapped = event->targetObject == 0xFF;
         if (!targetOverlapped && event->targetObject < *count) {
             targetOverlapped = overlaps(&objects[*heroIndex], &objects[event->targetObject]);
         }
         if (!targetOverlapped) continue;
-        if (applyEvent(game, music, sceneIndex, objects, count, heroIndex, values, messageOpen, event)) return 1;
+        int result = applyEvent(game, state, sceneIndex, objects, count, heroIndex, values, messageOpen, event);
+        if (result != 0) return result;
         if (*messageOpen) return 0;
     }
     return 0;
@@ -733,7 +1037,15 @@ void _start(void) {
     const struct GameData* game = GBA_ROM_GAME;
     struct SceneObject objects[MAX_OBJECTS];
     struct RuntimeValue values[MAX_RUNTIME_VALUES];
-    struct MusicPlayer music = {0, 0, 0};
+    struct RuntimeState state;
+    for (unsigned track = 0; track < 2; ++track) {
+        state.music[track].event = 0;
+        state.music[track].noteIndex = 0;
+        state.music[track].framesLeft = 0;
+        state.music[track].channel = track + 1u;
+        state.music[track].loop = 0;
+    }
+    state.battle.active = 0;
     int messageOpen = 0;
     int messageReadyToDismiss = 0;
     for (unsigned i = 0; i < MAX_RUNTIME_VALUES; ++i) {
@@ -760,12 +1072,13 @@ void _start(void) {
 
     REG_DISPCNT = 0x0403;
     drawScene(game, sceneIndex, objects, count);
-    runStartEvents(game, &music, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+    runStartEvents(game, &state, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+    saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
 
     uint16_t previousKeys = 0;
     for (;;) {
         waitForVBlank();
-        updateMusic(&music);
+        updateMusic(&state);
         uint16_t keys = (uint16_t) (~REG_KEYINPUT) & 0x03FF;
         uint16_t newlyPressed = keys & (uint16_t) ~previousKeys;
         previousKeys = keys;
@@ -778,24 +1091,38 @@ void _start(void) {
             }
             continue;
         }
+        if (state.battle.active) {
+            if ((newlyPressed & (KEY_A | KEY_B)) != 0) {
+                battleAction(&state, values, game, sceneIndex, objects, count, heroIndex,
+                        (newlyPressed & KEY_B) != 0 ? KEY_B : KEY_A, &messageOpen);
+                saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
+            }
+            continue;
+        }
         if (newlyPressed != 0) {
-            int changedScene = runEvents(game, &music, &sceneIndex, objects, &count, &heroIndex,
+            int result = runEvents(game, &state, &sceneIndex, objects, &count, &heroIndex,
                     values, &messageOpen, EVENT_BUTTON, newlyPressed, -1);
-            if (changedScene) {
-                runStartEvents(game, &music, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+            if (result == 1) {
+                runStartEvents(game, &state, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
                 continue;
             }
+            if (result == 2) { saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values); continue; }
+            saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
             if (messageOpen) continue;
         }
         if ((newlyPressed & KEY_A) != 0) {
-            int changedScene = 0;
+            int result = 0;
             if (heroIndex != MAX_OBJECTS) {
-                changedScene = runInteractionEvents(game, &music, &sceneIndex, objects, &count, &heroIndex,
+                result = runInteractionEvents(game, &state, &sceneIndex, objects, &count, &heroIndex,
                         values, &messageOpen);
-                if (changedScene) {
-                    runStartEvents(game, &music, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                if (result == 1) {
+                    runStartEvents(game, &state, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                    saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
                     continue;
                 }
+                if (result == 2) { saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values); continue; }
+                saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
                 if (messageOpen) continue;
                 const struct SceneData* scene = &game->scenes[sceneIndex];
                 for (unsigned i = 0; i < count; ++i) {
@@ -806,20 +1133,26 @@ void _start(void) {
                             sceneIndex = scene->transitions[t].sceneIndex;
                             loadScene(game, sceneIndex, objects, &count, &heroIndex);
                             drawScene(game, sceneIndex, objects, count);
-                            changedScene = 1;
+                            result = 1;
                             break;
                         }
                     }
-                    if (changedScene) break;
+                    if (result == 1) break;
                     break;
                 }
             }
-            if (changedScene) {
-                runStartEvents(game, &music, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+            if (result == 1) {
+                runStartEvents(game, &state, &sceneIndex, objects, &count, &heroIndex, values, &messageOpen);
+                saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
                 continue;
             }
         }
         if (heroIndex == MAX_OBJECTS) continue;
+        int oldHeroX = objects[heroIndex].x;
+        int oldHeroY = objects[heroIndex].y;
         updateHero(game, sceneIndex, objects, count, heroIndex, keys, newlyPressed);
+        if (objects[heroIndex].x != oldHeroX || objects[heroIndex].y != oldHeroY) {
+            saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
+        }
     }
 }

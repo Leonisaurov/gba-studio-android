@@ -9,6 +9,7 @@ public final class GameTile {
     private String color;
     private String spritePixels;
     private boolean solid;
+    private int friction = 1;
 
     public GameTile(String id, String name, String color, String spritePixels, boolean solid) {
         this.id = id == null || id.isEmpty() ? UUID.randomUUID().toString() : id;
@@ -16,6 +17,11 @@ public final class GameTile {
         this.color = color == null ? "#4C9C60" : color;
         this.solid = solid;
         setSpritePixels(spritePixels == null ? "C".repeat(64) : spritePixels);
+    }
+
+    public GameTile(String id, String name, String color, String spritePixels, boolean solid, int friction) {
+        this(id, name, color, spritePixels, solid);
+        setFriction(friction);
     }
 
     public static GameTile create(String name) {
@@ -29,6 +35,9 @@ public final class GameTile {
     public void setColor(String color) { if (color != null) this.color = color; }
     public boolean isSolid() { return solid; }
     public void setSolid(boolean solid) { this.solid = solid; }
+    /** Ground drag: 0 is ice, 1 is normal, 4 stops horizontal drift quickly. */
+    public int getFriction() { return friction; }
+    public void setFriction(int friction) { this.friction = Math.max(0, Math.min(4, friction)); }
     public String getSpritePixels() { return spritePixels; }
 
     public void setSpritePixels(String pixels) {

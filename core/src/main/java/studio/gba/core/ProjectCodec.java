@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 5;
+    private static final int FORMAT_VERSION = 8;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -27,6 +27,7 @@ public final class ProjectCodec {
             tileJson.put("color", tile.getColor());
             tileJson.put("spritePixels", tile.getSpritePixels());
             tileJson.put("solid", tile.isSolid());
+            tileJson.put("friction", tile.getFriction());
             tiles.add(tileJson);
         }
         root.put("tiles", tiles);
@@ -50,6 +51,12 @@ public final class ProjectCodec {
                 objectJson.put("speed", object.getSpeed());
                 objectJson.put("spritePixels", object.getSpritePixels());
                 objectJson.put("walkFrames", new ArrayList<>(object.getWalkFrames()));
+                Map<String, Object> directionSprites = map();
+                for (GameObject.Direction direction : GameObject.Direction.values()) {
+                    String pixels = object.getDirectionalSprite(direction);
+                    if (!pixels.isEmpty()) directionSprites.put(direction.name(), pixels);
+                }
+                objectJson.put("directionSprites", directionSprites);
                 objectJson.put("platformPhysics", object.isPlatformPhysics());
                 objectJson.put("gravity", object.getGravity());
                 objectJson.put("jumpStrength", object.getJumpStrength());
@@ -70,6 +77,8 @@ public final class ProjectCodec {
                 eventJson.put("objectId", event.getObjectId());
                 eventJson.put("value", event.getValue());
                 eventJson.put("text", event.getText());
+                eventJson.put("condition", event.getCondition().name());
+                eventJson.put("conditionKey", event.getConditionKey());
                 events.add(eventJson);
             }
             sceneJson.put("events", events);
@@ -107,7 +116,7 @@ public final class ProjectCodec {
             project.getTiles().add(new GameTile(
                     string(tileJson.get("id"), ""), string(tileJson.get("name"), "Tile"),
                     string(tileJson.get("color"), "#4C9C60"), string(tileJson.get("spritePixels"), "C".repeat(64)),
-                    bool(tileJson.get("solid"), false)));
+                    bool(tileJson.get("solid"), false), integer(tileJson.get("friction"), 1)));
         }
         for (Object rawScene : array(root.get("scenes"))) {
             Map<String, Object> sceneJson = object(rawScene, "escena");
@@ -135,6 +144,12 @@ public final class ProjectCodec {
                         object.addWalkFrame((String) rawFrame);
                     }
                 }
+                Map<String, Object> directionSprites = objectJson.get("directionSprites") instanceof Map
+                        ? object(objectJson.get("directionSprites"), "sprites por dirección") : new LinkedHashMap<>();
+                for (GameObject.Direction direction : GameObject.Direction.values()) {
+                    Object rawPixels = directionSprites.get(direction.name());
+                    if (rawPixels instanceof String) object.setDirectionalSprite(direction, (String) rawPixels);
+                }
                 object.setPlatformPhysics(bool(objectJson.get("platformPhysics"), false));
                 object.setGravity(integer(objectJson.get("gravity"), 1));
                 object.setJumpStrength(integer(objectJson.get("jumpStrength"), 6));
@@ -148,7 +163,9 @@ public final class ProjectCodec {
                         enumValue(GameEvent.Trigger.class, string(eventJson.get("trigger"), "INTERACT"), GameEvent.Trigger.INTERACT),
                         enumValue(GameEvent.Action.class, string(eventJson.get("action"), "SHOW_TEXT"), GameEvent.Action.SHOW_TEXT),
                         string(eventJson.get("targetId"), ""), string(eventJson.get("value"), ""), string(eventJson.get("text"), ""),
-                        string(eventJson.get("objectId"), "")));
+                        string(eventJson.get("objectId"), ""),
+                        enumValue(GameEvent.Condition.class, string(eventJson.get("condition"), "NONE"), GameEvent.Condition.NONE),
+                        string(eventJson.get("conditionKey"), "")));
             }
             project.getScenes().add(scene);
         }
