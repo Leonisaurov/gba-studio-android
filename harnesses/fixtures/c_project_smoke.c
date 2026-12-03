@@ -10,6 +10,8 @@ static const uint16_t blit_pixels[4] = {
     GBA_RGB(31, 0, 0), GBA_RGB(0, 31, 0),
     GBA_RGB(0, 0, 31), GBA_RGB(31, 31, 31)
 };
+static const char save_older[] = "OLD!!";
+static const char save_newer[] = "NEW!!";
 
 void game_main(void) {
     char* memory = (char*)malloc(12);
@@ -23,6 +25,30 @@ void game_main(void) {
         memory_ok = values && c_project_helper() == 37 && values[0] == 7 && values[1] == 11 && values[2] == 13
                 && values[3] == 0 && strlen(memory) == 11 && strcmp(memory, "AAAAAAAAAAA") == 0;
     }
+    uint8_t save_buffer[8] = {0};
+    uint8_t short_buffer[1] = {0};
+    size_t save_length = 0, short_length = 0, empty_length = 1;
+    int save_state = 0;
+    if (gba_save_exists(1) && gba_save_read(1, save_buffer, sizeof(save_buffer), &save_length)) {
+        if (save_length == sizeof(save_newer) - 1 && memcmp(save_buffer, save_newer, save_length) == 0) save_state = 1;
+        else if (save_length == sizeof(save_older) - 1 && memcmp(save_buffer, save_older, save_length) == 0) save_state = 2;
+    } else if (gba_save_write(1, save_older, sizeof(save_older) - 1)
+            && gba_save_write(1, save_newer, sizeof(save_newer) - 1)
+            && gba_save_read(1, save_buffer, sizeof(save_buffer), &save_length)
+            && save_length == sizeof(save_newer) - 1 && memcmp(save_buffer, save_newer, save_length) == 0) {
+        save_state = 3;
+    }
+    int save_api_ok = save_state != 0
+            && !gba_save_read(1, short_buffer, sizeof(short_buffer), &short_length) && short_length == 5
+            && !gba_save_exists(GBA_SAVE_SLOT_COUNT)
+            && !gba_save_write(GBA_SAVE_SLOT_COUNT, "x", 1)
+            && !gba_save_write(2, "x", GBA_SAVE_DATA_MAX + 1u)
+            && gba_save_write(2, "OTHER", 5)
+            && gba_save_read(2, save_buffer, sizeof(save_buffer), &save_length)
+            && save_length == 5 && memcmp(save_buffer, "OTHER", 5) == 0
+            && gba_save_write(3, 0, 0) && gba_save_read(3, 0, 0, &empty_length)
+            && empty_length == 0 && gba_save_erase(3) && !gba_save_exists(3);
+    if (!save_api_ok) save_state = 0;
     uint16_t state_color = initialized_global == 0x12345678 && zero_initialized_global == 0 && memory_ok
             ? GBA_RGB(0, 24, 3) : GBA_RGB(31, 0, 0);
     gba_clear(GBA_RGB(1, 2, 3));
@@ -36,6 +62,9 @@ void game_main(void) {
     gba_pixel(200, 150, state_color);
     gba_pixel(201, 150, GBA_RGB(0, 24, 3));
     gba_pixel(202, 150, GBA_RGB(31, 0, 0));
+    gba_pixel(203, 150, save_state == 1 ? GBA_RGB(0, 24, 3)
+            : save_state == 2 ? GBA_RGB(2, 10, 28)
+            : save_state == 3 ? GBA_RGB(31, 20, 0) : GBA_RGB(31, 0, 0));
     for (;;) {
         gba_wait_vblank();
         if (gba_keys() & GBA_KEY_A) gba_pixel(90, 90, GBA_RGB(31, 24, 2));

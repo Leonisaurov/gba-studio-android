@@ -6,6 +6,10 @@
 
 #define WIDTH 240
 #define HEIGHT 160
+#define SRAM_BASE 0x0E000000u
+#define SAVE_SLOT_BYTES 8192u
+#define SAVE_BANK_BYTES 4096u
+#define SAVE_HEADER_BYTES 16u
 
 int main(int argc, char** argv) {
     if (argc != 2) { fprintf(stderr, "Uso: MgbaCSourceHarness juego-c.gba\n"); return 2; }
@@ -25,6 +29,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "mGBA rechazó la ROM generada desde C.\n");
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
+    for (unsigned i = 0; i < 4u * SAVE_SLOT_BYTES; ++i) core->busWrite8(core, SRAM_BASE + i, 0);
     core->reset(core);
     for (int i = 0; i < 60; ++i) core->runFrame(core);
     uint32_t background = pixels[0];
@@ -36,12 +41,16 @@ int main(int argc, char** argv) {
             || pixels[40 * WIDTH + 145] == pixels[40 * WIDTH + 147]
             || pixels[20 * WIDTH + 100] == pixels[40 * WIDTH + 120]
             || pixels[150 * WIDTH + 200] != pixels[150 * WIDTH + 201]
-            || pixels[150 * WIDTH + 201] == pixels[150 * WIDTH + 202]) {
+            || pixels[150 * WIDTH + 201] == pixels[150 * WIDTH + 202]
+            || pixels[150 * WIDTH + 203] == background
+            || pixels[150 * WIDTH + 203] == pixels[150 * WIDTH + 201]
+            || pixels[150 * WIDTH + 203] == pixels[150 * WIDTH + 202]) {
         int32_t pc = -1, r0 = -1;
         core->readRegister(core, "pc", &pc);
         core->readRegister(core, "r0", &r0);
-        fprintf(stderr, "La ROM C no inicializó datos, memoria, gráficos o assets del proyecto (bg=%08x state=%08x green=%08x red=%08x rect=%08x line=%08x text=%08x blit=%08x tile=%08x sprite=%08x right0=%08x right1=%08x pc=%08x r0=%08x mode=%04x vcount=%04x header=%08x ewram=%08x,%08x,%08x,%08x).\n",
+        fprintf(stderr, "La ROM C no inicializó datos, memoria, gráficos, assets o SRAM (bg=%08x state=%08x green=%08x red=%08x save=%08x rect=%08x line=%08x text=%08x blit=%08x tile=%08x sprite=%08x right0=%08x right1=%08x pc=%08x r0=%08x mode=%04x vcount=%04x header=%08x ewram=%08x,%08x,%08x,%08x).\n",
                 background, pixels[150 * WIDTH + 200], pixels[150 * WIDTH + 201], pixels[150 * WIDTH + 202],
+                pixels[150 * WIDTH + 203],
                 pixels[10 * WIDTH + 10], pixels[30 * WIDTH + 30], pixels[51 * WIDTH + 50], pixels[70 * WIDTH + 70],
                 pixels[20 * WIDTH + 100], pixels[40 * WIDTH + 120],
                 pixels[40 * WIDTH + 145], pixels[40 * WIDTH + 147],
@@ -64,6 +73,19 @@ int main(int argc, char** argv) {
                 core->busRead32(core, (uint32_t)r11 - 4), core->busRead32(core, (uint32_t)r11 - 12),
                 core->busRead32(core, (uint32_t)r11 - 16), core->busRead16(core, 0x04000130),
                 core->busRead16(core, 0x04000006));
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    core->reset(core);
+    for (int i = 0; i < 60; ++i) core->runFrame(core);
+    if (pixels[150 * WIDTH + 203] != pixels[150 * WIDTH + 201]) {
+        fprintf(stderr, "El guardado C no sobrevivió a un reinicio de la ROM.\n");
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    core->busWrite8(core, SRAM_BASE + SAVE_SLOT_BYTES + SAVE_BANK_BYTES + SAVE_HEADER_BYTES, 0);
+    core->reset(core);
+    for (int i = 0; i < 60; ++i) core->runFrame(core);
+    if (pixels[150 * WIDTH + 203] != pixels[30 * WIDTH + 30]) {
+        fprintf(stderr, "El guardado C no recuperó la copia anterior tras dañar el checksum.\n");
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
     mCoreConfigDeinit(&core->config); core->deinit(core);

@@ -17,6 +17,8 @@
 #define GBA_KEY_DOWN   (1u << 7)
 #define GBA_KEY_R      (1u << 8)
 #define GBA_KEY_L      (1u << 9)
+#define GBA_SAVE_SLOT_COUNT 4u
+#define GBA_SAVE_DATA_MAX 4080u
 
 void gba_wait_vblank(void);
 uint16_t gba_keys(void);
@@ -27,5 +29,9 @@ void gba_line(int x0, int y0, int x1, int y1, uint16_t color);
 void gba_text(int x, int y, const char* text, uint16_t color, unsigned scale);
 void gba_blit(int x, int y, int width, int height, const uint16_t* pixels);
 void gba_delay(unsigned frames);
+bool gba_save_exists(unsigned slot);
+bool gba_save_read(unsigned slot, void* destination, size_t capacity, size_t* outLength);
+bool gba_save_write(unsigned slot, const void* source, size_t length);
+bool gba_save_erase(unsigned slot);
 
 #endif

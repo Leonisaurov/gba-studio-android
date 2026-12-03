@@ -196,6 +196,141 @@ void* memmove(void* destination, const void* source, size_t count) {
     return destination;
 }
 
+#define GBA_SAVE_MEMORY ((volatile uint8_t*)0x0E000000u)
+#define GBA_SAVE_BANK_BYTES 4096u
+#define GBA_SAVE_BANK_HEADER 16u
+#define GBA_SAVE_SLOT_BYTES (GBA_SAVE_BANK_BYTES * 2u)
+#define GBA_SAVE_MAGIC_0 'G'
+#define GBA_SAVE_MAGIC_1 'S'
+#define GBA_SAVE_MAGIC_2 'V'
+#define GBA_SAVE_MAGIC_3 '1'
+
+struct GbaSaveInfo {
+    unsigned bank;
+    uint32_t sequence;
+    size_t length;
+    int valid;
+};
+
+static uint16_t gba_save_load16(volatile const uint8_t* bytes) {
+    return (uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8);
+}
+
+static uint32_t gba_save_load32(volatile const uint8_t* bytes) {
+    return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8)
+            | ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+}
+
+static void gba_save_store16(volatile uint8_t* bytes, uint16_t value) {
+    bytes[0] = (uint8_t)value;
+    bytes[1] = (uint8_t)(value >> 8);
+}
+
+static void gba_save_store32(volatile uint8_t* bytes, uint32_t value) {
+    bytes[0] = (uint8_t)value;
+    bytes[1] = (uint8_t)(value >> 8);
+    bytes[2] = (uint8_t)(value >> 16);
+    bytes[3] = (uint8_t)(value >> 24);
+}
+
+static uint32_t gba_save_checksum(const void* data, size_t length) {
+    const uint8_t* bytes = (const uint8_t*)data;
+    uint32_t checksum = 2166136261u;
+    for (size_t i = 0; i < length; ++i) checksum = (checksum ^ bytes[i]) * 16777619u;
+    return checksum;
+}
+
+static volatile uint8_t* gba_save_bank(unsigned slot, unsigned bank) {
+    return GBA_SAVE_MEMORY + (size_t)slot * GBA_SAVE_SLOT_BYTES + (size_t)bank * GBA_SAVE_BANK_BYTES;
+}
+
+static int gba_save_validate_bank(unsigned slot, unsigned bank, struct GbaSaveInfo* output) {
+    volatile uint8_t* bytes = gba_save_bank(slot, bank);
+    size_t length;
+    uint32_t checksum = 2166136261u;
+    if (bytes[0] != GBA_SAVE_MAGIC_0 || bytes[1] != GBA_SAVE_MAGIC_1
+            || bytes[2] != GBA_SAVE_MAGIC_2 || bytes[3] != GBA_SAVE_MAGIC_3 || bytes[4] != 1u) return 0;
+    length = gba_save_load16(bytes + 6);
+    if (length > GBA_SAVE_DATA_MAX) return 0;
+    for (size_t i = 0; i < length; ++i) checksum = (checksum ^ bytes[GBA_SAVE_BANK_HEADER + i]) * 16777619u;
+    if (checksum != gba_save_load32(bytes + 12)) return 0;
+    output->bank = bank;
+    output->sequence = gba_save_load32(bytes + 8);
+    output->length = length;
+    output->valid = 1;
+    return 1;
+}
+
+static int gba_save_find(unsigned slot, struct GbaSaveInfo* output) {
+    struct GbaSaveInfo first = {0, 0, 0, 0};
+    struct GbaSaveInfo second = {1, 0, 0, 0};
+    int firstValid, secondValid;
+    if (slot >= GBA_SAVE_SLOT_COUNT || output == 0) return 0;
+    firstValid = gba_save_validate_bank(slot, 0, &first);
+    secondValid = gba_save_validate_bank(slot, 1, &second);
+    if (!firstValid && !secondValid) {
+        output->valid = 0;
+        return 0;
+    }
+    *output = !firstValid ? second : (!secondValid ? first
+            : ((int32_t)(second.sequence - first.sequence) > 0 ? second : first));
+    return 1;
+}
+
+bool gba_save_exists(unsigned slot) {
+    struct GbaSaveInfo info;
+    return gba_save_find(slot, &info) != 0;
+}
+
+bool gba_save_read(unsigned slot, void* destination, size_t capacity, size_t* outLength) {
+    struct GbaSaveInfo info;
+    if (outLength) *outLength = 0;
+    if (!gba_save_find(slot, &info)) return false;
+    if (outLength) *outLength = info.length;
+    if (capacity < info.length || (info.length && !destination)) return false;
+    volatile const uint8_t* source = gba_save_bank(slot, info.bank) + GBA_SAVE_BANK_HEADER;
+    uint8_t* output = (uint8_t*)destination;
+    for (size_t i = 0; i < info.length; ++i) output[i] = source[i];
+    return true;
+}
+
+bool gba_save_write(unsigned slot, const void* source, size_t length) {
+    struct GbaSaveInfo info;
+    unsigned targetBank;
+    uint32_t sequence, checksum;
+    volatile uint8_t* target;
+    const uint8_t* input = (const uint8_t*)source;
+    if (slot >= GBA_SAVE_SLOT_COUNT || length > GBA_SAVE_DATA_MAX || (length && !source)) return false;
+    if (gba_save_find(slot, &info)) {
+        targetBank = info.bank ^ 1u;
+        sequence = info.sequence + 1u;
+    } else {
+        targetBank = 0;
+        sequence = 1u;
+    }
+    checksum = gba_save_checksum(source, length);
+    target = gba_save_bank(slot, targetBank);
+    target[4] = 0;
+    for (size_t i = 0; i < length; ++i) target[GBA_SAVE_BANK_HEADER + i] = input[i];
+    target[0] = GBA_SAVE_MAGIC_0;
+    target[1] = GBA_SAVE_MAGIC_1;
+    target[2] = GBA_SAVE_MAGIC_2;
+    target[3] = GBA_SAVE_MAGIC_3;
+    target[5] = 0;
+    gba_save_store16(target + 6, (uint16_t)length);
+    gba_save_store32(target + 8, sequence);
+    gba_save_store32(target + 12, checksum);
+    target[4] = 1;
+    return true;
+}
+
+bool gba_save_erase(unsigned slot) {
+    if (slot >= GBA_SAVE_SLOT_COUNT) return false;
+    gba_save_bank(slot, 0)[4] = 0;
+    gba_save_bank(slot, 1)[4] = 0;
+    return true;
+}
+
 void* memset(void* destination, int value, size_t count) {
     unsigned char* out = (unsigned char*)destination;
     size_t i;

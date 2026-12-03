@@ -16,7 +16,7 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 
 ## Etapa 4 — Audio y partidas guardadas
 
-**Implementada y ejecutada en mGBA.** Dos pistas musicales independientes pueden tocar simultáneamente en los canales cuadrados 1 y 2; cada una admite hasta 21 notas y repetición. También se compilan tonos y muestras editables de 32 pasos en el canal de onda 3, y `MgbaAudioHarness` comprueba PCM. El guardado almacena firma, checksum FNV-1a, escena, posición del héroe y hasta 32 valores en SRAM de 32 KiB. El runtime valida y recupera el estado; los arneses prueban restauración y rechazo de checksum dañado. El equipo e inventario persisten como contadores, pero todavía no tienen acciones de usar/equipar ni base de datos de objetos en la ROM.
+**Implementada y ejecutada en mGBA.** Dos pistas musicales independientes pueden tocar simultáneamente en los canales cuadrados 1 y 2; cada una admite hasta 21 notas y repetición. También se compilan tonos y muestras editables de 32 pasos en el canal de onda 3, y `MgbaAudioHarness` comprueba PCM. El modo visual guarda firma, checksum FNV-1a, escena, posición del héroe y hasta 32 valores en SRAM de 32 KiB; el SDK C añade cuatro slots de 8 KiB con dos bancos, hasta 4.080 bytes por slot y fallback al banco anterior si el checksum falla. `MgbaSaveHarness` y `MgbaCSourceHarness` prueban persistencia en mGBA. El equipo e inventario visual aún no tienen acciones de usar/equipar ni base de datos de objetos en la ROM.
 
 ## Etapa 5 — Release y compatibilidad
 

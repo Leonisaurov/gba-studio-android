@@ -44,6 +44,25 @@ void game_main(void) {
 
 Tiles draw at 8×8 pixels. Sprites accept an integer scale from 1 to 8; transparent palette index 0 remains transparent, index 12 uses the tile/object accent color, and other indices use the shared 16-color sprite palette. The C program still decides scene layout, map scrolling, gameplay, and transitions.
 
+## Persistent save data
+
+The C SDK exposes four SRAM slots. Each slot stores up to 4,080 bytes and keeps two generations with an FNV-1a checksum, so an interrupted or damaged write can fall back to the previous generation.
+
+```c
+uint8_t save[128];
+size_t save_size = 0;
+
+if (gba_save_exists(0)) {
+    if (gba_save_read(0, save, sizeof(save), &save_size)) {
+        /* Restore your game's state from save[0..save_size). */
+    }
+}
+/* Later, persist a serialized state buffer. */
+gba_save_write(0, save, save_size);
+```
+
+`gba_save_read(slot, destination, capacity, &size)` reports the required size even when `capacity` is too small. `gba_save_erase(slot)` invalidates both generations. This uses the cartridge's 32 KiB SRAM; it does not provide host files or directories.
+
 ## C library and limits
 
 The bundled headers are `gba.h`, `stdint.h`, `stdbool.h`, `stddef.h`, `stdlib.h`, and `string.h`. The runtime provides basic memory and string routines, integer `rand`/`srand`, `abs`/`labs`, and a 64 KiB bump allocator (`malloc`, `calloc`, `realloc`). `free` is a no-op; freed memory is not reclaimed.
