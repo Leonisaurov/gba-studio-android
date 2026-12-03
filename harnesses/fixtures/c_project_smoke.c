@@ -1,6 +1,7 @@
 #include <gba.h>
 #include <stdlib.h>
 #include <string.h>
+#include <gba_project_assets.h>
 #include "c_project_helpers.h"
 
 int initialized_global = 0x12345678;
@@ -29,6 +30,9 @@ void game_main(void) {
     gba_line(30, 30, 35, 35, GBA_RGB(2, 10, 28));
     gba_text(50, 50, "A", GBA_RGB(31, 31, 31), 1);
     gba_blit(70, 70, 2, 2, blit_pixels);
+    gba_draw_project_tile(GBA_PROJECT_TILE_01_ROJO, 100, 20);
+    gba_draw_project_sprite(GBA_PROJECT_SPRITE_001_MUNDO_AZUL_HEROE_UNO_BASE, 120, 40, 2);
+    gba_draw_project_sprite(GBA_PROJECT_SPRITE_002_MUNDO_AZUL_HEROE_UNO_RIGHT, 145, 40, 2);
     gba_pixel(200, 150, state_color);
     gba_pixel(201, 150, GBA_RGB(0, 24, 3));
     gba_pixel(202, 150, GBA_RGB(31, 0, 0));

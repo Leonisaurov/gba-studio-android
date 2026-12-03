@@ -408,7 +408,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout note = card();
         note.addView(text("Modelo", 13, ACCENT, true));
-        note.addView(text("Los archivos .c se compilan juntos y pueden compartir cabeceras .h con #include \"archivo.h\". Define game_main() en una unidad C. Es C freestanding para ARM7TDMI: sin coma flotante, sistema operativo ni bibliotecas de escritorio. El código controla toda la ROM; mapas, eventos y sprites visuales no se incluyen en este modo. Límites: 16 archivos, 128 KiB por archivo, 256 KiB en total, 192 KiB de datos globales y 64 KiB de heap.", 11, MUTED, false), spaced(0, 5, 0, 0));
+        note.addView(text("Los archivos .c se compilan juntos y pueden compartir cabeceras .h con #include \"archivo.h\". Los tiles y sprites del proyecto están en gba_project_assets.h: incluye la cabecera y usa gba_draw_project_tile() o gba_draw_project_sprite(). Define game_main() en una unidad C. Es C freestanding ARM7TDMI, sin coma flotante ni bibliotecas de escritorio. El C define la ROM completa; las escenas, mapas y eventos no se ensamblan automáticamente. Límites: 16 archivos, 128 KiB por archivo, 256 KiB en total, 192 KiB de datos globales y 64 KiB de heap.", 11, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(note, spaced(0, 10, 0, 10));
     }
 
@@ -420,7 +420,7 @@ public final class MainActivity extends Activity {
                 + "gba_text(x,y,text,color,scale) · GBA_RGB(r,g,b)\n\n"
                 + "Controles: gba_keys() y las constantes GBA_KEY_A/B, SELECT, START, RIGHT, LEFT, UP, DOWN, R y L.\n"
                 + "Usa gba_wait_vblank() una vez por cuadro o gba_delay(frames).\n\n"
-                + "Incluye malloc/calloc/realloc (heap bump de 64 KiB), free (no recupera memoria), funciones básicas de string.h y rand/srand. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". Algún archivo .c define game_main(). Solo enteros: sin float/double ni bibliotecas de escritorio. C mode usa tu código para la ROM completa y deja fuera escenas y recursos visuales.";
+                + "Incluye malloc/calloc/realloc (heap bump de 64 KiB), free (no recupera memoria), funciones básicas de string.h y rand/srand. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". gba_project_assets.h incluye los tiles y los sprites base, direccionales y de caminata; gba_draw_project_tile() dibuja un tile y gba_draw_project_sprite() dibuja un sprite a escala entera de 1 a 8. Algún archivo .c define game_main(). Solo enteros: sin float/double ni bibliotecas de escritorio. C mode usa tu código para la ROM completa; escenas, mapas y eventos visuales no se ensamblan automáticamente.";
         new AlertDialog.Builder(this).setTitle("Ayuda del SDK GBA")
                 .setMessage(help).setPositiveButton("Cerrar", null).show();
     }
@@ -2068,7 +2068,7 @@ public final class MainActivity extends Activity {
     }
 
     private byte[] compileProjectRom(GameProject target) throws Exception {
-        if (target.isCModeEnabled()) return GbaCCompiler.compile(this, target.getCFiles());
+        if (target.isCModeEnabled()) return GbaCCompiler.compile(this, target);
         if (validator.hasErrors(target)) throw new IllegalArgumentException("Corrige los errores del proyecto antes de exportar.");
         return new GbaRomExporter().exportProject(target);
     }

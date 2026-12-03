@@ -12,6 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import studio.gba.core.GameProject;
+import studio.gba.core.GbaCProjectAssets;
+
 /** Extracts the freestanding GBA SDK and asks the bundled ARM compiler to build a ROM. */
 final class GbaCCompiler {
     private static final String SDK_ASSET = "gba-sdk";
@@ -24,7 +27,8 @@ final class GbaCCompiler {
 
     private GbaCCompiler() { }
 
-    static byte[] compile(Context context, Map<String, String> sourceFiles) throws Exception {
+    static byte[] compile(Context context, GameProject project) throws Exception {
+        Map<String, String> sourceFiles = project == null ? null : project.getCFiles();
         if (sourceFiles == null || sourceFiles.isEmpty()) throw new IllegalArgumentException("Añade un archivo .c al proyecto.");
         boolean hasCode = false;
         for (Map.Entry<String, String> entry : sourceFiles.entrySet()) {
@@ -49,8 +53,13 @@ final class GbaCCompiler {
                 try (OutputStream output = new FileOutputStream(file)) { output.write(bytes); }
                 paths.add(file.getAbsolutePath());
             }
+            GbaCProjectAssets.Export assets = GbaCProjectAssets.generate(project);
+            writeUtf8(new File(projectDirectory, "gba_project_assets.h"), assets.header);
+            File generatedAssets = new File(projectDirectory, "gba_project_assets.c");
+            writeUtf8(generatedAssets, assets.source);
             return NativeGbaEmulator.compileGbaC(paths.toArray(new String[0]), runtime.getAbsolutePath(),
-                    include.getAbsolutePath(), library.getAbsolutePath(), projectDirectory.getAbsolutePath(), elf.getAbsolutePath());
+                    include.getAbsolutePath(), library.getAbsolutePath(), projectDirectory.getAbsolutePath(),
+                    generatedAssets.getAbsolutePath(), elf.getAbsolutePath());
         } finally {
             deleteRecursively(projectDirectory);
             //noinspection ResultOfMethodCallIgnored
@@ -58,10 +67,19 @@ final class GbaCCompiler {
         }
     }
 
+    private static void writeUtf8(File file, String contents) throws Exception {
+        try (OutputStream output = new FileOutputStream(file)) {
+            output.write(contents.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
     private static void validateSourceName(String filename) {
         if (filename == null || filename.length() > 48
                 || !filename.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*\\.(c|h)")) {
             throw new IllegalArgumentException("Los archivos C deben llamarse como archivo.c o archivo.h, sin carpetas.");
+        }
+        if (filename.equalsIgnoreCase("gba_project_assets.c") || filename.equalsIgnoreCase("gba_project_assets.h")) {
+            throw new IllegalArgumentException("gba_project_assets.c y gba_project_assets.h se generan al compilar; elige otro nombre.");
         }
     }
 

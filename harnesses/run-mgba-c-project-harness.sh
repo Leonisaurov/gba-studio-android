@@ -19,11 +19,20 @@ if ! command -v "$CMAKE_BIN" >/dev/null 2>&1; then
 fi
 
 mkdir -p "$BUILD_DIR"
+"$ROOT_DIR/harnesses/run-harnesses.sh"
 "$CMAKE_BIN" -S "$SOURCE_DIR" -B "$BUILD_DIR/mgba-core" \
     -DLIBMGBA_ONLY=ON -DDISABLE_DEPS=ON -DM_CORE_GBA=ON -DM_CORE_GB=OFF \
     -DBUILD_STATIC=ON -DBUILD_SHARED=OFF -DMINIMAL_CORE=OFF -DENABLE_EXTRA=ON \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBINARY_NAME=mgba_core -DCMAKE_BUILD_TYPE=Release
 "$CMAKE_BIN" --build "$BUILD_DIR/mgba-core" --target mgba_core -j2
+
+PROJECT_DIR="$BUILD_DIR/project"
+rm -rf "$PROJECT_DIR"
+mkdir -p "$PROJECT_DIR"
+cp "$ROOT_DIR/harnesses/fixtures/c_project_helpers.c" "$ROOT_DIR/harnesses/fixtures/c_project_helpers.h" \
+    "$ROOT_DIR/harnesses/fixtures/c_project_smoke.c" "$PROJECT_DIR/"
+java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" \
+    studio.gba.harness.CProjectAssetsHarness "$PROJECT_DIR"
 
 "$CC_BIN" -O2 -fno-strict-aliasing -w -DONE_SOURCE=1 -DTCC_TARGET_ARM -DTCC_ARM_EABI -DTCC_ARM_VFP \
     -DCONFIG_TCC_STATIC -DCONFIG_TCCBOOT -I"$TCC_DIR" \
@@ -32,9 +41,10 @@ mkdir -p "$BUILD_DIR"
     "$ROOT_DIR/app/src/main/assets/gba-sdk/runtime.c" \
     "$ROOT_DIR/app/src/main/assets/gba-sdk/include" \
     "$ROOT_DIR/app/src/main/assets/gba-sdk/lib/arm-libtcc1.a" \
-    "$ROOT_DIR/harnesses/fixtures" "$BUILD_DIR/c-project.elf" \
-    "$ROOT_DIR/harnesses/fixtures/c_project_smoke.c" \
-    "$ROOT_DIR/harnesses/fixtures/c_project_helpers.c"
+    "$PROJECT_DIR" "$BUILD_DIR/c-project.elf" \
+    "$PROJECT_DIR/c_project_smoke.c" \
+    "$PROJECT_DIR/c_project_helpers.c" \
+    "$PROJECT_DIR/gba_project_assets.c"
 
 "$CC_BIN" -O2 "$ROOT_DIR/tools/gba-elf-to-rom.c" "$ROOT_DIR/app/src/main/cpp/gba_c_rom.c" \
     -o "$BUILD_DIR/gba-elf-to-rom"

@@ -153,6 +153,9 @@ public final class GameProject {
         if (filename == null || filename.length() > 48 || !filename.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*\\.(c|h)")) {
             throw new IllegalArgumentException("Usa nombres simples terminados en .c o .h, sin carpetas.");
         }
+        if (filename.equalsIgnoreCase("gba_project_assets.c") || filename.equalsIgnoreCase("gba_project_assets.h")) {
+            throw new IllegalArgumentException("gba_project_assets.c y gba_project_assets.h se generan al compilar; elige otro nombre.");
+        }
     }
     public boolean isCModeEnabled() { return cModeEnabled; }
     public void setCModeEnabled(boolean enabled) { cModeEnabled = enabled; }

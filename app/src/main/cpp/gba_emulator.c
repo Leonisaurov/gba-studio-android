@@ -243,9 +243,10 @@ static int hasSuffix(const char* value, const char* suffix) {
 JNIEXPORT jbyteArray JNICALL
 Java_studio_gba_app_NativeGbaEmulator_nativeCompileGbaC(JNIEnv* env, jclass type,
         jobjectArray projectFiles, jstring runtimePath, jstring includePath, jstring libraryPath,
-        jstring projectPath, jstring elfPath) {
+        jstring projectPath, jstring generatedAssetsPath, jstring elfPath) {
     (void)type;
-    const char *runtimeFile = NULL, *includes = NULL, *library = NULL, *projectDirectory = NULL, *output = NULL;
+    const char *runtimeFile = NULL, *includes = NULL, *library = NULL, *projectDirectory = NULL;
+    const char *generatedAssetsFile = NULL, *output = NULL;
     char **sourcePaths = NULL;
     char compileError[512] = {0};
     size_t runtimeSize = 0, elfSize = 0, totalSourceSize = 0;
@@ -258,7 +259,7 @@ Java_studio_gba_app_NativeGbaEmulator_nativeCompileGbaC(JNIEnv* env, jclass type
     unsigned cFileCount = 0;
 
     if (!projectFiles || sourceCount < 1 || sourceCount > 16 || !runtimePath || !includePath
-            || !libraryPath || !projectPath || !elfPath) {
+            || !libraryPath || !projectPath || !generatedAssetsPath || !elfPath) {
         throwCompileError(env, "Faltan archivos o rutas para compilar la ROM."); return NULL;
     }
     sourcePaths = (char**)calloc((size_t)sourceCount, sizeof(char*));
@@ -267,8 +268,9 @@ Java_studio_gba_app_NativeGbaEmulator_nativeCompileGbaC(JNIEnv* env, jclass type
     includes = (*env)->GetStringUTFChars(env, includePath, NULL);
     library = (*env)->GetStringUTFChars(env, libraryPath, NULL);
     projectDirectory = (*env)->GetStringUTFChars(env, projectPath, NULL);
+    generatedAssetsFile = (*env)->GetStringUTFChars(env, generatedAssetsPath, NULL);
     output = (*env)->GetStringUTFChars(env, elfPath, NULL);
-    if (!runtimeFile || !includes || !library || !projectDirectory || !output) goto cleanup;
+    if (!runtimeFile || !includes || !library || !projectDirectory || !generatedAssetsFile || !output) goto cleanup;
 
     for (jsize i = 0; i < sourceCount; ++i) {
         jstring pathValue = (jstring)(*env)->GetObjectArrayElement(env, projectFiles, i);
@@ -349,7 +351,8 @@ Java_studio_gba_app_NativeGbaEmulator_nativeCompileGbaC(JNIEnv* env, jclass type
             goto fail;
         }
     }
-    if (tcc_add_file(state, library) < 0 || tcc_output_file(state, output) < 0) {
+    if (tcc_add_file(state, generatedAssetsFile) < 0
+            || tcc_add_file(state, library) < 0 || tcc_output_file(state, output) < 0) {
         snprintf(compileError, sizeof(compileError), "%s", tccError.text[0] ? tccError.text : "Error de compilación C.");
         goto fail;
     }
@@ -371,6 +374,7 @@ cleanup:
     if (includes) (*env)->ReleaseStringUTFChars(env, includePath, includes);
     if (library) (*env)->ReleaseStringUTFChars(env, libraryPath, library);
     if (projectDirectory) (*env)->ReleaseStringUTFChars(env, projectPath, projectDirectory);
+    if (generatedAssetsFile) (*env)->ReleaseStringUTFChars(env, generatedAssetsPath, generatedAssetsFile);
     if (output) (*env)->ReleaseStringUTFChars(env, elfPath, output);
     if (sourcePaths) {
         for (jsize i = 0; i < sourceCount; ++i) free(sourcePaths[i]);

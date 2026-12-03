@@ -1,0 +1,65 @@
+package studio.gba.harness;
+
+import studio.gba.core.GbaCProjectAssets;
+import studio.gba.core.GameObject;
+import studio.gba.core.GameProject;
+import studio.gba.core.GameTile;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public final class CProjectAssetsHarness {
+    public static void main(String[] args) throws Exception {
+        GameProject project = GameProject.blank("Assets C");
+        project.getStartScene().setName("Mundo Azul");
+        GameTile tile = GameTile.create("Rojo");
+        tile.setColor("#FF0000");
+        tile.setSpritePixels(("C0".repeat(4)).repeat(8));
+        project.getTiles().add(tile);
+        GameObject hero = GameObject.create(GameObject.Kind.HERO, 20, 30);
+        hero.setName("Héroe Uno");
+        hero.setColor("#00FF00");
+        hero.setSpritePixels("C".repeat(64));
+        hero.setDirectionalSprite(GameObject.Direction.RIGHT, "CD".repeat(32));
+        hero.addWalkFrame("C".repeat(64));
+        project.getStartScene().getObjects().add(hero);
+
+        GbaCProjectAssets.Export assets = GbaCProjectAssets.generate(project);
+        check(assets.header.contains("#define GBA_PROJECT_TILE_COUNT 1u"), "El header debe informar la cantidad de tiles.");
+        check(assets.header.contains("#define GBA_PROJECT_SPRITE_COUNT 2u"), "El arte repetido debe reutilizar su imagen compilada.");
+        check(assets.header.contains("GBA_PROJECT_TILE_01_ROJO 0u"), "Los nombres de tile deben exponerse como constantes C.");
+        check(assets.header.contains("GBA_PROJECT_SPRITE_001_MUNDO_AZUL_HEROE_UNO_BASE 0u"), "El nombre del sprite debe transliterarse y tener un índice estable.");
+        check(assets.header.contains("GBA_PROJECT_SPRITE_002_MUNDO_AZUL_HEROE_UNO_RIGHT 1u"), "Los sprites direccionales deben exportarse.");
+        check(assets.header.contains("GBA_PROJECT_SPRITE_003_MUNDO_AZUL_HEROE_UNO_WALK_1 0u"), "Los fotogramas de caminata duplicados deben reutilizar datos.");
+        check(assets.source.contains("0x001Fu") && assets.source.contains("0x03E0u")
+                        && assets.source.contains("0x0Cu") && assets.source.contains("0xDCu"),
+                "Los colores deben convertirse a RGB555, conservar transparencia y empaquetarse en orden de píxeles GBA.");
+        check(assets.source.contains("gba_draw_project_tile") && assets.source.contains("gba_draw_project_sprite"), "El SDK debe incluir helpers para dibujar los recursos.");
+
+        GbaCProjectAssets.Export empty = GbaCProjectAssets.generate(GameProject.blank("Vacío"));
+        check(empty.header.contains("#define GBA_PROJECT_TILE_COUNT 0u")
+                        && empty.header.contains("#define GBA_PROJECT_SPRITE_COUNT 0u")
+                        && empty.source.contains("gba_project_sprite_pixels[GBA_PROJECT_SPRITE_STORAGE][32]"),
+                "Un proyecto sin gráficos debe producir arrays válidos y contar cero recursos.");
+        boolean reservedNameRejected = false;
+        try {
+            project.addCFile("gba_project_assets.c");
+        } catch (IllegalArgumentException expected) {
+            reservedNameRejected = true;
+        }
+        check(reservedNameRejected, "Los archivos temporales de assets deben reservar su nombre para evitar sobrescritura.");
+
+        if (args.length == 1) {
+            Path output = Path.of(args[0]);
+            Files.createDirectories(output);
+            Files.writeString(output.resolve("gba_project_assets.h"), assets.header, StandardCharsets.UTF_8);
+            Files.writeString(output.resolve("gba_project_assets.c"), assets.source, StandardCharsets.UTF_8);
+        }
+        System.out.println("CProjectAssetsHarness: OK — paletas, alias de sprites, nombres y exportación C.");
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

@@ -31,8 +31,9 @@ final class NativeGbaEmulator {
     int pullAudio(short[] output) { return handle == 0 ? 0 : nativePullAudio(handle, output); }
     int getAudioRate() { return handle == 0 ? 32768 : nativeGetAudioRate(handle); }
     static byte[] compileGbaC(String[] sourceFiles, String runtimeSource, String includeDirectory,
-            String runtimeLibrary, String projectDirectory, String outputElf) {
-        return nativeCompileGbaC(sourceFiles, runtimeSource, includeDirectory, runtimeLibrary, projectDirectory, outputElf);
+            String runtimeLibrary, String projectDirectory, String generatedAssetsSource, String outputElf) {
+        return nativeCompileGbaC(sourceFiles, runtimeSource, includeDirectory, runtimeLibrary, projectDirectory,
+                generatedAssetsSource, outputElf);
     }
 
     void close() {
@@ -49,5 +50,6 @@ final class NativeGbaEmulator {
     private native int nativePullAudio(long handle, short[] output);
     private native int nativeGetAudioRate(long handle);
     private static native byte[] nativeCompileGbaC(String[] sourceFiles, String runtimeSource,
-            String includeDirectory, String runtimeLibrary, String projectDirectory, String outputElf);
+            String includeDirectory, String runtimeLibrary, String projectDirectory,
+            String generatedAssetsSource, String outputElf);
 }

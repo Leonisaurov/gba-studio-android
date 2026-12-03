@@ -26,12 +26,30 @@ void game_main(void) {
 - `gba_keys()` returns a bit mask: `GBA_KEY_A`, `GBA_KEY_B`, `GBA_KEY_SELECT`, `GBA_KEY_START`, `GBA_KEY_RIGHT`, `GBA_KEY_LEFT`, `GBA_KEY_UP`, `GBA_KEY_DOWN`, `GBA_KEY_R`, and `GBA_KEY_L`.
 - `gba_wait_vblank()` waits for the next VBlank; `gba_delay(frames)` waits for a number of frames.
 
+## Project artwork
+
+Each C build generates `gba_project_assets.h` from the current project. Include it with `#include <gba_project_assets.h>` to use the atlas tiles and object sprites already drawn in the editor. The header defines count macros, named index macros, and packed source arrays. Each object's base, directional, and walk-frame drawings are exposed separately; identical drawings with the same accent color share ROM data. The exporter supports up to 8,192 sprite poses across the project.
+
+```c
+#include <gba.h>
+#include <gba_project_assets.h>
+
+void game_main(void) {
+    gba_clear(GBA_RGB(2, 3, 8));
+    gba_draw_project_tile(GBA_PROJECT_TILE_01_GRASS, 40, 72);
+    gba_draw_project_sprite(GBA_PROJECT_SPRITE_001_WORLD_PLAYER_BASE, 80, 64, 2);
+    for (;;) gba_wait_vblank();
+}
+```
+
+Tiles draw at 8×8 pixels. Sprites accept an integer scale from 1 to 8; transparent palette index 0 remains transparent, index 12 uses the tile/object accent color, and other indices use the shared 16-color sprite palette. The C program still decides scene layout, map scrolling, gameplay, and transitions.
+
 ## C library and limits
 
 The bundled headers are `gba.h`, `stdint.h`, `stdbool.h`, `stddef.h`, `stdlib.h`, and `string.h`. The runtime provides basic memory and string routines, integer `rand`/`srand`, `abs`/`labs`, and a 64 KiB bump allocator (`malloc`, `calloc`, `realloc`). `free` is a no-op; freed memory is not reclaimed.
 
 There can be at most 16 `.c`/`.h` files, 128 KiB per file, and 256 KiB of source in total. Initialized data and BSS share up to 192 KiB of EWRAM; the heap occupies a separate 64 KiB EWRAM region. The ROM is 4 MiB and reserves its final 256 KiB for initialized globals, leaving about 3.75 MiB for ARM code. The stack is in IWRAM.
 
-ARM7TDMI has no floating-point unit. The editor rejects `float`, `double`, and floating literals because TinyCC otherwise emits VFP instructions that would crash on a real GBA. This is freestanding C for the GBA: there is no operating system, filesystem, `stdio`, desktop library, threads, or dynamic module loading. The visual scene editor remains available, but enabling C mode makes `game_main()` control the exported ROM; visual maps, sprites, events, and tables are not linked into that C build. Use integer or fixed-point arithmetic and the GBA registers when you need hardware features beyond this small 2D API.
+ARM7TDMI has no floating-point unit. The editor rejects `float`, `double`, and floating literals because TinyCC otherwise emits VFP instructions that would crash on a real GBA. This is freestanding C for the GBA: there is no operating system, filesystem, `stdio`, desktop library, threads, or dynamic module loading. The visual scene editor remains available and its tile/object artwork is accessible through `gba_project_assets.h`; scene layout, maps, events, and tables are not assembled into the C ROM. Enabling C mode makes `game_main()` control that ROM. Use integer or fixed-point arithmetic and the GBA registers when you need hardware features beyond this small 2D API.
 
 TinyCC is distributed under the GNU Lesser General Public License 2.1; see `licenses/tcc-LGPL-2.1.txt`. Its source and local changes are in `app/src/main/cpp/tcc/`.

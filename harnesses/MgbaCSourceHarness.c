@@ -30,14 +30,21 @@ int main(int argc, char** argv) {
     uint32_t background = pixels[0];
     if (pixels[10 * WIDTH + 10] == background || pixels[30 * WIDTH + 30] == background
             || pixels[51 * WIDTH + 50] == background || pixels[70 * WIDTH + 70] == background
+            || pixels[20 * WIDTH + 100] == background || pixels[20 * WIDTH + 101] != background
+            || pixels[40 * WIDTH + 120] == background
+            || pixels[40 * WIDTH + 145] == background || pixels[40 * WIDTH + 147] == background
+            || pixels[40 * WIDTH + 145] == pixels[40 * WIDTH + 147]
+            || pixels[20 * WIDTH + 100] == pixels[40 * WIDTH + 120]
             || pixels[150 * WIDTH + 200] != pixels[150 * WIDTH + 201]
             || pixels[150 * WIDTH + 201] == pixels[150 * WIDTH + 202]) {
         int32_t pc = -1, r0 = -1;
         core->readRegister(core, "pc", &pc);
         core->readRegister(core, "r0", &r0);
-        fprintf(stderr, "La ROM C no inicializó datos, memoria o gráficos (bg=%08x state=%08x green=%08x red=%08x rect=%08x line=%08x text=%08x blit=%08x pc=%08x r0=%08x mode=%04x vcount=%04x header=%08x ewram=%08x,%08x,%08x,%08x).\n",
+        fprintf(stderr, "La ROM C no inicializó datos, memoria, gráficos o assets del proyecto (bg=%08x state=%08x green=%08x red=%08x rect=%08x line=%08x text=%08x blit=%08x tile=%08x sprite=%08x right0=%08x right1=%08x pc=%08x r0=%08x mode=%04x vcount=%04x header=%08x ewram=%08x,%08x,%08x,%08x).\n",
                 background, pixels[150 * WIDTH + 200], pixels[150 * WIDTH + 201], pixels[150 * WIDTH + 202],
                 pixels[10 * WIDTH + 10], pixels[30 * WIDTH + 30], pixels[51 * WIDTH + 50], pixels[70 * WIDTH + 70],
+                pixels[20 * WIDTH + 100], pixels[40 * WIDTH + 120],
+                pixels[40 * WIDTH + 145], pixels[40 * WIDTH + 147],
                 (unsigned)pc, (unsigned)r0,
                 core->busRead16(core, 0x04000000), core->busRead16(core, 0x04000006),
                 core->busRead32(core, 0x080000B8), core->busRead32(core, 0x02000000),
