@@ -344,6 +344,10 @@ public final class GbaRomExporter {
                 if (event.getObjectId().trim().isEmpty() || signedShort(event.getValue()) == null
                         || asciiText(event.getText()).length > 48) return false;
                 break;
+            case EQUIP_ITEM:
+                if (event.getObjectId().trim().isEmpty() || event.getText().trim().isEmpty()
+                        || asciiText(event.getObjectId()).length > 24 || asciiText(event.getText()).length > 20) return false;
+                break;
             case ADD_CREATURE:
                 if (event.getObjectId().trim().isEmpty()) return false;
                 break;
@@ -352,6 +356,7 @@ public final class GbaRomExporter {
                 break;
             case OPEN_INVENTORY:
             case OPEN_PARTY:
+            case OPEN_EQUIPMENT:
                 if (event.getTrigger() != GameEvent.Trigger.BUTTON) return false;
                 break;
             case SET_VARIABLE_FROM_TABLE:
@@ -429,7 +434,7 @@ public final class GbaRomExporter {
             write32(rom, dataOffset, actionHash);
             dataOffset += 4;
         }
-        if (event.getAction() == GameEvent.Action.USE_ITEM) {
+        if (event.getAction() == GameEvent.Action.USE_ITEM || event.getAction() == GameEvent.Action.EQUIP_ITEM) {
             write32(rom, dataOffset, event.getText().trim().isEmpty() ? 0 : hash(event.getText().trim()));
             dataOffset += 4;
         }
@@ -459,6 +464,9 @@ public final class GbaRomExporter {
                 || event.getAction() == GameEvent.Action.START_BATTLE || event.getAction() == GameEvent.Action.USE_ITEM) {
             byte[] label = asciiText(event.getObjectId());
             System.arraycopy(label, 0, rom, dataOffset, Math.min(63, label.length));
+        } else if (event.getAction() == GameEvent.Action.EQUIP_ITEM) {
+            dataOffset += writeAsciiTerminated(rom, dataOffset, offset + EVENT_DATA_SIZE, event.getText(), 0);
+            writeAsciiTerminated(rom, dataOffset, offset + EVENT_DATA_SIZE, event.getObjectId(), 0);
         } else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
             writeScript(rom, dataOffset, GameScriptCompiler.compile(event.getText()), scenes, scene);
         }
@@ -569,6 +577,8 @@ public final class GbaRomExporter {
             case SET_VARIABLE_FROM_TABLE:
                 return true;
             case USE_ITEM:
+                return true;
+            case EQUIP_ITEM:
                 return true;
             default:
                 return false;

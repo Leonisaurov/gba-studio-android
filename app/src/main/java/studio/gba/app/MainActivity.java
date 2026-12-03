@@ -1549,12 +1549,14 @@ public final class MainActivity extends Activity {
                 "Al pulsar A → leer un dato de tabla",
                 "Al pulsar A → elegir una opción",
                 "Al pulsar A → ejecutar script",
-                "Al pulsar A → usar objeto"
+                "Al pulsar A → usar objeto",
+                "Al pulsar A → equipar objeto",
+                "Abrir ranuras de equipo"
         };
         String[] categories = {"Diálogos y escenas", "Movimiento", "Variables y guardado",
                 "Inventario y equipo", "Combate", "Audio", "Tablas de datos", "Lógica y scripts"};
         int[][] mappings = {
-                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18, 22}, {5}, {11, 12, 13, 14}, {19}, {21}
+                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18, 22, 23, 24}, {5}, {11, 12, 13, 14}, {19}, {21}
         };
         new AlertDialog.Builder(this).setTitle("Elige una categoría")
                 .setItems(categories, (dialog, category) -> {
@@ -1621,6 +1623,10 @@ public final class MainActivity extends Activity {
                 promptEventScript(scene, null);
             } else if (which == 22) {
                 promptEventUseItem(scene);
+            } else if (which == 23) {
+                promptEventEquipItem(scene);
+            } else if (which == 24) {
+                promptEventOpenEquipment(scene);
             } else {
                 chooseTableValue(scene);
             }
@@ -1902,6 +1908,41 @@ public final class MainActivity extends Activity {
                             "A", String.valueOf(change), target, itemName);
                     use.setCondition(GameEvent.Condition.ITEM_AVAILABLE, itemName);
                     scene.getEvents().add(use);
+                    persistProject(); showEditor(4);
+                }).show();
+    }
+
+    private void promptEventEquipItem(GameScene scene) {
+        LinearLayout form = column();
+        EditText item = editText("Espada", "Objeto disponible en el inventario");
+        item.setSingleLine(true);
+        EditText slot = editText("Arma", "Nombre de la ranura");
+        slot.setSingleLine(true);
+        form.addView(item, spaced(0, 4, 0, 8));
+        form.addView(slot);
+        form.addView(text("Consume una unidad. Si la ranura tenía otro objeto, lo devuelve al inventario.",
+                11, MUTED, false), spaced(0, 8, 0, 0));
+        new AlertDialog.Builder(this).setTitle("Equipar objeto · A")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar bloque", (dialog, which) -> {
+                    String itemName = item.getText().toString().trim();
+                    String slotName = slot.getText().toString().trim();
+                    if (itemName.isEmpty()) itemName = "Espada";
+                    if (slotName.isEmpty()) slotName = "Arma";
+                    GameEvent equip = new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.EQUIP_ITEM,
+                            "A", "", slotName, itemName);
+                    equip.setCondition(GameEvent.Condition.ITEM_AVAILABLE, itemName);
+                    scene.getEvents().add(equip);
+                    persistProject(); showEditor(4);
+                }).show();
+    }
+
+    private void promptEventOpenEquipment(GameScene scene) {
+        String[] buttons = {"A", "B", "SELECT", "START"};
+        new AlertDialog.Builder(this).setTitle("Botón para ver el equipo")
+                .setItems(buttons, (dialog, selected) -> {
+                    scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                            GameEvent.Action.OPEN_EQUIPMENT, buttons[selected], "", ""));
                     persistProject(); showEditor(4);
                 }).show();
     }
@@ -2443,6 +2484,8 @@ public final class MainActivity extends Activity {
             case OPEN_PARTY: action = "abrir equipo"; break;
             case SET_VARIABLE_FROM_TABLE: action = "leer dato de tabla"; break;
             case USE_ITEM: action = "usar objeto"; break;
+            case EQUIP_ITEM: action = "equipar objeto"; break;
+            case OPEN_EQUIPMENT: action = "ver equipo equipado"; break;
             default: action = "acción"; break;
         }
         String summary = trigger + "  →  " + action;
@@ -2501,10 +2544,12 @@ public final class MainActivity extends Activity {
         if (event.getAction() == GameEvent.Action.GIVE_ITEM) return event.getObjectId() + " ×" + (event.getValue().isEmpty() ? "1" : event.getValue());
         if (event.getAction() == GameEvent.Action.USE_ITEM) return event.getObjectId() + " → "
                 + (event.getText().isEmpty() ? "consumir" : event.getText() + " " + event.getValue());
+        if (event.getAction() == GameEvent.Action.EQUIP_ITEM) return event.getText() + " ← " + event.getObjectId();
         if (event.getAction() == GameEvent.Action.ADD_CREATURE) return event.getObjectId();
         if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE) return event.getObjectId() + " ← " + event.getValue();
         if (event.getAction() == GameEvent.Action.ENABLE_AUTOSAVE) return "Guarda tras eventos y movimiento";
         if (event.getAction() == GameEvent.Action.OPEN_INVENTORY) return "Muestra los objetos reunidos";
+        if (event.getAction() == GameEvent.Action.OPEN_EQUIPMENT) return "Muestra las ranuras y objetos equipados";
         if (event.getAction() == GameEvent.Action.OPEN_PARTY) return "Muestra las criaturas reunidas";
         return event.getText().isEmpty() ? event.getValue() : event.getText();
     }

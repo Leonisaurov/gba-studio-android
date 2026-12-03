@@ -59,7 +59,9 @@ enum {
     ACTION_OPEN_PARTY = 16,
     ACTION_SHOW_CHOICES = 17,
     ACTION_RUN_SCRIPT = 18,
-    ACTION_USE_ITEM = 20
+    ACTION_USE_ITEM = 20,
+    ACTION_EQUIP_ITEM = 21,
+    ACTION_OPEN_EQUIPMENT = 22
 };
 enum { CONDITION_NONE = 0, CONDITION_FLAG_TRUE = 1, CONDITION_FLAG_FALSE = 2,
        CONDITION_VARIABLE_NONZERO = 3, CONDITION_VARIABLE_ZERO = 4, CONDITION_ITEM_AVAILABLE = 5,
@@ -776,7 +778,7 @@ static int eventHasActionKeyPrefix(const struct SceneEvent* event) {
             || event->action == ACTION_SET_VARIABLE || event->action == ACTION_ADD_VARIABLE
             || event->action == ACTION_GIVE_ITEM || event->action == ACTION_ADD_CREATURE
             || event->action == ACTION_START_BATTLE || event->action == ACTION_PLAY_SAMPLE
-            || event->action == ACTION_USE_ITEM
+            || event->action == ACTION_USE_ITEM || event->action == ACTION_EQUIP_ITEM
             || event->action == ACTION_SHOW_CHOICES;
 }
 
@@ -994,8 +996,13 @@ static const char* eventLabel(const struct SceneEvent* event) {
     unsigned condition = event->reserved & 0x00FFu;
     unsigned offset = condition >= CONDITION_VARIABLE_EQUALS ? 2u : 0u;
     if (eventHasActionKeyPrefix(event)) offset += 4u;
-    if (event->action == ACTION_USE_ITEM) offset += 4u;
-    return event->text + offset;
+    if (event->action == ACTION_USE_ITEM || event->action == ACTION_EQUIP_ITEM) offset += 4u;
+    const char* label = event->text + offset;
+    if (event->action == ACTION_EQUIP_ITEM) {
+        while (*label != '\0') ++label;
+        ++label;
+    }
+    return label;
 }
 
 static uint32_t itemEffectVariableHash(const struct SceneEvent* event) {
@@ -1005,6 +1012,13 @@ static uint32_t itemEffectVariableHash(const struct SceneEvent* event) {
     if (eventHasActionKeyPrefix(event)) bytes += 4;
     return (uint32_t) bytes[0] | ((uint32_t) bytes[1] << 8)
             | ((uint32_t) bytes[2] << 16) | ((uint32_t) bytes[3] << 24);
+}
+
+static const char* equipmentSlotLabel(const struct SceneEvent* event) {
+    unsigned condition = event->reserved & 0x00FFu;
+    unsigned offset = condition >= CONDITION_VARIABLE_EQUALS ? 2u : 0u;
+    if (eventHasActionKeyPrefix(event)) offset += 4u;
+    return event->text + offset + 4u;
 }
 
 static void drawTextAt(const char* text, int x, int y, unsigned maxCharacters) {
@@ -1058,6 +1072,21 @@ static unsigned appendCollectionItem(char* summary, unsigned length, uint32_t* s
     return appendNumber(summary, length, 64, (unsigned) value->value);
 }
 
+static unsigned appendEquippedItem(char* summary, unsigned length, uint32_t* seen,
+                                   unsigned* seenCount, struct RuntimeValue* values,
+                                   const struct SceneEvent* event) {
+    uint32_t slotHash = itemEffectVariableHash(event);
+    struct RuntimeValue* equipped = runtimeValue(values, slotHash, 0);
+    if (equipped == 0 || equipped->value == 0
+            || (uint32_t) equipped->value != actionKeyHash(event)) return length;
+    for (unsigned i = 0; i < *seenCount; ++i) if (seen[i] == slotHash) return length;
+    if (*seenCount < MAX_RUNTIME_VALUES) seen[(*seenCount)++] = slotHash;
+    if (length > 10u) length = appendText(summary, length, 64, ", ");
+    length = appendText(summary, length, 64, equipmentSlotLabel(event));
+    length = appendText(summary, length, 64, ": ");
+    return appendText(summary, length, 64, eventLabel(event));
+}
+
 static void drawCollection(const struct GameData* game, struct RuntimeValue* values,
                            uint8_t itemAction, int* messageOpen) {
     char summary[64];
@@ -1065,16 +1094,23 @@ static void drawCollection(const struct GameData* game, struct RuntimeValue* val
     unsigned seenCount = 0;
     unsigned length = 0;
     summary[0] = '\0';
-    length = appendText(summary, length, sizeof(summary), itemAction == 6 ? "OBJETOS: " : "EQUIPO: ");
+    const char* heading = itemAction == ACTION_GIVE_ITEM ? "OBJETOS: "
+            : itemAction == ACTION_ADD_CREATURE ? "EQUIPO: " : "EQUIPADO: ";
+    length = appendText(summary, length, sizeof(summary), heading);
+    unsigned emptyLength = length;
     for (unsigned sceneIndex = 0; sceneIndex < game->sceneCount && sceneIndex < MAX_SCENES; ++sceneIndex) {
         const struct SceneData* scene = &game->scenes[sceneIndex];
         unsigned eventCount = scene->eventCount > MAX_EVENTS ? MAX_EVENTS : scene->eventCount;
         for (unsigned eventIndex = 0; eventIndex < eventCount; ++eventIndex) {
             const struct SceneEvent* event = &scene->events[eventIndex];
             if (event->action == itemAction) {
-                length = appendCollectionItem(summary, length, seen, &seenCount, values,
-                        actionKeyHash(event), eventLabel(event));
-            } else if (itemAction == 6 && event->action == ACTION_RUN_SCRIPT) {
+                if (itemAction == ACTION_EQUIP_ITEM) {
+                    length = appendEquippedItem(summary, length, seen, &seenCount, values, event);
+                } else {
+                    length = appendCollectionItem(summary, length, seen, &seenCount, values,
+                            actionKeyHash(event), eventLabel(event));
+                }
+            } else if (itemAction == ACTION_GIVE_ITEM && event->action == ACTION_RUN_SCRIPT) {
                 const uint8_t* code = (const uint8_t*) event->text;
                 if ((event->reserved & 0x00FFu) >= CONDITION_VARIABLE_EQUALS) code += 2;
                 unsigned instructions = event->valueX > 0 ? (unsigned) event->valueX : 0;
@@ -1096,7 +1132,7 @@ static void drawCollection(const struct GameData* game, struct RuntimeValue* val
         }
         if (length >= 58u) break;
     }
-    if (length == 9u || length == 8u) appendText(summary, length, sizeof(summary), "VACIO");
+    if (length == emptyLength) appendText(summary, length, sizeof(summary), "VACIO");
     drawMessage(summary);
     *messageOpen = 1;
 }
@@ -1222,6 +1258,22 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
             }
             saveIfAutosave(game, *sceneIndex, objects, *count, *heroIndex, values);
         }
+    } else if (event->action == ACTION_EQUIP_ITEM) {
+        uint32_t itemHash = actionKeyHash(event);
+        uint32_t slotHash = itemEffectVariableHash(event);
+        struct RuntimeValue* item = runtimeValue(values, itemHash, 0);
+        struct RuntimeValue* slot = runtimeValue(values, slotHash, 1);
+        if (item != 0 && slot != 0 && item->value > 0
+                && (uint32_t) slot->value != itemHash) {
+            uint32_t previousItemHash = (uint32_t) slot->value;
+            --item->value;
+            if (previousItemHash != 0) {
+                struct RuntimeValue* previousItem = runtimeValue(values, previousItemHash, 1);
+                if (previousItem != 0) ++previousItem->value;
+            }
+            slot->value = (int32_t) itemHash;
+            saveIfAutosave(game, *sceneIndex, objects, *count, *heroIndex, values);
+        }
     } else if (event->action == ACTION_ENABLE_AUTOSAVE) {
         struct RuntimeValue* autosave = runtimeValue(values, hashText("AUTOSAVE"), 1);
         if (autosave != 0) autosave->value = 1;
@@ -1230,6 +1282,8 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
         drawCollection(game, values, 6, messageOpen);
     } else if (event->action == ACTION_OPEN_PARTY) {
         drawCollection(game, values, 7, messageOpen);
+    } else if (event->action == ACTION_OPEN_EQUIPMENT) {
+        drawCollection(game, values, ACTION_EQUIP_ITEM, messageOpen);
     } else if (event->action == ACTION_MOVE_OBJECT) {
         if (event->objectIndex >= *count || !objects[event->objectIndex].active) return 0;
         struct SceneObject* object = &objects[event->objectIndex];

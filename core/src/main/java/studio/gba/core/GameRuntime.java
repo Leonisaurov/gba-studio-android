@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -13,10 +14,12 @@ public final class GameRuntime {
     private final Map<String, Boolean> flags = new HashMap<>();
     private final Map<String, String> variables = new HashMap<>();
     private final Map<String, Integer> inventory = new HashMap<>();
+    private final Map<String, String> equipment = new LinkedHashMap<>();
     private final List<String> party = new ArrayList<>();
     private final Map<String, Boolean> savedFlags = new HashMap<>();
     private final Map<String, String> savedVariables = new HashMap<>();
     private final Map<String, Integer> savedInventory = new HashMap<>();
+    private final Map<String, String> savedEquipment = new LinkedHashMap<>();
     private final List<String> savedParty = new ArrayList<>();
     private final Map<String, int[]> savedObjectPositions = new HashMap<>();
     private final Map<String, List<GameObject>> spawnedObjects = new HashMap<>();
@@ -52,6 +55,7 @@ public final class GameRuntime {
     public boolean getFlag(String name) { return numberValue(name) != 0; }
     public String getVariable(String name) { return variables.getOrDefault(name, ""); }
     public int getItemCount(String name) { return inventory.containsKey(name) ? inventory.get(name) : numberValue(name); }
+    public Map<String, String> getEquipment() { return new LinkedHashMap<>(equipment); }
     public List<String> getParty() { return new ArrayList<>(party); }
     public List<GameObject> getSceneObjects() {
         GameScene scene = currentScene();
@@ -105,6 +109,7 @@ public final class GameRuntime {
         flags.clear(); flags.putAll(savedFlags);
         variables.clear(); variables.putAll(savedVariables);
         inventory.clear(); inventory.putAll(savedInventory);
+        equipment.clear(); equipment.putAll(savedEquipment);
         party.clear(); party.addAll(savedParty);
         spawnedObjects.clear();
         spawnedTemplateIds.clear();
@@ -259,6 +264,23 @@ public final class GameRuntime {
                     }
                 }
                 break;
+            case EQUIP_ITEM:
+                String equipmentSlot = event.getText().trim();
+                String equipmentItem = event.getObjectId().trim();
+                int stock = Math.max(0, numberValue(equipmentItem));
+                String previousItem = equipment.get(equipmentSlot);
+                if (!equipmentSlot.isEmpty() && !equipmentItem.isEmpty() && stock > 0
+                        && !equipmentItem.equals(previousItem)) {
+                    inventory.put(equipmentItem, stock - 1);
+                    setSharedValue(equipmentItem, stock - 1);
+                    if (previousItem != null && !previousItem.isEmpty()) {
+                        int returned = numberValue(previousItem) + 1;
+                        inventory.put(previousItem, returned);
+                        setSharedValue(previousItem, returned);
+                    }
+                    equipment.put(equipmentSlot, equipmentItem);
+                }
+                break;
             case ADD_CREATURE:
                 String creature = event.getObjectId().isEmpty() ? "Criatura" : event.getObjectId();
                 party.add(creature);
@@ -305,6 +327,9 @@ public final class GameRuntime {
             case OPEN_INVENTORY:
                 lastMessage = inventorySummary();
                 break;
+            case OPEN_EQUIPMENT:
+                lastMessage = equipmentSummary();
+                break;
             case OPEN_PARTY:
                 lastMessage = partySummary();
                 break;
@@ -324,6 +349,7 @@ public final class GameRuntime {
         savedFlags.clear(); savedFlags.putAll(flags);
         savedVariables.clear(); savedVariables.putAll(variables);
         savedInventory.clear(); savedInventory.putAll(inventory);
+        savedEquipment.clear(); savedEquipment.putAll(equipment);
         savedParty.clear(); savedParty.addAll(party);
         savedObjectPositions.clear();
         for (GameScene scene : project.getScenes()) for (GameObject object : scene.getObjects()) {
@@ -515,6 +541,17 @@ public final class GameRuntime {
         for (String creature : party) {
             if (summary.length() > 8) summary.append(", ");
             summary.append(creature);
+            if (summary.length() >= 60) break;
+        }
+        return summary.toString();
+    }
+
+    private String equipmentSummary() {
+        if (equipment.isEmpty()) return "Sin equipo instalado.";
+        StringBuilder summary = new StringBuilder("Equipo: ");
+        for (Map.Entry<String, String> slot : equipment.entrySet()) {
+            if (summary.length() > 8) summary.append(", ");
+            summary.append(slot.getKey()).append(": ").append(slot.getValue());
             if (summary.length() >= 60) break;
         }
         return summary.toString();

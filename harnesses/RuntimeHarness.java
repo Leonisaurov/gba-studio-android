@@ -176,6 +176,40 @@ public final class RuntimeHarness {
                         && "50".equals(itemRuntime.getVariable("salud")),
                 "El consumo del objeto y su efecto sobreviven al autosave.");
 
+        GameProject equipmentProject = GameProject.blank("Ranuras de equipo");
+        GameScene equipmentScene = equipmentProject.getStartScene();
+        equipmentScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.ENABLE_AUTOSAVE, "", "", ""));
+        equipmentScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.GIVE_ITEM, "", "2", "", "Espada"));
+        equipmentScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.GIVE_ITEM, "", "1", "", "Escudo"));
+        GameEvent equipSword = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.EQUIP_ITEM, "A", "", "Mano", "Espada");
+        equipSword.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Espada");
+        equipmentScene.getEvents().add(equipSword);
+        GameEvent equipShield = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.EQUIP_ITEM, "B", "", "Mano", "Escudo");
+        equipShield.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Escudo");
+        equipmentScene.getEvents().add(equipShield);
+        equipmentScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.OPEN_EQUIPMENT, "SELECT", "", ""));
+        GameRuntime equipmentRuntime = new GameRuntime(equipmentProject);
+        equipmentRuntime.pressButton("A");
+        check("Espada".equals(equipmentRuntime.getEquipment().get("Mano"))
+                        && equipmentRuntime.getItemCount("Espada") == 1,
+                "Equipar mueve una unidad del inventario a la ranura nombrada.");
+        equipmentRuntime.pressButton("B");
+        check("Escudo".equals(equipmentRuntime.getEquipment().get("Mano"))
+                        && equipmentRuntime.getItemCount("Escudo") == 0
+                        && equipmentRuntime.getItemCount("Espada") == 2,
+                "Cambiar lo equipado devuelve el objeto anterior al inventario.");
+        equipmentRuntime.pressButton("SELECT");
+        check(equipmentRuntime.getLastMessage().contains("Mano: Escudo")
+                        && equipmentRuntime.restoreSavedGame()
+                        && "Escudo".equals(equipmentRuntime.getEquipment().get("Mano")),
+                "El panel de equipo muestra las ranuras y el autosave restaura su contenido.");
+
         GameProject scriptProject = GameProject.blank("Lógica programable");
         GameScene scriptScene = scriptProject.getStartScene();
         GameObject crate = GameObject.create(GameObject.Kind.DECORATION, 60, 80);

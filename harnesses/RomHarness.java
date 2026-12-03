@@ -334,6 +334,14 @@ public final class RomHarness {
         longScriptSource.append("give \"Long Relic\" 1\n");
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.RUN_SCRIPT,
                 "RIGHT", "", longScriptSource.toString()));
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.GIVE_ITEM, "A", "1", "", "Sword"));
+        GameEvent equipSword = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.EQUIP_ITEM, "LEFT", "", "Arma", "Sword");
+        equipSword.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Sword");
+        scene.getEvents().add(equipSword);
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.OPEN_EQUIPMENT, "B", "", ""));
         GameScene scriptDestination = new GameScene("script-destination", "Destino", "#253344");
         scriptDestination.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SET_VARIABLE, "", "1", "", "script_scene_entered"));
@@ -344,7 +352,7 @@ public final class RomHarness {
                 + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS;
         int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
-        check(read16(rom, sceneHeader + 6) == 18, "La escena de sistemas compila sus dieciocho eventos.");
+        check(read16(rom, sceneHeader + 6) == 21, "La escena de sistemas compila sus veintiún eventos.");
         check((rom[eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 6] & 0xFF) == GameEvent.Condition.VARIABLE_ZERO.ordinal()
                         && read32(rom, eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 12) != 0,
                 "La condición se almacena en el evento sin perder su clave.");
@@ -354,6 +362,15 @@ public final class RomHarness {
                         && read16(rom, useItemEvent + 8) == 20 && read32(rom, useItemEvent + 16) != 0
                         && read32(rom, useItemEvent + 20) != 0 && (rom[useItemEvent + 24] & 0xFF) == 'P',
                 "Usar objeto compila el hash del objeto, su efecto y la variable destino.");
+        int equipEvent = eventOffset + 19 * GbaRomExporter.EVENT_DATA_SIZE;
+        check((rom[equipEvent + 1] & 0xFF) == GameEvent.Action.EQUIP_ITEM.ordinal()
+                        && (rom[equipEvent + 6] & 0xFF) == GameEvent.Condition.ITEM_AVAILABLE.ordinal()
+                        && read32(rom, equipEvent + 16) != 0 && read32(rom, equipEvent + 20) != 0
+                        && (rom[equipEvent + 24] & 0xFF) == 'A' && rom[equipEvent + 29] == 'S',
+                "Equipar serializa objeto, ranura, etiquetas legibles y condición de disponibilidad.");
+        int openEquipmentEvent = eventOffset + 20 * GbaRomExporter.EVENT_DATA_SIZE;
+        check((rom[openEquipmentEvent + 1] & 0xFF) == GameEvent.Action.OPEN_EQUIPMENT.ordinal(),
+                "Abrir equipo se exporta como acción propia de la ROM.");
         int tableEvent = eventOffset + 6 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[tableEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
                         && read16(rom, tableEvent + 8) == 22,

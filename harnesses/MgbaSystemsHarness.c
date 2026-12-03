@@ -131,6 +131,12 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Usar objeto no consumió dos unidades ni aplicó su efecto (salud=%d).\n", value);
         return 1;
     }
+    tap(core, 1u << 5); /* Equip Sword in the named Arma slot. */
+    if (!savedValue(core, "Sword", &value) || value != 0
+            || !savedValue(core, "Arma", &value) || (uint32_t) value != hashText("Sword")) {
+        fprintf(stderr, "Equipar no movió Sword a la ranura Arma (valor=%d).\n", value);
+        return 1;
+    }
     tap(core, 1u << 7); /* Run script bytecode on DOWN */
     runFrames(core, 120); /* Long block redraws while creating and removing entities. */
     int hasDownProbe = savedValue(core, "down_probe", &value); int downProbe = value;
@@ -187,6 +193,11 @@ int main(int argc, char** argv) {
         fprintf(stderr, "El menú no continuó los bloques ni ramificó con la opción elegida.\n");
         return 1;
     }
+    if (pixels[120 * WIDTH + 14] == pixels[115 * WIDTH + 14]) {
+        fprintf(stderr, "Abrir equipo no mostró su lista de ranuras en la ROM.\n");
+        return 1;
+    }
+    tap(core, 1u << 0); /* Dismiss the equipment list. */
     tap(core, 1u << 3); /* Run a script scene transition on START */
     if (!savedValue(core, "script_scene_entered", &value) || value != 1) {
         fprintf(stderr, "El script no cambió a la escena destino ni ejecutó sus eventos de inicio.\n");
