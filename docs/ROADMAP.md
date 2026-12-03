@@ -12,7 +12,7 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 
 ## Etapa 3 — Movimiento y animación
 
-**Primera capa implementada y ejecutada en mGBA.** Cada Héroe puede conservar controles cenitales o activar física de plataformas con gravedad, salto A, aceleración y plataformas unidireccionales; cada objeto admite dos fotogramas de caminata y el Héroe puede usar sprites base distintos al mirar arriba, izquierda o derecha. Los tiles configuran fricción de 0 (hielo) a 4 (agarre alto) y rebote de 0 a 4; un tile sólido rebotador aplica un impulso proporcional a la fuerza de salto del héroe. `MgbaPhysicsHarness` prueba salto, aterrizaje, sprite direccional, aceleración, fricción y cuadros de caminata; `MgbaBounceHarness` observa el rebote en la ROM. Siguen pendientes los ciclos de animación separados por dirección/estado y las pruebas automatizadas de esquinas y límites.
+**Primera capa implementada y ejecutada en mGBA.** Cada Héroe puede conservar controles cenitales o activar física de plataformas con gravedad, salto A, aceleración y plataformas unidireccionales; cada objeto admite dos fotogramas de caminata y el Héroe puede usar sprites base distintos al mirar arriba, izquierda o derecha. Los tiles configuran fricción de 0 (hielo) a 4 (agarre alto) y rebote de 0 a 4; un tile sólido rebotador aplica un impulso proporcional a la fuerza de salto del héroe. `MgbaPhysicsHarness` prueba salto, aterrizaje, sprite direccional, aceleración, fricción, cuadros de caminata, bordes laterales y salto desde la esquina inferior izquierda; `MgbaBoundaryHarness` prueba los cuatro bordes y esquinas en control cenital; `MgbaBounceHarness` comprueba el rebote en la ROM. Siguen pendientes ciclos de animación separados por dirección/estado y las pruebas de techo/plataformas y esquinas entre objetos.
 
 ## Etapa 4 — Audio y partidas guardadas
 
@@ -20,7 +20,7 @@ Este plan convierte las funciones del editor en sistemas que se guardan en el pr
 
 ## Etapa 5 — Release y compatibilidad
 
-**Verificada para la versión en curso.** Se ejecutan los arneses Java, seis ROMs visuales y una ROM compilada desde C en mGBA; Android compila con el paquete y la firma persistente de las versiones anteriores. La vista «Probar» abre en memoria los mismos bytes de ROM del exportador. El workflow de release ejecuta ambos harnesses de ROM antes de publicar.
+**Verificada para la versión en curso.** Se ejecutan los arneses Java, siete ROMs visuales y una ROM compilada desde C en mGBA; Android compila con el paquete y la firma persistente de las versiones anteriores. La vista «Probar» abre en memoria los mismos bytes de ROM del exportador. El workflow de release ejecuta ambos harnesses de ROM antes de publicar.
 
 ## Etapa 6 — Entorno programable general
 

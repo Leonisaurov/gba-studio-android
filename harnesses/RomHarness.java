@@ -128,6 +128,7 @@ public final class RomHarness {
         if (args.length > 3) Files.write(Path.of(args[3]), audioRom(exporter));
         if (args.length > 4) Files.write(Path.of(args[4]), systemsRom(exporter));
         if (args.length > 5) Files.write(Path.of(args[5]), bounceRom(exporter));
+        if (args.length > 6) Files.write(Path.of(args[6]), boundaryRom(exporter));
 
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
@@ -187,6 +188,17 @@ public final class RomHarness {
         check(exporter.validate(rom).isEmpty(), "La ROM del material rebotador debe validar.");
         check(((read16(rom, 0x10000 + 8 + 2) >> 4) & 7) == 4,
                 "La fuerza máxima de rebote se serializa en el tile de la ROM.");
+        return rom;
+    }
+
+    private static byte[] boundaryRom(GbaRomExporter exporter) {
+        GameProject project = GameProject.blank("Screen Boundaries Test");
+        GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 70);
+        hero.setSpeed(4);
+        hero.setSpritePixels("1".repeat(64));
+        project.getStartScene().getObjects().add(hero);
+        byte[] rom = exporter.exportProject(project);
+        check(exporter.validate(rom).isEmpty(), "La ROM de límites de pantalla debe validar.");
         return rom;
     }
 

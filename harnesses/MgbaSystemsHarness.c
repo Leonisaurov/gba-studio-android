@@ -205,6 +205,6 @@ int main(int argc, char** argv) {
     }
     mCoreConfigDeinit(&core->config);
     core->deinit(core);
-    puts("MgbaSystemsHarness: OK — scripts largos ARM7TDMI, 128 valores, entidades dinámicas, interacciones, menús, tablas, combate y autosave en mGBA.");
+    puts("MgbaSystemsHarness: OK — scripts largos, entidades, inventario, uso/equipo de objetos, menús, tablas, combate y SRAM en mGBA.");
     return 0;
 }

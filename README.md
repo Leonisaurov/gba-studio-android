@@ -40,7 +40,7 @@ Con Android SDK, NDK 27.2.12479018, CMake 3.22.1 y Java 21:
 ./gradlew assembleDebug
 ```
 
-`run-mgba-rom-harness.sh` exporta seis ROMs y las ejecuta con el mismo núcleo mGBA: comprueba escenas, eventos, diálogos, colisiones, gravedad, salto, fricción, rebote, animación, SRAM, condiciones, scripts ARM7TDMI, creación/eliminación e interacción de entidades, tablas, inventario, combate, autosave y audio PCM en dos canales, incluyendo reinicio y checksum dañado. `run-mgba-c-project-harness.sh` compila un proyecto de varios `.c` con una cabecera compartida usando el mismo TinyCC ARM incluido en la app y verifica en mGBA el arranque, los globales, `malloc`/`calloc`/`realloc`, dibujo, texto, blit y botones. No necesitan Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA y TinyCC para ARM64, ARM de 32 bits y x86_64.
+`run-mgba-rom-harness.sh` exporta siete ROMs y las ejecuta con el mismo núcleo mGBA: comprueba escenas, eventos, diálogos, colisiones, límites de pantalla, gravedad, salto, fricción, rebote, animación, SRAM, condiciones, scripts ARM7TDMI, creación/eliminación e interacción de entidades, tablas, inventario, uso y equipo de objetos, combate, autosave y audio PCM en dos canales, incluyendo reinicio y checksum dañado. `run-mgba-c-project-harness.sh` compila un proyecto de varios `.c` con una cabecera compartida usando el mismo TinyCC ARM incluido en la app y verifica en mGBA el arranque, los globales, `malloc`/`calloc`/`realloc`, dibujo, texto, blit y botones. No necesitan Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA y TinyCC para ARM64, ARM de 32 bits y x86_64.
 
 APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 

@@ -18,10 +18,19 @@ static void closeCore(struct mCore* core) {
 }
 
 static int heroX(const uint32_t* pixels, uint32_t background) {
-    for (int x = 0; x < WIDTH - 16; ++x) {
+    for (int x = 0; x <= WIDTH - 16; ++x) {
         if (pixels[48 * WIDTH + x] != background) return x;
     }
     return -1;
+}
+
+static int heroAboveFloorAtLeftEdge(const uint32_t* pixels, uint32_t background) {
+    for (int y = 0; y < 48; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            if (pixels[y * WIDTH + x] != background) return 1;
+        }
+    }
+    return 0;
 }
 
 int main(int argc, char** argv) {
@@ -127,7 +136,40 @@ int main(int argc, char** argv) {
     }
     core->setKeys(core, 0);
     runFrames(core, 2);
+
+    core->setKeys(core, 1u << 4);
+    runFrames(core, 90);
+    int rightEdgeX = heroX(pixels, background);
+    if (rightEdgeX != WIDTH - 16) {
+        fprintf(stderr, "El héroe rebasó o no alcanzó el límite derecho (x=%d).\n", rightEdgeX);
+        closeCore(core);
+        return 1;
+    }
+    core->setKeys(core, 1u << 5);
+    runFrames(core, 90);
+    int leftEdgeX = heroX(pixels, background);
+    if (leftEdgeX != 0) {
+        fprintf(stderr, "El héroe rebasó o no alcanzó el límite izquierdo (x=%d).\n", leftEdgeX);
+        closeCore(core);
+        return 1;
+    }
+    core->setKeys(core, 0);
+    runFrames(core, 2);
+    core->setKeys(core, (1u << 5) | (1u << 0)); /* Saltar contra la esquina inferior izquierda. */
+    runFrames(core, 8);
+    if (!heroAboveFloorAtLeftEdge(pixels, background)) {
+        fprintf(stderr, "La esquina inferior izquierda impidió saltar o dibujar al héroe.\n");
+        closeCore(core);
+        return 1;
+    }
+    core->setKeys(core, 0);
+    runFrames(core, 45);
+    if (heroX(pixels, background) != 0 || pixels[48 * WIDTH] == background) {
+        fprintf(stderr, "El héroe no aterrizó dentro del límite izquierdo tras el salto de esquina.\n");
+        closeCore(core);
+        return 1;
+    }
     closeCore(core);
-    puts("MgbaPhysicsHarness: OK — salto, sprite direccional, fricción de superficie y animación en mGBA.");
+    puts("MgbaPhysicsHarness: OK — salto, animación, fricción, límites laterales y esquina en mGBA.");
     return 0;
 }
