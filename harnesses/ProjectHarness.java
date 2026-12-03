@@ -44,6 +44,7 @@ public final class ProjectHarness {
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
         grass.setFriction(4);
+        grass.setBounce(3);
         original.getTiles().add(grass);
         original.getStartScene().setTileAt(4, 12, 1);
         original.setCSource("#include <gba.h>\nvoid game_main(void) { gba_clear(GBA_RGB(2, 4, 8)); }\n");
@@ -66,8 +67,9 @@ public final class ProjectHarness {
         check(restored.getTemplate() == GameProject.Template.CREATURE_RPG, "Debe conservarse la plantilla elegida.");
         check(restored.getScenes().size() == 2, "Deben conservarse las escenas del kit RPG.");
         check(restored.getTiles().size() == 1 && restored.getTiles().get(0).isSolid()
-                        && restored.getTiles().get(0).getFriction() == 4,
-                "El atlas, la colisión y el material de fricción se guardan en el proyecto.");
+                        && restored.getTiles().get(0).getFriction() == 4
+                        && restored.getTiles().get(0).getBounce() == 3,
+                "El atlas, la colisión, la fricción y el rebote se guardan en el proyecto.");
         check(restored.getStartScene().getTileAt(4, 12) == 1, "El mapa por escena conserva las celdas pintadas.");
         GameScene scene = restored.getStartScene();
         check(scene != null && scene.getObjects().size() == 1, "El kit prepara un personaje editable.");
@@ -129,7 +131,7 @@ public final class ProjectHarness {
         versionFourSource.getTiles().add(GameTile.create("Piso"));
         versionFourSource.getStartScene().setTileAt(2, 3, 1);
         String versionFourJson = codec.encode(versionFourSource)
-                .replace("\"formatVersion\":11", "\"formatVersion\":4")
+                .replace("\"formatVersion\":12", "\"formatVersion\":4")
                 .replace(",\"friction\":1", "")
                 .replace(",\"directionSprites\":{}", "")
                 .replace(",\"walkFrames\":[],\"platformPhysics\":false,\"gravity\":1,\"jumpStrength\":6,\"acceleration\":1", "");
@@ -141,17 +143,24 @@ public final class ProjectHarness {
         GameProject frictionV6 = GameProject.blank("Proyecto v6");
         frictionV6.getTiles().add(GameTile.create("Hielo"));
         String versionSixJson = codec.encode(frictionV6)
-                .replace("\"formatVersion\":11", "\"formatVersion\":6")
+                .replace("\"formatVersion\":12", "\"formatVersion\":6")
                 .replace(",\"friction\":1", "")
                 .replace(",\"directionSprites\":{}", "");
         check(codec.decode(versionSixJson).getTiles().get(0).getFriction() == 1,
                 "Los proyectos v6 migran a fricción normal por defecto.");
         GameProject oldCodeProject = GameProject.blank("C de versión anterior");
         oldCodeProject.setCSource("void game_main(void) {}\n");
-        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":11", "\"formatVersion\":10")
+        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":12", "\"formatVersion\":10")
                 .replace(",\"cFiles\":{}", "");
         check("void game_main(void) {}\n".equals(codec.decode(versionTenJson).getCFile("main.c")),
                 "Los proyectos v10 migran su fuente única a main.c.");
+        GameProject oldMaterialProject = GameProject.blank("Proyecto v11");
+        oldMaterialProject.getTiles().add(GameTile.create("Suelo anterior"));
+        String versionElevenJson = codec.encode(oldMaterialProject)
+                .replace("\"formatVersion\":12", "\"formatVersion\":11")
+                .replace(",\"bounce\":0", "");
+        check(codec.decode(versionElevenJson).getTiles().get(0).getBounce() == 0,
+                "Los proyectos v11 migran con rebote desactivado.");
         GameProject platformer = GameProject.create("Plataformas", GameProject.Template.PLATFORMER);
         GameProject puzzle = GameProject.create("Puzzle", GameProject.Template.PUZZLE);
         check(platformer.getStartScene().getObjects().size() == 2

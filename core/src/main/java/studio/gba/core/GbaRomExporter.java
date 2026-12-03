@@ -182,7 +182,8 @@ public final class GbaRomExporter {
             GameTile tile = project.getTiles().get(i);
             int tileOffset = GAME_DATA_OFFSET + 8 + i * TILE_DATA_SIZE;
             write16(rom, tileOffset, gbaColor(tile.getColor()));
-            write16(rom, tileOffset + 2, (tile.isSolid() ? 1 : 0) | (tile.getFriction() << 1));
+            write16(rom, tileOffset + 2, (tile.isSolid() ? 1 : 0) | (tile.getFriction() << 1)
+                    | (tile.getBounce() << 4));
             writeSprite(rom, tileOffset + 4, tile.getSpritePixels());
         }
         for (int i = 0; i < scenes.size(); i++) writeScene(rom, project, scenes, i, scenes.get(i));

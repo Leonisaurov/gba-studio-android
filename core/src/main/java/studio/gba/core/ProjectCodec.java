@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 11;
+    private static final int FORMAT_VERSION = 12;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -33,6 +33,7 @@ public final class ProjectCodec {
             tileJson.put("spritePixels", tile.getSpritePixels());
             tileJson.put("solid", tile.isSolid());
             tileJson.put("friction", tile.getFriction());
+            tileJson.put("bounce", tile.getBounce());
             tiles.add(tileJson);
         }
         root.put("tiles", tiles);
@@ -132,7 +133,8 @@ public final class ProjectCodec {
             project.getTiles().add(new GameTile(
                     string(tileJson.get("id"), ""), string(tileJson.get("name"), "Tile"),
                     string(tileJson.get("color"), "#4C9C60"), string(tileJson.get("spritePixels"), "C".repeat(64)),
-                    bool(tileJson.get("solid"), false), integer(tileJson.get("friction"), 1)));
+                    bool(tileJson.get("solid"), false), integer(tileJson.get("friction"), 1),
+                    integer(tileJson.get("bounce"), 0)));
         }
         for (Object rawScene : array(root.get("scenes"))) {
             Map<String, Object> sceneJson = object(rawScene, "escena");

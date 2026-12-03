@@ -49,6 +49,7 @@ public final class RomHarness {
         wall.setColor("#F26868");
         wall.setSolid(true);
         wall.setFriction(3);
+        wall.setBounce(2);
         project.getTiles().add(wall);
         next.setTileAt(5, 4, 1);
         project.getScenes().add(next);
@@ -83,8 +84,9 @@ public final class RomHarness {
         int destinationScene = firstScene + sceneStride;
         int map = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4;
         check((rom[map + 4 * GameScene.TILE_MAP_WIDTH + 5] & 0xFF) == 1, "La celda de mapa se incorpora a los datos de escena.");
-        check(read16(rom, 0x10000 + 8 + 2) == 7,
-                "El tile exporta tanto la colisión como su coeficiente de fricción.");
+        int tileFlags = read16(rom, 0x10000 + 8 + 2);
+        check((tileFlags & 1) == 1 && ((tileFlags >> 1) & 7) == 3 && ((tileFlags >> 4) & 7) == 2,
+                "El tile exporta colisión, fricción y fuerza de rebote.");
         check(read16(rom, destinationScene + 6) == 2, "La interacción y el evento de botón se compilan en el destino.");
         int destinationEvent = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 216
                 + GbaRomExporter.MAX_TRANSITIONS * 4 + GameScene.TILE_MAP_CELLS;
@@ -125,6 +127,7 @@ public final class RomHarness {
         if (args.length > 2) Files.write(Path.of(args[2]), saveRom(exporter));
         if (args.length > 3) Files.write(Path.of(args[3]), audioRom(exporter));
         if (args.length > 4) Files.write(Path.of(args[4]), systemsRom(exporter));
+        if (args.length > 5) Files.write(Path.of(args[5]), bounceRom(exporter));
 
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
@@ -165,6 +168,28 @@ public final class RomHarness {
         check(exporter.validate(rom).isEmpty(), "La ROM de física y animación debe validar.");
         return rom;
     }
+    private static byte[] bounceRom(GbaRomExporter exporter) {
+        GameProject project = GameProject.blank("Bounce Test");
+        GameScene scene = project.getStartScene();
+        GameObject hero = GameObject.create(GameObject.Kind.HERO, 40, 16);
+        hero.setSpeed(4);
+        hero.setPlatformPhysics(true);
+        hero.setGravity(1);
+        hero.setJumpStrength(6);
+        hero.setSpritePixels("1".repeat(64));
+        scene.getObjects().add(hero);
+        GameTile trampoline = GameTile.create("Trampolín");
+        trampoline.setSolid(true);
+        trampoline.setBounce(4);
+        project.getTiles().add(trampoline);
+        for (int column = 0; column < GameScene.TILE_MAP_WIDTH; column++) scene.setTileAt(column, 8, 1);
+        byte[] rom = exporter.exportProject(project);
+        check(exporter.validate(rom).isEmpty(), "La ROM del material rebotador debe validar.");
+        check(((read16(rom, 0x10000 + 8 + 2) >> 4) & 7) == 4,
+                "La fuerza máxima de rebote se serializa en el tile de la ROM.");
+        return rom;
+    }
+
     private static byte[] saveRom(GbaRomExporter exporter) {
         GameProject project = GameProject.blank("SRAM Test");
         GameScene first = project.getStartScene();

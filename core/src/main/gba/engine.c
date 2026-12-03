@@ -494,6 +494,18 @@ static unsigned surfaceFriction(const struct GameData* game, const struct SceneD
     return friction > 4u ? 4u : friction;
 }
 
+static unsigned surfaceBounce(const struct GameData* game, const struct SceneData* scene,
+                              const struct SceneObject* hero) {
+    int column = (hero->x + hero->width / 2) / 8;
+    int row = (hero->y + hero->height) / 8;
+    if (row >= TILE_MAP_H) row = TILE_MAP_H - 1;
+    if (column < 0 || column >= TILE_MAP_W || row < 0 || row >= TILE_MAP_H) return 0;
+    unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
+    if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return 0;
+    unsigned bounce = (game->tiles[tileIndex - 1u].flags >> 4) & 7u;
+    return bounce > 4u ? 4u : bounce;
+}
+
 static void loadScene(const struct GameData* game, unsigned index,
                       struct SceneObject* objects, unsigned* count,
                       unsigned* heroIndex) {
@@ -1327,10 +1339,21 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
         int yDirection = (hero->velocityY > 0) - (hero->velocityY < 0);
         for (int step = 0; step < ySteps; ++step) {
             int nextY = hero->y + yDirection;
-            if (nextY < 0 || nextY > SCREEN_H - hero->height
-                    || collidesWithWorld(game, scene, objects, count, heroIndex,
-                            hero->x, nextY, hero->width, hero->height, 1, yDirection, hero->y)) {
+            if (nextY < 0 || nextY > SCREEN_H - hero->height) {
                 hero->velocityY = 0;
+                break;
+            }
+            if (collidesWithWorld(game, scene, objects, count, heroIndex,
+                    hero->x, nextY, hero->width, hero->height, 1, yDirection, hero->y)) {
+                unsigned bounce = yDirection > 0 ? surfaceBounce(game, scene, hero) : 0;
+                if (bounce > 0) {
+                    int strength = hero->jumpStrength > 0 ? hero->jumpStrength : 6;
+                    int impulse = (strength * (int) bounce + 3) / 4;
+                    if (impulse < 1) impulse = 1;
+                    hero->velocityY = (int16_t) -impulse;
+                } else {
+                    hero->velocityY = 0;
+                }
                 break;
             }
             hero->y = (int16_t) nextY;

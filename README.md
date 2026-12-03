@@ -8,7 +8,7 @@ Editor Android en español para crear juegos originales de Game Boy Advance. Un 
 
 El exportador visual genera un encabezado GBA con logo, checksum y vector de entrada, enlaza el runtime ARM7TDMI y empaqueta hasta 64 escenas. Cada script visual admite 128 instrucciones en un bloque de 1024 bytes y hasta 4096 pasos por activación. El runtime mueve al primer Héroe con la cruceta, dibuja cada mapa de tiles y detiene al jugador ante tiles sólidos o plataformas. Ejecuta diálogos, eventos de botón e interacción, movimientos, transiciones, condiciones, variables, inventario/equipo, combate básico, audio, tablas numéricas, scripts y guardados.
 
-La ROM compila sprites y tiles 8×8 con transparencia y una paleta de 16 colores. Cada escena tiene un mapa de 30×20 celdas. El Héroe puede usar control cenital o física de plataformas con gravedad, salto, aceleración y plataformas unidireccionales. Cada tile define colisión y fricción de 0 (hielo) a 4 (agarre alto); cada objeto admite hasta dos fotogramas de caminata.
+La ROM compila sprites y tiles 8×8 con transparencia y una paleta de 16 colores. Cada escena tiene un mapa de 30×20 celdas. El Héroe puede usar control cenital o física de plataformas con gravedad, salto, aceleración y plataformas unidireccionales. Cada tile define colisión, fricción de 0 (hielo) a 4 (agarre alto) y rebote de 0 (apagado) a 4 (impulso máximo); cada objeto admite hasta dos fotogramas de caminata.
 
 Los eventos admiten condiciones por banderas y objetos, variables numéricas (igual, distinto, mayor, menor, al menos y como máximo), menús de 2–3 opciones, botones, diálogos, movimiento, transiciones, guardado y autosave; suma de objetos/equipo, abrir esas listas y combate por turnos. Un menú usa la cruceta; A guarda la opción 1–3, B guarda 0 y el runtime continúa con los bloques siguientes del mismo disparador. Sus condiciones pueden ramificar ese flujo. «Leer dato» copia a una variable campos numéricos de tablas. Así se pueden expresar reglas compartidas por aventuras, plataformas, RPG y otros géneros sin codificarlas dentro de un solo kit.
 
@@ -20,7 +20,7 @@ El audio reproduce tonos, muestras de 32 pasos y dos secuencias musicales simult
 
 Para editar arte, selecciona un objeto en la escena y abre **Dibujar sprite 8×8**. Toca o arrastra sobre la cuadrícula y elige uno de los 15 colores o transparencia. Los objetos empiezan con un sprite pixelado editable, y el archivo de proyecto conserva los píxeles.
 
-La pestaña **Tiles** permite crear tiles, dibujarlos y ajustar colisión y fricción de suelo. Elige un tile y pinta o arrastra en el mapa; el borrador limpia celdas. El atlas y los mapas se guardan en el proyecto y se compilan en la ROM.
+La pestaña **Tiles** permite crear tiles, dibujarlos y ajustar colisión, fricción de suelo y rebote. Elige un tile y pinta o arrastra en el mapa; el borrador limpia celdas. El atlas y los mapas se guardan en el proyecto y se compilan en la ROM.
 
 En **Objetos**, edita el Héroe y activa **Modo plataformas** para configurar velocidad máxima, gravedad, fuerza de salto y aceleración. En **Sprites por dirección** dibuja poses de frente, arriba, izquierda y derecha. **Fotogramas de caminata** añade dos variantes compartidas para animar sprites sin pose personalizada.
 
@@ -40,7 +40,7 @@ Con Android SDK, NDK 27.2.12479018, CMake 3.22.1 y Java 21:
 ./gradlew assembleDebug
 ```
 
-`run-mgba-rom-harness.sh` exporta cinco ROMs y las ejecuta con el mismo núcleo mGBA: comprueba escenas, eventos, diálogos, colisiones, gravedad, salto, fricción, animación, SRAM, condiciones, scripts ARM7TDMI, creación/eliminación e interacción de entidades, tablas, inventario, combate, autosave y audio PCM en dos canales, incluyendo reinicio y checksum dañado. `run-mgba-c-project-harness.sh` compila un proyecto de varios `.c` con una cabecera compartida usando el mismo TinyCC ARM incluido en la app y verifica en mGBA el arranque, los globales, `malloc`/`calloc`/`realloc`, dibujo, texto, blit y botones. No necesitan Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA y TinyCC para ARM64, ARM de 32 bits y x86_64.
+`run-mgba-rom-harness.sh` exporta seis ROMs y las ejecuta con el mismo núcleo mGBA: comprueba escenas, eventos, diálogos, colisiones, gravedad, salto, fricción, rebote, animación, SRAM, condiciones, scripts ARM7TDMI, creación/eliminación e interacción de entidades, tablas, inventario, combate, autosave y audio PCM en dos canales, incluyendo reinicio y checksum dañado. `run-mgba-c-project-harness.sh` compila un proyecto de varios `.c` con una cabecera compartida usando el mismo TinyCC ARM incluido en la app y verifica en mGBA el arranque, los globales, `malloc`/`calloc`/`realloc`, dibujo, texto, blit y botones. No necesitan Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA y TinyCC para ARM64, ARM de 32 bits y x86_64.
 
 APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 

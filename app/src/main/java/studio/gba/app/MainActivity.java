@@ -669,7 +669,7 @@ public final class MainActivity extends Activity {
         if (selectedTileIndex <= 0 || selectedTileIndex > project.getTiles().size()) return "Selecciona tile para pintar  ▼";
         GameTile tile = project.getTiles().get(selectedTileIndex - 1);
         return "Pintar: " + tile.getName() + (tile.isSolid() ? " · sólido" : " · atravesable")
-                + " · fricción " + tile.getFriction() + "  ▼";
+                + " · fricción " + tile.getFriction() + " · rebote " + tile.getBounce() + "  ▼";
     }
 
     private void showTilePicker() {
@@ -678,7 +678,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < project.getTiles().size(); i++) {
             GameTile tile = project.getTiles().get(i);
             labels[i + 1] = (i + 1) + ". " + tile.getName() + (tile.isSolid() ? " · sólido" : " · atravesable")
-                    + " · fricción " + tile.getFriction();
+                    + " · fricción " + tile.getFriction() + " · rebote " + tile.getBounce();
         }
         new AlertDialog.Builder(this).setTitle("Tile para pintar").setItems(labels, (dialog, which) -> {
             selectedTileIndex = which;
@@ -733,6 +733,13 @@ public final class MainActivity extends Activity {
         surface.addView(friction, new LinearLayout.LayoutParams(dp(72), dp(42)));
         form.addView(surface, spaced(0, 2, 0, 0));
 
+        LinearLayout bounceRow = row();
+        TextView bounceLabel = text("Rebote al caer en tile sólido  ·  0 ninguno / 4 fuerte", 10, MUTED, false);
+        bounceRow.addView(bounceLabel, new LinearLayout.LayoutParams(0, dp(42), 1));
+        EditText bounce = numericEditText(String.valueOf(target.getBounce()), "0–4");
+        bounceRow.addView(bounce, new LinearLayout.LayoutParams(dp(72), dp(42)));
+        form.addView(bounceRow, spaced(0, 2, 0, 0));
+
         AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                 .setTitle(creating ? "Crear tile" : "Editar tile")
                 .setView(form)
@@ -745,6 +752,7 @@ public final class MainActivity extends Activity {
                     target.setSpritePixels(sprite.getSpritePixels());
                     target.setSolid(solid.isChecked());
                     target.setFriction(Math.max(0, Math.min(4, number(friction.getText().toString(), target.getFriction()))));
+                    target.setBounce(Math.max(0, Math.min(4, number(bounce.getText().toString(), target.getBounce()))));
                     if (creating) project.getTiles().add(target);
                     selectedTileIndex = project.getTiles().indexOf(target) + 1;
                     persistProject();
