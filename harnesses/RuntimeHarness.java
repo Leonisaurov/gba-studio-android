@@ -154,6 +154,28 @@ public final class RuntimeHarness {
         check(menuRuntime.cancelChoices() && "0".equals(menuRuntime.getVariable("pantalla")),
                 "Cancelar un menú debe guardar cero y limpiar las opciones pendientes.");
 
+        GameProject itemProject = GameProject.blank("Objetos utilizables");
+        GameScene itemScene = itemProject.getStartScene();
+        itemScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.ENABLE_AUTOSAVE, "", "", ""));
+        itemScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SET_VARIABLE, "", "10", "", "salud"));
+        itemScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.GIVE_ITEM, "", "2", "", "Poción"));
+        GameEvent usePotion = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.USE_ITEM, "A", "20", "salud", "Poción");
+        usePotion.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Poción");
+        itemScene.getEvents().add(usePotion);
+        GameRuntime itemRuntime = new GameRuntime(itemProject);
+        itemRuntime.pressButton("A");
+        itemRuntime.pressButton("A");
+        itemRuntime.pressButton("A");
+        check(itemRuntime.getItemCount("Poción") == 0 && "50".equals(itemRuntime.getVariable("salud")),
+                "Usar objeto consume unidades disponibles y aplica su cambio a una variable sin consumir cuando se agota.");
+        check(itemRuntime.restoreSavedGame() && itemRuntime.getItemCount("Poción") == 0
+                        && "50".equals(itemRuntime.getVariable("salud")),
+                "El consumo del objeto y su efecto sobreviven al autosave.");
+
         GameProject scriptProject = GameProject.blank("Lógica programable");
         GameScene scriptScene = scriptProject.getStartScene();
         GameObject crate = GameObject.create(GameObject.Kind.DECORATION, 60, 80);

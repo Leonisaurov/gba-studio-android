@@ -123,6 +123,14 @@ int main(int argc, char** argv) {
         return 1;
     }
     tap(core, 1u << 0); /* Dismiss inventory */
+    tap(core, 1u << 6); /* Use one Potion: consume a unit and raise salud by 20. */
+    tap(core, 1u << 6);
+    tap(core, 1u << 6); /* No inventory remains, so the third use is skipped. */
+    if (!savedValue(core, "Potion", &value) || value != 0
+            || !savedValue(core, "salud", &value) || value != 40) {
+        fprintf(stderr, "Usar objeto no consumió dos unidades ni aplicó su efecto (salud=%d).\n", value);
+        return 1;
+    }
     tap(core, 1u << 7); /* Run script bytecode on DOWN */
     runFrames(core, 120); /* Long block redraws while creating and removing entities. */
     int hasDownProbe = savedValue(core, "down_probe", &value); int downProbe = value;

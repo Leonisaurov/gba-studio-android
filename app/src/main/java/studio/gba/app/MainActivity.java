@@ -1548,12 +1548,13 @@ public final class MainActivity extends Activity {
                 "Al pulsar START → abrir equipo",
                 "Al pulsar A → leer un dato de tabla",
                 "Al pulsar A → elegir una opción",
-                "Al pulsar A → ejecutar script"
+                "Al pulsar A → ejecutar script",
+                "Al pulsar A → usar objeto"
         };
         String[] categories = {"Diálogos y escenas", "Movimiento", "Variables y guardado",
                 "Inventario y equipo", "Combate", "Audio", "Tablas de datos", "Lógica y scripts"};
         int[][] mappings = {
-                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18}, {5}, {11, 12, 13, 14}, {19}, {21}
+                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18, 22}, {5}, {11, 12, 13, 14}, {19}, {21}
         };
         new AlertDialog.Builder(this).setTitle("Elige una categoría")
                 .setItems(categories, (dialog, category) -> {
@@ -1618,6 +1619,8 @@ public final class MainActivity extends Activity {
                 promptEventChoices(scene);
             } else if (which == 21) {
                 promptEventScript(scene, null);
+            } else if (which == 22) {
+                promptEventUseItem(scene);
             } else {
                 chooseTableValue(scene);
             }
@@ -1869,6 +1872,36 @@ public final class MainActivity extends Activity {
                             number(value.getText().toString(), 1)));
                     String amount = String.valueOf(numericValue);
                     scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON, action, "A", amount, "", variable));
+                    persistProject(); showEditor(4);
+                }).show();
+    }
+
+    private void promptEventUseItem(GameScene scene) {
+        LinearLayout form = column();
+        EditText item = editText("Poción", "Nombre del objeto en inventario");
+        item.setSingleLine(true);
+        EditText variable = editText("salud", "Variable a cambiar · opcional");
+        variable.setSingleLine(true);
+        EditText amount = editText("20", "Cantidad que suma o resta");
+        amount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        amount.setSingleLine(true);
+        form.addView(item, spaced(0, 4, 0, 8));
+        form.addView(variable, spaced(0, 0, 0, 8));
+        form.addView(amount, spaced(0, 0, 0, 8));
+        form.addView(text("Al pulsar A consume una unidad si está disponible y aplica el cambio a la variable.",
+                11, MUTED, false));
+        new AlertDialog.Builder(this).setTitle("Usar objeto · A")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar bloque", (dialog, which) -> {
+                    String itemName = item.getText().toString().trim();
+                    if (itemName.isEmpty()) itemName = "Poción";
+                    String target = variable.getText().toString().trim();
+                    int change = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE,
+                            number(amount.getText().toString(), 20)));
+                    GameEvent use = new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.USE_ITEM,
+                            "A", String.valueOf(change), target, itemName);
+                    use.setCondition(GameEvent.Condition.ITEM_AVAILABLE, itemName);
+                    scene.getEvents().add(use);
                     persistProject(); showEditor(4);
                 }).show();
     }
@@ -2409,6 +2442,7 @@ public final class MainActivity extends Activity {
             case OPEN_INVENTORY: action = "abrir inventario"; break;
             case OPEN_PARTY: action = "abrir equipo"; break;
             case SET_VARIABLE_FROM_TABLE: action = "leer dato de tabla"; break;
+            case USE_ITEM: action = "usar objeto"; break;
             default: action = "acción"; break;
         }
         String summary = trigger + "  →  " + action;
@@ -2465,6 +2499,8 @@ public final class MainActivity extends Activity {
         }
         if (event.getAction() == GameEvent.Action.START_BATTLE) return event.getObjectId() + " · PS/daño: " + event.getValue();
         if (event.getAction() == GameEvent.Action.GIVE_ITEM) return event.getObjectId() + " ×" + (event.getValue().isEmpty() ? "1" : event.getValue());
+        if (event.getAction() == GameEvent.Action.USE_ITEM) return event.getObjectId() + " → "
+                + (event.getText().isEmpty() ? "consumir" : event.getText() + " " + event.getValue());
         if (event.getAction() == GameEvent.Action.ADD_CREATURE) return event.getObjectId();
         if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE) return event.getObjectId() + " ← " + event.getValue();
         if (event.getAction() == GameEvent.Action.ENABLE_AUTOSAVE) return "Guarda tras eventos y movimiento";

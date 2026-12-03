@@ -58,7 +58,8 @@ enum {
     ACTION_OPEN_INVENTORY = 15,
     ACTION_OPEN_PARTY = 16,
     ACTION_SHOW_CHOICES = 17,
-    ACTION_RUN_SCRIPT = 18
+    ACTION_RUN_SCRIPT = 18,
+    ACTION_USE_ITEM = 20
 };
 enum { CONDITION_NONE = 0, CONDITION_FLAG_TRUE = 1, CONDITION_FLAG_FALSE = 2,
        CONDITION_VARIABLE_NONZERO = 3, CONDITION_VARIABLE_ZERO = 4, CONDITION_ITEM_AVAILABLE = 5,
@@ -775,6 +776,7 @@ static int eventHasActionKeyPrefix(const struct SceneEvent* event) {
             || event->action == ACTION_SET_VARIABLE || event->action == ACTION_ADD_VARIABLE
             || event->action == ACTION_GIVE_ITEM || event->action == ACTION_ADD_CREATURE
             || event->action == ACTION_START_BATTLE || event->action == ACTION_PLAY_SAMPLE
+            || event->action == ACTION_USE_ITEM
             || event->action == ACTION_SHOW_CHOICES;
 }
 
@@ -992,7 +994,17 @@ static const char* eventLabel(const struct SceneEvent* event) {
     unsigned condition = event->reserved & 0x00FFu;
     unsigned offset = condition >= CONDITION_VARIABLE_EQUALS ? 2u : 0u;
     if (eventHasActionKeyPrefix(event)) offset += 4u;
+    if (event->action == ACTION_USE_ITEM) offset += 4u;
     return event->text + offset;
+}
+
+static uint32_t itemEffectVariableHash(const struct SceneEvent* event) {
+    const uint8_t* bytes = (const uint8_t*) event->text;
+    unsigned condition = event->reserved & 0x00FFu;
+    if (condition >= CONDITION_VARIABLE_EQUALS) bytes += 2;
+    if (eventHasActionKeyPrefix(event)) bytes += 4;
+    return (uint32_t) bytes[0] | ((uint32_t) bytes[1] << 8)
+            | ((uint32_t) bytes[2] << 16) | ((uint32_t) bytes[3] << 24);
 }
 
 static void drawTextAt(const char* text, int x, int y, unsigned maxCharacters) {
@@ -1196,6 +1208,20 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
     } else if (event->action == ACTION_GIVE_ITEM || event->action == ACTION_ADD_CREATURE) {
         struct RuntimeValue* count = runtimeValue(values, actionKeyHash(event), 1);
         if (count != 0) count->value += event->valueX > 0 ? event->valueX : 1;
+    } else if (event->action == ACTION_USE_ITEM) {
+        struct RuntimeValue* item = runtimeValue(values, actionKeyHash(event), 0);
+        if (item == 0 || item->value <= 0) {
+            drawMessage("OBJETO NO DISPONIBLE");
+            *messageOpen = 1;
+        } else {
+            --item->value;
+            uint32_t targetHash = itemEffectVariableHash(event);
+            if (targetHash != 0) {
+                struct RuntimeValue* target = runtimeValue(values, targetHash, 1);
+                if (target != 0) target->value += event->valueX;
+            }
+            saveIfAutosave(game, *sceneIndex, objects, *count, *heroIndex, values);
+        }
     } else if (event->action == ACTION_ENABLE_AUTOSAVE) {
         struct RuntimeValue* autosave = runtimeValue(values, hashText("AUTOSAVE"), 1);
         if (autosave != 0) autosave->value = 1;

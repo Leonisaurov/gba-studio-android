@@ -285,6 +285,10 @@ public final class RomHarness {
         scene.getEvents().add(guarded);
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.GIVE_ITEM, "A", "2", "", "Potion"));
+        GameEvent usePotion = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.USE_ITEM, "UP", "20", "salud", "Potion");
+        usePotion.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Potion");
+        scene.getEvents().add(usePotion);
         GameDataTable table = new GameDataTable(null, "Moves", Arrays.asList("Name", "Power"));
         GameDataTable.Record record = table.addRecord();
         record.put("Name", "Spark"); record.put("Power", "22");
@@ -340,26 +344,32 @@ public final class RomHarness {
                 + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
                 + GameScene.TILE_MAP_CELLS;
         int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
-        check(read16(rom, sceneHeader + 6) == 17, "La escena de sistemas compila sus diecisiete eventos.");
+        check(read16(rom, sceneHeader + 6) == 18, "La escena de sistemas compila sus dieciocho eventos.");
         check((rom[eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 6] & 0xFF) == GameEvent.Condition.VARIABLE_ZERO.ordinal()
                         && read32(rom, eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 12) != 0,
                 "La condición se almacena en el evento sin perder su clave.");
-        int tableEvent = eventOffset + 5 * GbaRomExporter.EVENT_DATA_SIZE;
+        int useItemEvent = eventOffset + 5 * GbaRomExporter.EVENT_DATA_SIZE;
+        check((rom[useItemEvent + 1] & 0xFF) == GameEvent.Action.USE_ITEM.ordinal()
+                        && (rom[useItemEvent + 6] & 0xFF) == GameEvent.Condition.ITEM_AVAILABLE.ordinal()
+                        && read16(rom, useItemEvent + 8) == 20 && read32(rom, useItemEvent + 16) != 0
+                        && read32(rom, useItemEvent + 20) != 0 && (rom[useItemEvent + 24] & 0xFF) == 'P',
+                "Usar objeto compila el hash del objeto, su efecto y la variable destino.");
+        int tableEvent = eventOffset + 6 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[tableEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
                         && read16(rom, tableEvent + 8) == 22,
                 "Leer dato compila el número de tabla como una acción de variable ejecutable.");
-        int compareEvent = eventOffset + 6 * GbaRomExporter.EVENT_DATA_SIZE;
+        int compareEvent = eventOffset + 7 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[compareEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
                         && (rom[compareEvent + 6] & 0xFF) == GameEvent.Condition.VARIABLE_GREATER.ordinal()
                         && read16(rom, compareEvent + 16) == 20
                         && read32(rom, compareEvent + 18) != 0,
                 "La comparación compila el límite firmado y conserva la clave de la acción.");
-        int battleEvent = eventOffset + 8 * GbaRomExporter.EVENT_DATA_SIZE;
+        int battleEvent = eventOffset + 9 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[battleEvent + 1] & 0xFF) == GameEvent.Action.START_BATTLE.ordinal()
                         && read16(rom, battleEvent + 8) == 8 && read16(rom, battleEvent + 10) == 4
                         && (rom[battleEvent + 4] & 0xFF) == 1,
                 "El combate compila PS, daño propio y contraataque.");
-        int choicesEvent = eventOffset + 9 * GbaRomExporter.EVENT_DATA_SIZE;
+        int choicesEvent = eventOffset + 10 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[choicesEvent + 1] & 0xFF) == GameEvent.Action.SHOW_CHOICES.ordinal()
                         && read16(rom, choicesEvent + 8) == 2
                         && (rom[choicesEvent + 6] & 0xFF) == GameEvent.Condition.VARIABLE_GREATER.ordinal()
@@ -367,7 +377,7 @@ public final class RomHarness {
                         && (rom[choicesEvent + 22] & 0xFF) == 'E' && rom[choicesEvent + 27] == 0
                         && (rom[choicesEvent + 28] & 0xFF) == 'S' && read32(rom, choicesEvent + 12) != 0,
                 "El menú compila pregunta, opciones separadas y variable de selección.");
-        int scriptEvent = eventOffset + 11 * GbaRomExporter.EVENT_DATA_SIZE;
+        int scriptEvent = eventOffset + 12 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[scriptEvent + 1] & 0xFF) == GameEvent.Action.RUN_SCRIPT.ordinal()
                         && read16(rom, scriptEvent + 8) == 14
                         && (rom[scriptEvent + 6] & 0xFF) == GameEvent.Condition.VARIABLE_GREATER.ordinal()
@@ -386,13 +396,13 @@ public final class RomHarness {
                         && (rom[scriptEvent + 128] & 0xFF) == 70 && (rom[scriptEvent + 129] & 0xFF) == 100
                         && (rom[scriptEvent + 130] & 0xFF) == 'P' && (rom[scriptEvent + 138] & 0xFF) == 0,
                 "El script compila coordenadas dinámicas, plantillas, condiciones y nombres de inventario.");
-        int longScriptEvent = eventOffset + 16 * GbaRomExporter.EVENT_DATA_SIZE;
+        int longScriptEvent = eventOffset + 17 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[longScriptEvent + 1] & 0xFF) == GameEvent.Action.RUN_SCRIPT.ordinal()
                         && read16(rom, longScriptEvent + 8) == 81
                         && (rom[longScriptEvent + 24] & 0xFF) == 16 && (rom[longScriptEvent + 25] & 0xFF) == 37
                         && (rom[longScriptEvent + 320] & 0xFF) == 19 && (rom[longScriptEvent + 321] & 0xFF) == 37,
                 "La ROM almacena bloques de más de 32 instrucciones y saltos condicionales largos.");
-        int sceneChangeEvent = eventOffset + 14 * GbaRomExporter.EVENT_DATA_SIZE;
+        int sceneChangeEvent = eventOffset + 15 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[sceneChangeEvent + 1] & 0xFF) == GameEvent.Action.RUN_SCRIPT.ordinal()
                         && (rom[sceneChangeEvent + 16] & 0xFF) == 9
                         && (rom[sceneChangeEvent + 17] & 0xFF) == 1,

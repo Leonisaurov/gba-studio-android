@@ -41,6 +41,10 @@ public final class ProjectHarness {
                 GameEvent.Action.SHOW_CHOICES, "A", "¿Qué haces?", "Mirar\nSalir", "opcion"));
         original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.RUN_SCRIPT, "A", "", "set score 3\nadd score 2\nflag listo on"));
+        GameEvent usePotion = new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.USE_ITEM, "A", "20", "salud", "Poción");
+        usePotion.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Poción");
+        original.getStartScene().getEvents().add(usePotion);
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
         grass.setFriction(4);
@@ -107,8 +111,11 @@ public final class ProjectHarness {
                         && restored.getStartScene().getEvents().get(5).getAction() == GameEvent.Action.SHOW_CHOICES
                         && restored.getStartScene().getEvents().get(5).getText().equals("Mirar\nSalir")
                         && restored.getStartScene().getEvents().get(6).getAction() == GameEvent.Action.RUN_SCRIPT
-                        && restored.getStartScene().getEvents().get(6).getText().contains("flag listo on"),
-                "Las melodías, formas de onda, condiciones y scripts deben conservarse en el proyecto editable.");
+                        && restored.getStartScene().getEvents().get(6).getText().contains("flag listo on")
+                        && restored.getStartScene().getEvents().get(7).getAction() == GameEvent.Action.USE_ITEM
+                        && restored.getStartScene().getEvents().get(7).getText().equals("salud")
+                        && restored.getStartScene().getEvents().get(7).getCondition() == GameEvent.Condition.ITEM_AVAILABLE,
+                "Las melodías, condiciones, scripts y acciones de objetos deben conservarse en el proyecto editable.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
         check(blank.getStartScene() != null && blank.getScenes().size() == 1 && blank.getStartScene().getObjects().isEmpty() && blank.getStartScene().getEvents().isEmpty(), "Un proyecto en blanco debe abrir una escena sin objetos ni eventos precargados.");
@@ -131,8 +138,9 @@ public final class ProjectHarness {
         versionFourSource.getTiles().add(GameTile.create("Piso"));
         versionFourSource.getStartScene().setTileAt(2, 3, 1);
         String versionFourJson = codec.encode(versionFourSource)
-                .replace("\"formatVersion\":12", "\"formatVersion\":4")
+                .replace("\"formatVersion\":13", "\"formatVersion\":4")
                 .replace(",\"friction\":1", "")
+                .replace(",\"bounce\":0", "")
                 .replace(",\"directionSprites\":{}", "")
                 .replace(",\"walkFrames\":[],\"platformPhysics\":false,\"gravity\":1,\"jumpStrength\":6,\"acceleration\":1", "");
         GameProject migratedV4 = codec.decode(versionFourJson);
@@ -143,21 +151,22 @@ public final class ProjectHarness {
         GameProject frictionV6 = GameProject.blank("Proyecto v6");
         frictionV6.getTiles().add(GameTile.create("Hielo"));
         String versionSixJson = codec.encode(frictionV6)
-                .replace("\"formatVersion\":12", "\"formatVersion\":6")
+                .replace("\"formatVersion\":13", "\"formatVersion\":6")
                 .replace(",\"friction\":1", "")
+                .replace(",\"bounce\":0", "")
                 .replace(",\"directionSprites\":{}", "");
         check(codec.decode(versionSixJson).getTiles().get(0).getFriction() == 1,
                 "Los proyectos v6 migran a fricción normal por defecto.");
         GameProject oldCodeProject = GameProject.blank("C de versión anterior");
         oldCodeProject.setCSource("void game_main(void) {}\n");
-        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":12", "\"formatVersion\":10")
+        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":13", "\"formatVersion\":10")
                 .replace(",\"cFiles\":{}", "");
         check("void game_main(void) {}\n".equals(codec.decode(versionTenJson).getCFile("main.c")),
                 "Los proyectos v10 migran su fuente única a main.c.");
         GameProject oldMaterialProject = GameProject.blank("Proyecto v11");
         oldMaterialProject.getTiles().add(GameTile.create("Suelo anterior"));
         String versionElevenJson = codec.encode(oldMaterialProject)
-                .replace("\"formatVersion\":12", "\"formatVersion\":11")
+                .replace("\"formatVersion\":13", "\"formatVersion\":11")
                 .replace(",\"bounce\":0", "");
         check(codec.decode(versionElevenJson).getTiles().get(0).getBounce() == 0,
                 "Los proyectos v11 migran con rebote desactivado.");

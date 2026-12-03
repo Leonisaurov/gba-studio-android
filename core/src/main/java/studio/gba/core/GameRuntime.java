@@ -243,6 +243,22 @@ public final class GameRuntime {
                 inventory.put(itemName, itemCount);
                 setSharedValue(itemName, itemCount);
                 break;
+            case USE_ITEM:
+                String usedItem = event.getObjectId().isEmpty() ? "Objeto" : event.getObjectId();
+                int available = Math.max(0, numberValue(usedItem));
+                if (available > 0) {
+                    inventory.put(usedItem, available - 1);
+                    setSharedValue(usedItem, available - 1);
+                    String variable = event.getText().trim();
+                    if (!variable.isEmpty()) {
+                        int current = numberValue(variable);
+                        int change = 0;
+                        try { change = Integer.parseInt(event.getValue().trim()); }
+                        catch (NumberFormatException ignored) { /* El efecto queda en cero si el dato no es numérico. */ }
+                        setSharedValue(variable, current + change);
+                    }
+                }
+                break;
             case ADD_CREATURE:
                 String creature = event.getObjectId().isEmpty() ? "Criatura" : event.getObjectId();
                 party.add(creature);
@@ -483,14 +499,14 @@ public final class GameRuntime {
     }
 
     private String inventorySummary() {
-        if (inventory.isEmpty()) return "Inventario vacío.";
         StringBuilder summary = new StringBuilder("Inventario: ");
         for (Map.Entry<String, Integer> item : inventory.entrySet()) {
+            if (item.getValue() <= 0) continue;
             if (summary.length() > 12) summary.append(", ");
             summary.append(item.getKey()).append(" x").append(item.getValue());
             if (summary.length() >= 60) break;
         }
-        return summary.toString();
+        return summary.length() == 12 ? "Inventario vacío." : summary.toString();
     }
 
     private String partySummary() {

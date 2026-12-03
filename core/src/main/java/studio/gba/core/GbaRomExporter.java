@@ -340,6 +340,10 @@ public final class GbaRomExporter {
             case GIVE_ITEM:
                 if (event.getObjectId().trim().isEmpty() || itemAmount(event.getValue()) < 1) return false;
                 break;
+            case USE_ITEM:
+                if (event.getObjectId().trim().isEmpty() || signedShort(event.getValue()) == null
+                        || asciiText(event.getText()).length > 48) return false;
+                break;
             case ADD_CREATURE:
                 if (event.getObjectId().trim().isEmpty()) return false;
                 break;
@@ -399,7 +403,8 @@ public final class GbaRomExporter {
         else if (event.getAction() == GameEvent.Action.SHOW_CHOICES) valueX = Math.min(3, Math.max(1, choiceOptions(event).length));
         else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) valueX = GameScriptCompiler.compile(event.getText()).instructions.size();
         else if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE && tableValue != null) valueX = tableValue;
-        else if (event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE) valueX = parseInteger(event.getValue());
+        else if (event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
+                || event.getAction() == GameEvent.Action.USE_ITEM) valueX = parseInteger(event.getValue());
         write16(rom, offset + 8, valueX);
         write16(rom, offset + 10, valueY);
         int condition = event.getCondition().ordinal();
@@ -422,6 +427,10 @@ public final class GbaRomExporter {
                 || event.getAction() == GameEvent.Action.PLAY_SAMPLE);
         if (actionKeyInText) {
             write32(rom, dataOffset, actionHash);
+            dataOffset += 4;
+        }
+        if (event.getAction() == GameEvent.Action.USE_ITEM) {
+            write32(rom, dataOffset, event.getText().trim().isEmpty() ? 0 : hash(event.getText().trim()));
             dataOffset += 4;
         }
         if (event.getAction() == GameEvent.Action.SHOW_TEXT) {
@@ -447,7 +456,7 @@ public final class GbaRomExporter {
         } else if (sample != null) {
             for (int i = 0; i < 16; i++) rom[dataOffset + i] = (byte) sample[i + 2];
         } else if (event.getAction() == GameEvent.Action.GIVE_ITEM || event.getAction() == GameEvent.Action.ADD_CREATURE
-                || event.getAction() == GameEvent.Action.START_BATTLE) {
+                || event.getAction() == GameEvent.Action.START_BATTLE || event.getAction() == GameEvent.Action.USE_ITEM) {
             byte[] label = asciiText(event.getObjectId());
             System.arraycopy(label, 0, rom, dataOffset, Math.min(63, label.length));
         } else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
@@ -559,8 +568,19 @@ public final class GbaRomExporter {
             case SHOW_CHOICES:
             case SET_VARIABLE_FROM_TABLE:
                 return true;
+            case USE_ITEM:
+                return true;
             default:
                 return false;
+        }
+    }
+
+    private static Integer signedShort(String value) {
+        try {
+            int parsed = Integer.parseInt(value.trim());
+            return parsed >= Short.MIN_VALUE && parsed <= Short.MAX_VALUE ? parsed : null;
+        } catch (RuntimeException invalid) {
+            return null;
         }
     }
 
