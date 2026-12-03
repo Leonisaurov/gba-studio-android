@@ -203,8 +203,17 @@ int main(int argc, char** argv) {
         fprintf(stderr, "El script no cambió a la escena destino ni ejecutó sus eventos de inicio.\n");
         return 1;
     }
+    int textGlyph = 0;
+    uint32_t messageFill = pixels[112 * WIDTH + 8];
+    for (int y = 120; y < 125; ++y) {
+        for (int x = 14; x < 18; ++x) if (pixels[y * WIDTH + x] != messageFill) textGlyph = 1;
+    }
+    if (pixels[110 * WIDTH + 6] == 0 || !textGlyph) {
+        fprintf(stderr, "El diálogo enlazado a texto de tabla no se dibujó desde la ROM.\n");
+        return 1;
+    }
     mCoreConfigDeinit(&core->config);
     core->deinit(core);
-    puts("MgbaSystemsHarness: OK — scripts largos, entidades, inventario, uso/equipo de objetos, menús, tablas, combate y SRAM en mGBA.");
+    puts("MgbaSystemsHarness: OK — scripts largos, entidades, objetos de catálogo, diálogos de tabla, menús, combate y SRAM en mGBA.");
     return 0;
 }

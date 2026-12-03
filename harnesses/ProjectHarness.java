@@ -19,6 +19,8 @@ public final class ProjectHarness {
         originalHero.addWalkFrame("2".repeat(64));
         originalHero.addWalkFrame("3".repeat(64));
         originalHero.setDirectionalSprite(GameObject.Direction.LEFT, "4".repeat(64));
+        originalHero.addDirectionalWalkFrame(GameObject.Direction.LEFT, "5".repeat(64));
+        originalHero.addDirectionalWalkFrame(GameObject.Direction.LEFT, "6".repeat(64));
         GameDataTable creatures = original.getDataTables().get(0);
         GameDataTable.Record ember = creatures.addRecord();
         ember.put("Nombre", "Brasa");
@@ -49,6 +51,12 @@ public final class ProjectHarness {
                 GameEvent.Action.EQUIP_ITEM, "A", "", "Mano", "Espada"));
         original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.OPEN_EQUIPMENT, "SELECT", "", ""));
+        GameDataTable dialogs = new GameDataTable(null, "Diálogos", java.util.Arrays.asList("Clave", "Texto"));
+        GameDataTable.Record welcome = dialogs.addRecord();
+        welcome.put("Clave", "Inicio"); welcome.put("Texto", "Un mundo nuevo");
+        original.getDataTables().add(dialogs);
+        original.getStartScene().getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SHOW_TEXT_FROM_TABLE, "A", dialogs.getId() + "|" + welcome.getId() + "|Texto", ""));
         GameTile grass = GameTile.create("Césped");
         grass.setSolid(true);
         grass.setFriction(4);
@@ -97,9 +105,12 @@ public final class ProjectHarness {
         GameProject spriteRestored = codec.decode(codec.encode(restored));
         check("0123456789ABCDEF".repeat(4).equals(spriteRestored.getStartScene().getObjects().get(0).getSpritePixels()),
                 "Los píxeles personalizados sobreviven al guardado y reapertura del proyecto.");
-        check(restored.getDataTables().size() == 4, "Deben conservarse las tablas de criaturas, movimientos, objetos y efectividad.");
+        check(restored.getDataTables().size() == 5, "Deben conservarse las tablas de plantilla y diálogo personalizado.");
         GameDataTable.Record restoredCreature = restored.getDataTables().get(0).getRecords().get(0);
         check("Brasa".equals(restoredCreature.get("Nombre")) && "12".equals(restoredCreature.get("Ataque")), "Los campos personalizados deben conservarse.");
+        check(restored.getStartScene().getObjects().get(0).getDirectionalWalkFrames(GameObject.Direction.LEFT)
+                        .equals(java.util.Arrays.asList("5".repeat(64), "6".repeat(64))),
+                "Los ciclos de caminata por dirección deben conservarse al guardar y abrir el proyecto.");
         check(restored.getStartScene().getEvents().get(0).getAction() == GameEvent.Action.ADD_VARIABLE, "Las acciones nuevas deben conservarse en el archivo del proyecto.");
         check(restored.getStartScene().getEvents().get(1).getAction() == GameEvent.Action.SAVE_GAME,
                 "El bloque de guardado SRAM debe conservarse en el proyecto.");
@@ -121,8 +132,11 @@ public final class ProjectHarness {
                         && restored.getStartScene().getEvents().get(7).getCondition() == GameEvent.Condition.ITEM_AVAILABLE
                         && restored.getStartScene().getEvents().get(8).getAction() == GameEvent.Action.EQUIP_ITEM
                         && restored.getStartScene().getEvents().get(8).getText().equals("Mano")
-                        && restored.getStartScene().getEvents().get(9).getAction() == GameEvent.Action.OPEN_EQUIPMENT,
-                "Las melodías, condiciones, scripts, usos y ranuras de equipo se conservan en el proyecto editable.");
+                        && restored.getStartScene().getEvents().get(9).getAction() == GameEvent.Action.OPEN_EQUIPMENT
+                        && restored.getStartScene().getEvents().get(10).getAction() == GameEvent.Action.SHOW_TEXT_FROM_TABLE
+                        && restored.getStartScene().getEvents().get(10).getValue().equals(
+                            restored.getDataTables().get(4).getId() + "|" + restored.getDataTables().get(4).getRecords().get(0).getId() + "|Texto"),
+                "Las melodías, condiciones, scripts, equipo y referencias a texto sobreviven la serialización.");
         GameProject blank = GameProject.blank("Juego nuevo");
         check(blank.getTemplate() == GameProject.Template.BLANK, "Crear juego vacío debe seleccionar la plantilla vacía sin exigir elección adicional.");
         check(blank.getStartScene() != null && blank.getScenes().size() == 1 && blank.getStartScene().getObjects().isEmpty() && blank.getStartScene().getEvents().isEmpty(), "Un proyecto en blanco debe abrir una escena sin objetos ni eventos precargados.");

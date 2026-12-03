@@ -848,6 +848,9 @@ public final class MainActivity extends Activity {
             TextView animationButton = actionButton("🎞  Fotogramas de caminata · " + selected.getWalkFrames().size() + "/2", false);
             animationButton.setOnClickListener(v -> showWalkFrames(selected));
             form.addView(animationButton, spaced(0, 0, 0, 12));
+            TextView directionalAnimation = actionButton("🎞  Ciclos de caminata por dirección", false);
+            directionalAnimation.setOnClickListener(v -> showDirectionalWalkFrames(selected));
+            form.addView(directionalAnimation, spaced(0, 0, 0, 12));
 
             CheckBox platformMode = new CheckBox(this);
             platformMode.setText("Modo plataformas · gravedad y salto con A");
@@ -953,10 +956,16 @@ public final class MainActivity extends Activity {
     }
 
     private void showWalkFrameEditor(GameObject object, int index, boolean newlyCreated) {
+        showWalkFrameEditor(object, null, index, newlyCreated);
+    }
+
+    private void showWalkFrameEditor(GameObject object, GameObject.Direction direction, int index, boolean newlyCreated) {
         LinearLayout content = column();
         content.setPadding(dp(12), dp(8), dp(12), dp(4));
-        content.addView(text("Pinta el siguiente paso del ciclo. El color transparente borra.", 12, MUTED, false), spaced(0, 0, 0, 8));
-        PixelSpriteEditorView editor = new PixelSpriteEditorView(this, object.getWalkFrames().get(index));
+        List<String> frames = direction == null ? object.getWalkFrames() : object.getDirectionalWalkFrames(direction);
+        String directionLabel = direction == null ? "compartido" : direction.name().toLowerCase(java.util.Locale.ROOT);
+        content.addView(text("Pinta el siguiente paso del ciclo " + directionLabel + ". El color transparente borra.", 12, MUTED, false), spaced(0, 0, 0, 8));
+        PixelSpriteEditorView editor = new PixelSpriteEditorView(this, frames.get(index));
         content.addView(editor, new LinearLayout.LayoutParams(-1, dp(224)));
         GridLayout palette = new GridLayout(this);
         palette.setColumnCount(8);
@@ -988,27 +997,72 @@ public final class MainActivity extends Activity {
             palette.addView(swatch, params);
         }
         content.addView(palette, spaced(0, 7, 0, 0));
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Fotograma de caminata " + (index + 1))
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Fotograma " + directionLabel + " " + (index + 1))
                 .setMessage("El motor alterna estos dibujos mientras el héroe avanza.")
                 .setView(content)
                 .setNegativeButton(newlyCreated ? "Descartar" : "Cancelar", null)
                 .setPositiveButton("Guardar fotograma", (ignored, which) -> {
-                    object.setWalkFrame(index, editor.getSpritePixels());
+                    if (direction == null) object.setWalkFrame(index, editor.getSpritePixels());
+                    else object.setDirectionalWalkFrame(direction, index, editor.getSpritePixels());
                     persistProject();
                     if (sceneCanvas != null) sceneCanvas.invalidate();
                 }).create();
         if (newlyCreated) {
             dialog.setOnCancelListener(ignored -> {
-                object.removeLastWalkFrame();
+                if (direction == null) object.removeLastWalkFrame();
+                else object.removeLastDirectionalWalkFrame(direction);
                 persistProject();
             });
             dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view -> {
-                object.removeLastWalkFrame();
+                if (direction == null) object.removeLastWalkFrame();
+                else object.removeLastDirectionalWalkFrame(direction);
                 persistProject();
                 dialog.dismiss();
             }));
         }
         dialog.show();
+    }
+
+    private void showDirectionalWalkFrames(GameObject object) {
+        GameObject.Direction[] directions = {GameObject.Direction.UP, GameObject.Direction.LEFT, GameObject.Direction.RIGHT};
+        String[] labels = new String[directions.length];
+        for (int i = 0; i < directions.length; i++) {
+            labels[i] = directions[i].name() + " · " + object.getDirectionalWalkFrames(directions[i]).size() + "/2 fotogramas";
+        }
+        new AlertDialog.Builder(this).setTitle("Elige la dirección")
+                .setItems(labels, (dialog, index) -> showDirectionalWalkFramesForDirection(object, directions[index]))
+                .show();
+    }
+
+    private void showDirectionalWalkFramesForDirection(GameObject object, GameObject.Direction direction) {
+        List<String> frames = object.getDirectionalWalkFrames(direction);
+        List<String> options = new ArrayList<>();
+        List<Integer> indices = new ArrayList<>();
+        if (frames.size() < GameObject.MAX_WALK_FRAMES) {
+            options.add("＋  Crear fotograma");
+            indices.add(-1);
+        }
+        for (int i = 0; i < frames.size(); i++) {
+            options.add("✎  Editar fotograma " + (i + 1));
+            indices.add(i);
+        }
+        if (!frames.isEmpty()) {
+            options.add("−  Eliminar último fotograma");
+            indices.add(-2);
+        }
+        new AlertDialog.Builder(this).setTitle("Ciclo " + direction.name().toLowerCase(java.util.Locale.ROOT))
+                .setItems(options.toArray(new String[0]), (dialog, selected) -> {
+                    int index = indices.get(selected);
+                    if (index == -1) {
+                        String base = object.getDirectionalSprite(direction);
+                        object.addDirectionalWalkFrame(direction, base.isEmpty() ? object.getSpritePixels() : base);
+                        showWalkFrameEditor(object, direction, frames.size() - 1, true);
+                    } else if (index == -2) {
+                        object.removeLastDirectionalWalkFrame(direction);
+                        persistProject();
+                        Toast.makeText(this, "Fotograma eliminado.", Toast.LENGTH_SHORT).show();
+                    } else showWalkFrameEditor(object, direction, index, false);
+                }).setNegativeButton("Cerrar", null).show();
     }
 
     private void showSpriteEditor(GameObject object) {
@@ -1180,6 +1234,10 @@ public final class MainActivity extends Activity {
         createTable.setOnClickListener(v -> createDataTable());
         body.addView(createTable, spaced(0, 0, 0, 12));
 
+        TextView itemCatalog = actionButton("▤  Crear / completar catálogo de objetos", false);
+        itemCatalog.setOnClickListener(v -> createItemCatalog());
+        body.addView(itemCatalog, spaced(0, 0, 0, 12));
+
         if (project.getDataTables().isEmpty()) {
             LinearLayout empty = card();
             empty.addView(text("Sin tablas todavía", 15, WHITE, true));
@@ -1263,6 +1321,28 @@ public final class MainActivity extends Activity {
                     project.getDataTables().add(new GameDataTable(null, tableName, columnNames));
                     persistProject(); showEditor(3);
                 }).show();
+    }
+
+    private void createItemCatalog() {
+        GameDataTable catalog = null;
+        for (GameDataTable table : project.getDataTables()) {
+            if (table.getName().equalsIgnoreCase("Objetos") || table.getName().equalsIgnoreCase("Items")
+                    || table.getName().equalsIgnoreCase("Ítems")) {
+                catalog = table;
+                break;
+            }
+        }
+        if (catalog == null) {
+            catalog = new GameDataTable(null, "Objetos", java.util.Arrays.asList(
+                    "Nombre", "Descripción", "Efecto", "Variable", "Ranura", "Ataque", "Defensa", "Velocidad"));
+            project.getDataTables().add(catalog);
+        } else {
+            for (String field : new String[]{"Nombre", "Descripción", "Efecto", "Variable", "Ranura", "Ataque", "Defensa", "Velocidad"}) {
+                catalog.addField(field);
+            }
+        }
+        persistProject();
+        showEditor(3);
     }
 
     private void renameDataTable(GameDataTable table) {
@@ -1551,12 +1631,13 @@ public final class MainActivity extends Activity {
                 "Al pulsar A → ejecutar script",
                 "Al pulsar A → usar objeto",
                 "Al pulsar A → equipar objeto",
-                "Abrir ranuras de equipo"
+                "Abrir ranuras de equipo",
+                "Al pulsar A → mostrar texto de tabla"
         };
         String[] categories = {"Diálogos y escenas", "Movimiento", "Variables y guardado",
                 "Inventario y equipo", "Combate", "Audio", "Tablas de datos", "Lógica y scripts"};
         int[][] mappings = {
-                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18, 22, 23, 24}, {5}, {11, 12, 13, 14}, {19}, {21}
+                {0, 1, 3, 10, 20}, {4}, {2, 8, 9, 15, 16}, {6, 7, 17, 18, 22, 23, 24}, {5}, {11, 12, 13, 14}, {19, 25}, {21}
         };
         new AlertDialog.Builder(this).setTitle("Elige una categoría")
                 .setItems(categories, (dialog, category) -> {
@@ -1627,6 +1708,8 @@ public final class MainActivity extends Activity {
                 promptEventEquipItem(scene);
             } else if (which == 24) {
                 promptEventOpenEquipment(scene);
+            } else if (which == 25) {
+                chooseTableText(scene);
             } else {
                 chooseTableValue(scene);
             }
@@ -1789,6 +1872,55 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
+    private void chooseTableText(GameScene scene) {
+        if (project.getDataTables().isEmpty()) {
+            Toast.makeText(this, "Crea primero una tabla en la sección Datos.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[project.getDataTables().size()];
+        for (int i = 0; i < names.length; i++) names[i] = project.getDataTables().get(i).getName();
+        new AlertDialog.Builder(this).setTitle("Elige la tabla de texto")
+                .setItems(names, (dialog, index) -> chooseTextTableRecord(scene, project.getDataTables().get(index)))
+                .show();
+    }
+
+    private void chooseTextTableRecord(GameScene scene, GameDataTable table) {
+        if (table.getRecords().isEmpty() || table.getFields().isEmpty()) {
+            Toast.makeText(this, "Añade registros y campos antes de crear el diálogo.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String nameField = table.getFields().get(0);
+        String[] names = new String[table.getRecords().size()];
+        for (int i = 0; i < names.length; i++) {
+            String label = table.getRecords().get(i).get(nameField).trim();
+            names[i] = label.isEmpty() ? "Registro " + (i + 1) : label;
+        }
+        new AlertDialog.Builder(this).setTitle("Elige el registro")
+                .setItems(names, (dialog, index) -> chooseTextTableField(scene, table, table.getRecords().get(index)))
+                .show();
+    }
+
+    private void chooseTextTableField(GameScene scene, GameDataTable table, GameDataTable.Record record) {
+        String[] fields = table.getFields().toArray(new String[0]);
+        new AlertDialog.Builder(this).setTitle("Elige el campo de texto")
+                .setItems(fields, (dialog, index) -> {
+                    String value = record.get(fields[index]).trim();
+                    if (value.isEmpty()) {
+                        Toast.makeText(this, "Ese campo está vacío.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (value.length() > 63) {
+                        Toast.makeText(this, "El diálogo en ROM admite hasta 63 caracteres.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String reference = table.getId() + "|" + record.getId() + "|" + fields[index];
+                    scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                            GameEvent.Action.SHOW_TEXT_FROM_TABLE, "A", reference, ""));
+                    persistProject();
+                    showEditor(4);
+                }).show();
+    }
+
     private void editEventCondition(GameScene scene, GameEvent event) {
         String[] choices = {"Sin condición", "Bandera", "Variable", "Inventario", "Comparar con número"};
         new AlertDialog.Builder(this).setTitle("Condición del bloque")
@@ -1886,15 +2018,15 @@ public final class MainActivity extends Activity {
         LinearLayout form = column();
         EditText item = editText("Poción", "Nombre del objeto en inventario");
         item.setSingleLine(true);
-        EditText variable = editText("salud", "Variable a cambiar · opcional");
+        EditText variable = editText("", "Variable a cambiar · opcional");
         variable.setSingleLine(true);
-        EditText amount = editText("20", "Cantidad que suma o resta");
+        EditText amount = editText("", "Cantidad manual · vacío usa Efecto del catálogo");
         amount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
         amount.setSingleLine(true);
         form.addView(item, spaced(0, 4, 0, 8));
         form.addView(variable, spaced(0, 0, 0, 8));
         form.addView(amount, spaced(0, 0, 0, 8));
-        form.addView(text("Al pulsar A consume una unidad si está disponible y aplica el cambio a la variable.",
+        form.addView(text("Si el nombre coincide con el catálogo, se usan sus campos Efecto y Variable. Los valores escritos aquí los reemplazan.",
                 11, MUTED, false));
         new AlertDialog.Builder(this).setTitle("Usar objeto · A")
                 .setView(form).setNegativeButton("Cancelar", null)
@@ -1902,10 +2034,9 @@ public final class MainActivity extends Activity {
                     String itemName = item.getText().toString().trim();
                     if (itemName.isEmpty()) itemName = "Poción";
                     String target = variable.getText().toString().trim();
-                    int change = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE,
-                            number(amount.getText().toString(), 20)));
+                    String change = amount.getText().toString().trim();
                     GameEvent use = new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.USE_ITEM,
-                            "A", String.valueOf(change), target, itemName);
+                            "A", change, target, itemName);
                     use.setCondition(GameEvent.Condition.ITEM_AVAILABLE, itemName);
                     scene.getEvents().add(use);
                     persistProject(); showEditor(4);
@@ -1916,11 +2047,11 @@ public final class MainActivity extends Activity {
         LinearLayout form = column();
         EditText item = editText("Espada", "Objeto disponible en el inventario");
         item.setSingleLine(true);
-        EditText slot = editText("Arma", "Nombre de la ranura");
+        EditText slot = editText("", "Ranura · se toma del catálogo si está vacío");
         slot.setSingleLine(true);
         form.addView(item, spaced(0, 4, 0, 8));
         form.addView(slot);
-        form.addView(text("Consume una unidad. Si la ranura tenía otro objeto, lo devuelve al inventario.",
+        form.addView(text("Consume una unidad. Una ranura vacía usa el campo Ranura del catálogo; si no existe, usa Arma.",
                 11, MUTED, false), spaced(0, 8, 0, 0));
         new AlertDialog.Builder(this).setTitle("Equipar objeto · A")
                 .setView(form).setNegativeButton("Cancelar", null)
@@ -1928,7 +2059,7 @@ public final class MainActivity extends Activity {
                     String itemName = item.getText().toString().trim();
                     String slotName = slot.getText().toString().trim();
                     if (itemName.isEmpty()) itemName = "Espada";
-                    if (slotName.isEmpty()) slotName = "Arma";
+                    if (slotName.isEmpty()) slotName = "";
                     GameEvent equip = new GameEvent(null, GameEvent.Trigger.BUTTON, GameEvent.Action.EQUIP_ITEM,
                             "A", "", slotName, itemName);
                     equip.setCondition(GameEvent.Condition.ITEM_AVAILABLE, itemName);
@@ -2464,6 +2595,7 @@ public final class MainActivity extends Activity {
         String action;
         switch (event.getAction()) {
             case SHOW_TEXT: action = "mostrar diálogo"; break;
+            case SHOW_TEXT_FROM_TABLE: action = "mostrar texto de tabla"; break;
             case SHOW_CHOICES: action = "mostrar opciones"; break;
             case RUN_SCRIPT: action = "ejecutar script"; break;
             case SET_FLAG: action = "activar bandera"; break;
@@ -2547,6 +2679,7 @@ public final class MainActivity extends Activity {
         if (event.getAction() == GameEvent.Action.EQUIP_ITEM) return event.getText() + " ← " + event.getObjectId();
         if (event.getAction() == GameEvent.Action.ADD_CREATURE) return event.getObjectId();
         if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE) return event.getObjectId() + " ← " + event.getValue();
+        if (event.getAction() == GameEvent.Action.SHOW_TEXT_FROM_TABLE) return "Texto enlazado desde Datos · compilado en la ROM";
         if (event.getAction() == GameEvent.Action.ENABLE_AUTOSAVE) return "Guarda tras eventos y movimiento";
         if (event.getAction() == GameEvent.Action.OPEN_INVENTORY) return "Muestra los objetos reunidos";
         if (event.getAction() == GameEvent.Action.OPEN_EQUIPMENT) return "Muestra las ranuras y objetos equipados";

@@ -201,6 +201,9 @@ public final class GameRuntime {
             case SHOW_TEXT:
                 lastMessage = event.getText();
                 break;
+            case SHOW_TEXT_FROM_TABLE:
+                lastMessage = GbaRomExporter.resolveTextTableValue(project, event.getValue());
+                break;
             case SHOW_CHOICES:
                 lastMessage = event.getValue();
                 pendingChoiceVariable = event.getObjectId();
@@ -254,19 +257,24 @@ public final class GameRuntime {
                 if (available > 0) {
                     inventory.put(usedItem, available - 1);
                     setSharedValue(usedItem, available - 1);
-                    String variable = event.getText().trim();
+                    GameDataTable.Record itemDefinition = GameItemCatalog.find(project, usedItem);
+                    String variable = GameItemCatalog.effectVariable(itemDefinition, event.getText());
                     if (!variable.isEmpty()) {
                         int current = numberValue(variable);
                         int change = 0;
-                        try { change = Integer.parseInt(event.getValue().trim()); }
-                        catch (NumberFormatException ignored) { /* El efecto queda en cero si el dato no es numérico. */ }
+                        Integer manualEffect = null;
+                        try { manualEffect = Integer.parseInt(event.getValue().trim()); }
+                        catch (NumberFormatException ignored) { /* Un valor vacío consulta el catálogo. */ }
+                        Integer resolvedEffect = GameItemCatalog.effectAmount(itemDefinition, manualEffect);
+                        if (resolvedEffect != null) change = resolvedEffect;
                         setSharedValue(variable, current + change);
                     }
                 }
                 break;
             case EQUIP_ITEM:
-                String equipmentSlot = event.getText().trim();
                 String equipmentItem = event.getObjectId().trim();
+                String equipmentSlot = GameItemCatalog.equipmentSlot(
+                        GameItemCatalog.find(project, equipmentItem), event.getText());
                 int stock = Math.max(0, numberValue(equipmentItem));
                 String previousItem = equipment.get(equipmentSlot);
                 if (!equipmentSlot.isEmpty() && !equipmentItem.isEmpty() && stock > 0

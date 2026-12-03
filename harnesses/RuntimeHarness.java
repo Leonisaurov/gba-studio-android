@@ -68,6 +68,10 @@ public final class RuntimeHarness {
         GameDataTable.Record record = table.addRecord();
         record.put("Nombre", "Chispa"); record.put("Potencia", "22");
         advanced.getDataTables().add(table);
+        GameDataTable dialogTable = new GameDataTable(null, "Diálogos", java.util.Arrays.asList("Clave", "Texto"));
+        GameDataTable.Record greeting = dialogTable.addRecord();
+        greeting.put("Clave", "Inicio"); greeting.put("Texto", "Un mundo nuevo");
+        advanced.getDataTables().add(dialogTable);
         advancedScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SET_FLAG, "", "acceso", ""));
         GameEvent skipped = new GameEvent(null, GameEvent.Trigger.ON_START,
@@ -86,6 +90,9 @@ public final class RuntimeHarness {
                 GameEvent.Action.SET_VARIABLE_FROM_TABLE, "A", table.getId() + "|" + record.getId() + "|Potencia", "", "poder"));
         advancedScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.OPEN_INVENTORY, "SELECT", "", ""));
+        advancedScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.SHOW_TEXT_FROM_TABLE, "B",
+                dialogTable.getId() + "|" + greeting.getId() + "|Texto", ""));
         GameRuntime advancedRuntime = new GameRuntime(advanced);
         check(advancedRuntime.isAutoSaveEnabled() && advancedRuntime.getFlag("acceso")
                         && advancedRuntime.getVariable("omitido").isEmpty(),
@@ -101,6 +108,9 @@ public final class RuntimeHarness {
         advancedRuntime.pressButton("SELECT");
         check(advancedRuntime.getLastMessage().contains("Poción x2"),
                 "Abrir inventario debe presentar el contenido acumulado.");
+        advancedRuntime.pressButton("B");
+        check("Un mundo nuevo".equals(advancedRuntime.getLastMessage()),
+                "Los campos de texto enlazados a tablas deben abrirse como diálogos reutilizables.");
 
         GameProject logic = GameProject.blank("Comparaciones");
         GameScene logicScene = logic.getStartScene();
@@ -156,6 +166,11 @@ public final class RuntimeHarness {
 
         GameProject itemProject = GameProject.blank("Objetos utilizables");
         GameScene itemScene = itemProject.getStartScene();
+        GameDataTable itemCatalog = new GameDataTable(null, "Objetos",
+                java.util.Arrays.asList("Nombre", "Efecto", "Variable", "Ranura"));
+        GameDataTable.Record catalogPotion = itemCatalog.addRecord();
+        catalogPotion.put("Nombre", "Poción"); catalogPotion.put("Efecto", "20"); catalogPotion.put("Variable", "salud");
+        itemProject.getDataTables().add(itemCatalog);
         itemScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.ENABLE_AUTOSAVE, "", "", ""));
         itemScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
@@ -163,7 +178,7 @@ public final class RuntimeHarness {
         itemScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.GIVE_ITEM, "", "2", "", "Poción"));
         GameEvent usePotion = new GameEvent(null, GameEvent.Trigger.BUTTON,
-                GameEvent.Action.USE_ITEM, "A", "20", "salud", "Poción");
+                GameEvent.Action.USE_ITEM, "A", "", "", "Poción");
         usePotion.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Poción");
         itemScene.getEvents().add(usePotion);
         GameRuntime itemRuntime = new GameRuntime(itemProject);
@@ -178,6 +193,13 @@ public final class RuntimeHarness {
 
         GameProject equipmentProject = GameProject.blank("Ranuras de equipo");
         GameScene equipmentScene = equipmentProject.getStartScene();
+        GameDataTable equipmentCatalog = new GameDataTable(null, "Objetos",
+                java.util.Arrays.asList("Nombre", "Efecto", "Variable", "Ranura"));
+        GameDataTable.Record catalogSword = equipmentCatalog.addRecord();
+        catalogSword.put("Nombre", "Espada"); catalogSword.put("Ranura", "Mano");
+        GameDataTable.Record catalogShield = equipmentCatalog.addRecord();
+        catalogShield.put("Nombre", "Escudo"); catalogShield.put("Ranura", "Mano");
+        equipmentProject.getDataTables().add(equipmentCatalog);
         equipmentScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.ENABLE_AUTOSAVE, "", "", ""));
         equipmentScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
@@ -185,11 +207,11 @@ public final class RuntimeHarness {
         equipmentScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.GIVE_ITEM, "", "1", "", "Escudo"));
         GameEvent equipSword = new GameEvent(null, GameEvent.Trigger.BUTTON,
-                GameEvent.Action.EQUIP_ITEM, "A", "", "Mano", "Espada");
+                GameEvent.Action.EQUIP_ITEM, "A", "", "", "Espada");
         equipSword.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Espada");
         equipmentScene.getEvents().add(equipSword);
         GameEvent equipShield = new GameEvent(null, GameEvent.Trigger.BUTTON,
-                GameEvent.Action.EQUIP_ITEM, "B", "", "Mano", "Escudo");
+                GameEvent.Action.EQUIP_ITEM, "B", "", "", "Escudo");
         equipShield.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Escudo");
         equipmentScene.getEvents().add(equipShield);
         equipmentScene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,

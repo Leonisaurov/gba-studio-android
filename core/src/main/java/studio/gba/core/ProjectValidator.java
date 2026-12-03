@@ -24,6 +24,7 @@ public final class ProjectValidator {
         if (project.getDataTables().size() > 64) issues.add(new Issue(Level.ERROR, "El proyecto supera el límite de 64 tablas de datos."));
         if (project.getTiles().size() > GameProject.MAX_TILES) issues.add(new Issue(Level.ERROR, "El proyecto supera el límite de 64 tiles del atlas GBA."));
         if (project.getStartScene() == null) issues.add(new Issue(Level.ERROR, "Selecciona una escena inicial válida."));
+        int directionalAnimationCount = 0;
 
         for (GameTile tile : project.getTiles()) {
             if (tile.getName().trim().isEmpty()) issues.add(new Issue(Level.ERROR, "Hay un tile sin nombre."));
@@ -51,6 +52,14 @@ public final class ProjectValidator {
                 if (object.getWalkFrames().size() > GameObject.MAX_WALK_FRAMES) {
                     issues.add(new Issue(Level.ERROR, object.getName() + " supera los dos fotogramas de caminata permitidos."));
                 }
+                boolean hasDirectionalAnimation = false;
+                for (java.util.Map.Entry<GameObject.Direction, java.util.List<String>> entry : object.getDirectionalWalkFrames().entrySet()) {
+                    if (entry.getValue().size() > GameObject.MAX_WALK_FRAMES) {
+                        issues.add(new Issue(Level.ERROR, object.getName() + " supera los dos fotogramas de " + entry.getKey() + "."));
+                    }
+                    if (!entry.getValue().isEmpty()) hasDirectionalAnimation = true;
+                }
+                if (hasDirectionalAnimation) directionalAnimationCount++;
                 if (object.isPlatformPhysics() && object.getKind() != GameObject.Kind.HERO) {
                     issues.add(new Issue(Level.ERROR, "Solo el Héroe puede activar la física de plataformas en esta versión."));
                 }
@@ -105,6 +114,9 @@ public final class ProjectValidator {
                     issues.add(new Issue(Level.WARNING, "Hay un diálogo sin texto en " + scene.getName() + "."));
                 }
             }
+        }
+        if (directionalAnimationCount > 256) {
+            issues.add(new Issue(Level.ERROR, "La ROM admite ciclos propios por dirección en hasta 256 objetos."));
         }
         for (GameDataTable table : project.getDataTables()) {
             if (table.getName().trim().isEmpty()) issues.add(new Issue(Level.ERROR, "Hay una tabla de datos sin nombre."));

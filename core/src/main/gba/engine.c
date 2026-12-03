@@ -13,6 +13,8 @@
 #define MAX_TILES 64
 #define MAX_EVENTS 32
 #define MAX_WALK_FRAMES 2
+#define DIRECTION_ANIMATION_DIRECTIONS 3
+#define DIRECTION_ANIMATION_RECORD_SIZE (DIRECTION_ANIMATION_DIRECTIONS * MAX_WALK_FRAMES * 32)
 #define TILE_MAP_W 30
 #define TILE_MAP_H 20
 #define TILE_MAP_CELLS (TILE_MAP_W * TILE_MAP_H)
@@ -114,6 +116,8 @@ struct SceneObject {
     uint8_t walkFrames[MAX_WALK_FRAMES][32];
     uint8_t directionSprites[3][32];
     uint8_t directionFlags;
+    uint8_t directionWalkFrameMask;
+    uint8_t directionAnimationIndex;
     int16_t velocityX;
     int16_t velocityY;
     uint8_t animationFrame;
@@ -252,7 +256,20 @@ static const uint16_t SPRITE_PALETTE[16] = {
     0x636A, 0x4626, 0x61A7, 0x6EAC, 0x26FF, 0x35BE, 0x2CF5, 0x73DF
 };
 
-static void drawObject(const struct SceneObject* object) {
+static int directionalAnimationIndexForFacing(uint8_t facing) {
+    if (facing == 1) return 1; /* Left */
+    if (facing == 2) return 2; /* Right */
+    if (facing == 3) return 0; /* Up */
+    return -1;
+}
+
+static unsigned activeWalkFrameCount(const struct SceneObject* object) {
+    int direction = directionalAnimationIndexForFacing(object->facing);
+    if (direction >= 0 && (object->directionWalkFrameMask & (1u << direction)) != 0) return MAX_WALK_FRAMES;
+    return object->walkFrameCount;
+}
+
+static void drawObject(const struct GameData* game, const struct SceneObject* object) {
     if (!object->active || object->width <= 0 || object->height <= 0) return;
     const uint8_t* sprite = object->sprite;
     int flip = 0;
@@ -266,9 +283,16 @@ static void drawObject(const struct SceneObject* object) {
         sprite = object->directionSprites[0];
         customDirection = 1;
     }
-    if (!customDirection && object->animationFrame > 0 && object->animationFrame <= object->walkFrameCount
-            && object->animationFrame <= MAX_WALK_FRAMES) {
-        sprite = object->walkFrames[object->animationFrame - 1u];
+    if (object->animationFrame > 0 && object->animationFrame <= MAX_WALK_FRAMES) {
+        int direction = directionalAnimationIndexForFacing(object->facing);
+        if (direction >= 0 && (object->directionWalkFrameMask & (1u << direction)) != 0) {
+            unsigned frameOffset = (unsigned) object->directionAnimationIndex * DIRECTION_ANIMATION_RECORD_SIZE
+                    + ((unsigned) direction * MAX_WALK_FRAMES + object->animationFrame - 1u) * 32u;
+            sprite = (const uint8_t*) (game + 1) + frameOffset;
+            flip = 0;
+        } else if (!customDirection && object->animationFrame <= object->walkFrameCount) {
+            sprite = object->walkFrames[object->animationFrame - 1u];
+        }
     }
     for (unsigned py = 0; py < 8; ++py) {
         int top = object->y + (int) (py * (unsigned) object->height / 8u);
@@ -432,7 +456,7 @@ static void restoreHeroUnderlay(const struct GameData* game, const struct SceneD
         int clippedRight = object->x + object->width < right ? object->x + object->width : right;
         int clippedBottom = object->y + object->height < bottom ? object->y + object->height : bottom;
         if (clippedRight > left && clippedBottom > top) {
-            drawObject(object);
+            drawObject(game, object);
         }
     }
 }
@@ -442,7 +466,7 @@ static void drawScene(const struct GameData* game, unsigned sceneIndex,
     const struct SceneData* scene = &game->scenes[sceneIndex];
     for (unsigned i = 0; i < SCREEN_W * SCREEN_H; ++i) VRAM[i] = scene->background;
     drawTileMap(game, scene);
-    for (unsigned i = 0; i < count; ++i) drawObject(&objects[i]);
+    for (unsigned i = 0; i < count; ++i) drawObject(game, &objects[i]);
 }
 
 static void waitForVBlank(void) {
@@ -531,6 +555,8 @@ static void loadScene(const struct GameData* game, unsigned index,
         objects[i].acceleration = source->acceleration;
         objects[i].platformPhysics = source->platformPhysics & 1u;
         objects[i].directionFlags = (uint8_t) ((source->platformPhysics >> 1) & 7u);
+        objects[i].directionWalkFrameMask = (uint8_t) ((source->platformPhysics >> 4) & 7u);
+        objects[i].directionAnimationIndex = (uint8_t) (source->platformPhysics >> 8);
         for (unsigned p = 0; p < sizeof(objects[i].sprite); ++p) objects[i].sprite[p] = source->sprite[p];
         for (unsigned frame = 0; frame < MAX_WALK_FRAMES; ++frame) {
             for (unsigned p = 0; p < 32; ++p) objects[i].walkFrames[frame][p] = source->walkFrames[frame][p];
@@ -819,6 +845,8 @@ static void copySceneObject(struct SceneObject* target, const struct SceneObject
         for (unsigned i = 0; i < 32; ++i) target->directionSprites[direction][i] = source->directionSprites[direction][i];
     }
     target->directionFlags = source->directionFlags;
+    target->directionWalkFrameMask = source->directionWalkFrameMask;
+    target->directionAnimationIndex = source->directionAnimationIndex;
     target->velocityX = source->velocityX;
     target->velocityY = source->velocityY;
     target->animationFrame = source->animationFrame;
@@ -1458,10 +1486,11 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
         hero->y = (int16_t) y;
     }
 
-    if (hero->walkFrameCount > 0 && ((dx != 0 && oldX != hero->x) || (dy != 0 && oldY != hero->y))) {
+    unsigned activeFrameCount = activeWalkFrameCount(hero);
+    if (activeFrameCount > 0 && ((dx != 0 && oldX != hero->x) || (dy != 0 && oldY != hero->y))) {
         if (++hero->animationTicks >= 6) {
             hero->animationTicks = 0;
-            hero->animationFrame = hero->animationFrame >= hero->walkFrameCount
+            hero->animationFrame = hero->animationFrame >= activeFrameCount
                     ? 1 : (uint8_t) (hero->animationFrame + 1u);
         }
     } else {
@@ -1472,7 +1501,7 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
     if (oldX != hero->x || oldY != hero->y || oldFrame != hero->animationFrame || oldFacing != hero->facing) {
         restoreHeroUnderlay(game, scene, objects, count, heroIndex,
                 oldX, oldY, hero->width, hero->height);
-        drawObject(hero);
+        drawObject(game, hero);
     }
 }
 

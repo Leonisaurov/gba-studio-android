@@ -25,6 +25,7 @@ public final class GbaRomExporter {
     private static final int OBJECT_SIZE = 216;
     private static final int TRANSITION_SIZE = 4;
     private static final int TILE_DATA_SIZE = 36;
+    private static final int DIRECTION_ANIMATION_RECORD_SIZE = 3 * GameObject.MAX_WALK_FRAMES * 32;
     public static final int EVENT_DATA_SIZE = 1040;
     private static final int SCENE_STRIDE = SCENE_HEADER_SIZE
             + MAX_OBJECTS * OBJECT_SIZE + MAX_TRANSITIONS * TRANSITION_SIZE + GameScene.TILE_MAP_CELLS
@@ -187,6 +188,7 @@ public final class GbaRomExporter {
             writeSprite(rom, tileOffset + 4, tile.getSpritePixels());
         }
         for (int i = 0; i < scenes.size(); i++) writeScene(rom, project, scenes, i, scenes.get(i));
+        writeDirectionalAnimations(rom, scenes);
         return rom;
     }
 
@@ -217,6 +219,12 @@ public final class GbaRomExporter {
             int objectFlags = object.isPlatformPhysics() ? 1 : 0;
             for (GameObject.Direction direction : GameObject.Direction.values()) {
                 if (!object.getDirectionalSprite(direction).isEmpty()) objectFlags |= 1 << (direction.ordinal() + 1);
+                if (!object.getDirectionalWalkFrames(direction).isEmpty()) {
+                    objectFlags |= 1 << (direction.ordinal() + 4);
+                }
+            }
+            if (hasDirectionalAnimation(object)) {
+                objectFlags |= directionalAnimationIndex(scenes, index, i) << 8;
             }
             write16(rom, objectOffset + 22, objectFlags);
             writeSprite(rom, objectOffset + 24, object.getSpritePixels());
@@ -247,6 +255,46 @@ public final class GbaRomExporter {
             writeEvent(rom, offset + EVENTS_OFFSET + eventIndex++ * EVENT_DATA_SIZE, project, scene, scenes, event);
         }
         write16(rom, offset + 6, eventIndex);
+    }
+
+    private static boolean hasDirectionalAnimation(GameObject object) {
+        for (GameObject.Direction direction : GameObject.Direction.values()) {
+            if (!object.getDirectionalWalkFrames(direction).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private static int directionalAnimationIndex(List<GameScene> scenes, int sceneIndex, int objectIndex) {
+        int result = 0;
+        for (int scene = 0; scene <= sceneIndex; scene++) {
+            GameScene current = scenes.get(scene);
+            int limit = scene == sceneIndex ? objectIndex : current.getObjects().size();
+            for (int object = 0; object < limit; object++) {
+                if (hasDirectionalAnimation(current.getObjects().get(object))) result++;
+            }
+        }
+        return result;
+    }
+
+    private static void writeDirectionalAnimations(byte[] rom, List<GameScene> scenes) {
+        int offset = GAME_DATA_OFFSET + GAME_DATA_SIZE;
+        for (GameScene scene : scenes) {
+            for (GameObject object : scene.getObjects()) {
+                if (!hasDirectionalAnimation(object)) continue;
+                for (GameObject.Direction direction : GameObject.Direction.values()) {
+                    List<String> frames = object.getDirectionalWalkFrames(direction);
+                    String first = frames.isEmpty() ? "0".repeat(64) : frames.get(0);
+                    String second = frames.size() < 2 ? first : frames.get(1);
+                    writeSprite(rom, offset, first);
+                    offset += 32;
+                    writeSprite(rom, offset, second);
+                    offset += 32;
+                }
+                if (offset > GAME_DATA_OFFSET + GAME_DATA_SIZE + DIRECTION_ANIMATION_RECORD_SIZE * 256) {
+                    throw new IllegalArgumentException("Los ciclos direccionales superan el espacio reservado en la ROM.");
+                }
+            }
+        }
     }
 
     private static void writeSprite(byte[] rom, int offset, String pixels) {
@@ -290,6 +338,12 @@ public final class GbaRomExporter {
             case SET_VARIABLE:
             case ADD_VARIABLE:
             case SAVE_GAME:
+                break;
+            case SHOW_TEXT_FROM_TABLE:
+                String tableText = resolveTextTableValue(project, event.getValue());
+                if ((event.getTrigger() != GameEvent.Trigger.BUTTON && event.getTrigger() != GameEvent.Trigger.ON_START)
+                        || tableText == null
+                        || asciiText(tableText).length == 0 || asciiText(tableText).length > 63) return false;
                 break;
             case SHOW_CHOICES:
                 String[] options = choiceOptions(event);
@@ -341,12 +395,16 @@ public final class GbaRomExporter {
                 if (event.getObjectId().trim().isEmpty() || itemAmount(event.getValue()) < 1) return false;
                 break;
             case USE_ITEM:
-                if (event.getObjectId().trim().isEmpty() || signedShort(event.getValue()) == null
-                        || asciiText(event.getText()).length > 48) return false;
+                GameDataTable.Record usableItem = GameItemCatalog.find(project, event.getObjectId());
+                if (event.getObjectId().trim().isEmpty()
+                        || GameItemCatalog.effectAmount(usableItem, signedShort(event.getValue())) == null
+                        || asciiText(GameItemCatalog.effectVariable(usableItem, event.getText())).length > 48) return false;
                 break;
             case EQUIP_ITEM:
-                if (event.getObjectId().trim().isEmpty() || event.getText().trim().isEmpty()
-                        || asciiText(event.getObjectId()).length > 24 || asciiText(event.getText()).length > 20) return false;
+                GameDataTable.Record equippedItem = GameItemCatalog.find(project, event.getObjectId());
+                String equipmentSlot = GameItemCatalog.equipmentSlot(equippedItem, event.getText());
+                if (event.getObjectId().trim().isEmpty() || equipmentSlot.isEmpty()
+                        || asciiText(event.getObjectId()).length > 24 || asciiText(equipmentSlot).length > 20) return false;
                 break;
             case ADD_CREATURE:
                 if (event.getObjectId().trim().isEmpty()) return false;
@@ -379,7 +437,9 @@ public final class GbaRomExporter {
                                     List<GameScene> scenes, GameEvent event) {
         rom[offset] = (byte) event.getTrigger().ordinal();
         rom[offset + 1] = (byte) (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE
-                ? GameEvent.Action.SET_VARIABLE.ordinal() : event.getAction().ordinal());
+                ? GameEvent.Action.SET_VARIABLE.ordinal()
+                : event.getAction() == GameEvent.Action.SHOW_TEXT_FROM_TABLE
+                    ? GameEvent.Action.SHOW_TEXT.ordinal() : event.getAction().ordinal());
         rom[offset + 2] = (byte) buttonMask(event.getTargetId());
         int targetObject = event.getTrigger() == GameEvent.Trigger.INTERACT ? findObjectIndex(scene, event.getTargetId()) : -1;
         int object = event.getAction() == GameEvent.Action.MOVE_OBJECT
@@ -408,8 +468,12 @@ public final class GbaRomExporter {
         else if (event.getAction() == GameEvent.Action.SHOW_CHOICES) valueX = Math.min(3, Math.max(1, choiceOptions(event).length));
         else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) valueX = GameScriptCompiler.compile(event.getText()).instructions.size();
         else if (event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE && tableValue != null) valueX = tableValue;
-        else if (event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
-                || event.getAction() == GameEvent.Action.USE_ITEM) valueX = parseInteger(event.getValue());
+        else if (event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE) {
+            valueX = parseInteger(event.getValue());
+        } else if (event.getAction() == GameEvent.Action.USE_ITEM) {
+            GameDataTable.Record itemDefinition = GameItemCatalog.find(project, event.getObjectId());
+            valueX = GameItemCatalog.effectAmount(itemDefinition, signedShort(event.getValue()));
+        }
         write16(rom, offset + 8, valueX);
         write16(rom, offset + 10, valueY);
         int condition = event.getCondition().ordinal();
@@ -435,11 +499,20 @@ public final class GbaRomExporter {
             dataOffset += 4;
         }
         if (event.getAction() == GameEvent.Action.USE_ITEM || event.getAction() == GameEvent.Action.EQUIP_ITEM) {
-            write32(rom, dataOffset, event.getText().trim().isEmpty() ? 0 : hash(event.getText().trim()));
+            GameDataTable.Record itemDefinition = GameItemCatalog.find(project, event.getObjectId());
+            String effectVariable = event.getAction() == GameEvent.Action.USE_ITEM
+                    ? GameItemCatalog.effectVariable(itemDefinition, event.getText())
+                    : GameItemCatalog.equipmentSlot(itemDefinition, event.getText());
+            write32(rom, dataOffset, effectVariable.isEmpty() ? 0 : hash(effectVariable));
             dataOffset += 4;
         }
         if (event.getAction() == GameEvent.Action.SHOW_TEXT) {
             byte[] text = asciiText(event.getText());
+            int capacity = offset + EVENT_DATA_SIZE - dataOffset;
+            int textLimit = Math.max(0, Math.min(63, capacity - 1));
+            System.arraycopy(text, 0, rom, dataOffset, Math.min(textLimit, text.length));
+        } else if (event.getAction() == GameEvent.Action.SHOW_TEXT_FROM_TABLE) {
+            byte[] text = asciiText(resolveTextTableValue(project, event.getValue()));
             int capacity = offset + EVENT_DATA_SIZE - dataOffset;
             int textLimit = Math.max(0, Math.min(63, capacity - 1));
             System.arraycopy(text, 0, rom, dataOffset, Math.min(textLimit, text.length));
@@ -465,7 +538,9 @@ public final class GbaRomExporter {
             byte[] label = asciiText(event.getObjectId());
             System.arraycopy(label, 0, rom, dataOffset, Math.min(63, label.length));
         } else if (event.getAction() == GameEvent.Action.EQUIP_ITEM) {
-            dataOffset += writeAsciiTerminated(rom, dataOffset, offset + EVENT_DATA_SIZE, event.getText(), 0);
+            GameDataTable.Record itemDefinition = GameItemCatalog.find(project, event.getObjectId());
+            String slot = GameItemCatalog.equipmentSlot(itemDefinition, event.getText());
+            dataOffset += writeAsciiTerminated(rom, dataOffset, offset + EVENT_DATA_SIZE, slot, 0);
             writeAsciiTerminated(rom, dataOffset, offset + EVENT_DATA_SIZE, event.getObjectId(), 0);
         } else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
             writeScript(rom, dataOffset, GameScriptCompiler.compile(event.getText()), scenes, scene);
@@ -644,6 +719,19 @@ public final class GbaRomExporter {
                 } catch (RuntimeException invalid) {
                     return null;
                 }
+            }
+        }
+        return null;
+    }
+
+    static String resolveTextTableValue(GameProject project, String reference) {
+        if (project == null || reference == null) return null;
+        String[] parts = reference.split("\\|", 3);
+        if (parts.length != 3) return null;
+        for (GameDataTable table : project.getDataTables()) {
+            if (!table.getId().equals(parts[0]) || !table.getFields().contains(parts[2])) continue;
+            for (GameDataTable.Record record : table.getRecords()) {
+                if (record.getId().equals(parts[1])) return record.get(parts[2]);
             }
         }
         return null;

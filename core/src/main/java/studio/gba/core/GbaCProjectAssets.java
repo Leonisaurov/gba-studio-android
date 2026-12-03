@@ -74,6 +74,13 @@ public final class GbaCProjectAssets {
                 for (int i = 0; i < object.getWalkFrames().size(); i++) {
                     addSprite(result, spriteMacro(number++, prefix, "WALK_" + (i + 1)), object.getWalkFrames().get(i), accent);
                 }
+                for (GameObject.Direction direction : GameObject.Direction.values()) {
+                    List<String> frames = object.getDirectionalWalkFrames(direction);
+                    for (int i = 0; i < frames.size(); i++) {
+                        addSprite(result, spriteMacro(number++, prefix,
+                                "WALK_" + direction.name() + "_" + (i + 1)), frames.get(i), accent);
+                    }
+                }
             }
         }
         return result;

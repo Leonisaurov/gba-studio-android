@@ -25,6 +25,7 @@ public final class GameObject {
     private String spritePixels;
     private final List<String> walkFrames = new ArrayList<>();
     private final Map<Direction, String> directionalSprites = new EnumMap<>(Direction.class);
+    private final Map<Direction, List<String>> directionalWalkFrames = new EnumMap<>(Direction.class);
     private boolean platformPhysics;
     private int gravity = 1;
     private int jumpStrength = 6;
@@ -97,6 +98,32 @@ public final class GameObject {
         walkFrames.add(normalizeSprite(pixels));
     }
     public void removeLastWalkFrame() { if (!walkFrames.isEmpty()) walkFrames.remove(walkFrames.size() - 1); }
+    public Map<Direction, List<String>> getDirectionalWalkFrames() { return directionalWalkFrames; }
+    public List<String> getDirectionalWalkFrames(Direction direction) {
+        if (direction == null) return walkFrames;
+        List<String> frames = directionalWalkFrames.get(direction);
+        if (frames == null) {
+            frames = new ArrayList<>();
+            directionalWalkFrames.put(direction, frames);
+        }
+        return frames;
+    }
+    public void setDirectionalWalkFrame(Direction direction, int index, String pixels) {
+        List<String> frames = getDirectionalWalkFrames(direction);
+        if (index < 0 || index >= frames.size()) throw new IndexOutOfBoundsException("Fotograma direccional inválido.");
+        frames.set(index, normalizeSprite(pixels));
+    }
+    public void addDirectionalWalkFrame(Direction direction, String pixels) {
+        if (direction == null) throw new IllegalArgumentException("Elige una dirección.");
+        List<String> frames = getDirectionalWalkFrames(direction);
+        if (frames.size() >= MAX_WALK_FRAMES) throw new IllegalStateException("Se permiten dos fotogramas por dirección.");
+        frames.add(normalizeSprite(pixels));
+    }
+    public void removeLastDirectionalWalkFrame(Direction direction) {
+        List<String> frames = getDirectionalWalkFrames(direction);
+        if (!frames.isEmpty()) frames.remove(frames.size() - 1);
+        if (frames.isEmpty() && direction != null) directionalWalkFrames.remove(direction);
+    }
     public boolean isPlatformPhysics() { return platformPhysics; }
     public void setPlatformPhysics(boolean enabled) { platformPhysics = enabled; }
     public int getGravity() { return gravity; }
@@ -113,6 +140,9 @@ public final class GameObject {
         for (String frame : walkFrames) copy.addWalkFrame(frame);
         for (Map.Entry<Direction, String> sprite : directionalSprites.entrySet()) {
             copy.setDirectionalSprite(sprite.getKey(), sprite.getValue());
+        }
+        for (Map.Entry<Direction, List<String>> animation : directionalWalkFrames.entrySet()) {
+            for (String frame : animation.getValue()) copy.addDirectionalWalkFrame(animation.getKey(), frame);
         }
         copy.setPlatformPhysics(platformPhysics);
         copy.setGravity(gravity);

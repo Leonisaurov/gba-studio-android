@@ -96,6 +96,20 @@ int main(int argc, char** argv) {
         closeCore(core);
         return 1;
     }
+    core->setKeys(core, 1u << 5);
+    runFrames(core, 6);
+    int directionalX1 = heroX(pixels, background);
+    uint32_t directionalFrame1 = directionalX1 >= 0 ? pixels[48 * WIDTH + directionalX1] : background;
+    runFrames(core, 6);
+    int directionalX2 = heroX(pixels, background);
+    uint32_t directionalFrame2 = directionalX2 >= 0 ? pixels[48 * WIDTH + directionalX2] : background;
+    if (directionalFrame1 == background || directionalFrame2 == background
+            || directionalFrame1 == directionalFrame2) {
+        fprintf(stderr, "La caminata no alternó los fotogramas propios de la izquierda (%08x/%08x).\n",
+                directionalFrame1, directionalFrame2);
+        closeCore(core);
+        return 1;
+    }
     core->setKeys(core, 0);
     runFrames(core, 8);
 
@@ -170,6 +184,6 @@ int main(int argc, char** argv) {
         return 1;
     }
     closeCore(core);
-    puts("MgbaPhysicsHarness: OK — salto, animación, fricción, límites laterales y esquina en mGBA.");
+    puts("MgbaPhysicsHarness: OK — ciclos direccionales, salto, fricción, límites y esquina en mGBA.");
     return 0;
 }

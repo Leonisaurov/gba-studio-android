@@ -76,7 +76,7 @@ public final class RomHarness {
         check(read16(rom, firstScene + 8 + 14) == 1
                         && (rom[firstScene + 8 + 56] & 0xFF) == 0x22,
                 "La ROM incluye el contador y los píxeles del fotograma de caminata.");
-        check(read16(rom, firstScene + 8 + 22) == 4
+        check((read16(rom, firstScene + 8 + 22) & 4) == 4
                         && (rom[firstScene + 8 + 120 + 32] & 0xFF) == 0x33,
                 "El sprite izquierdo se guarda aparte y activa su bit direccional.");
         int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
@@ -129,6 +129,7 @@ public final class RomHarness {
         if (args.length > 4) Files.write(Path.of(args[4]), systemsRom(exporter));
         if (args.length > 5) Files.write(Path.of(args[5]), bounceRom(exporter));
         if (args.length > 6) Files.write(Path.of(args[6]), boundaryRom(exporter));
+        if (args.length > 7) Files.write(Path.of(args[7]), collisionRom(exporter));
 
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
@@ -154,6 +155,8 @@ public final class RomHarness {
         hero.setAcceleration(1);
         hero.setSpritePixels("1".repeat(64));
         hero.setDirectionalSprite(GameObject.Direction.LEFT, "3".repeat(64));
+        hero.addDirectionalWalkFrame(GameObject.Direction.LEFT, "4".repeat(64));
+        hero.addDirectionalWalkFrame(GameObject.Direction.LEFT, "5".repeat(64));
         hero.addWalkFrame("2".repeat(64));
         hero.addWalkFrame("3".repeat(64));
         GameObject floor = GameObject.create(GameObject.Kind.PLATFORM, 0, 64);
@@ -167,6 +170,19 @@ public final class RomHarness {
         for (int column = 0; column < GameScene.TILE_MAP_WIDTH; column++) scene.setTileAt(column, 8, 1);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de física y animación debe validar.");
+        int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
+        int objectBase = sceneBase + 8;
+        int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
+                + GameScene.TILE_MAP_CELLS + GbaRomExporter.MAX_EVENTS * GbaRomExporter.EVENT_DATA_SIZE;
+        int animationOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
+                + GbaRomExporter.MAX_SCENES * sceneStride;
+        check((read16(rom, objectBase + 22) & (1 << 5)) != 0
+                        && (rom[animationOffset + 64] & 0xFF) == 0x44
+                        && (rom[animationOffset + 96] & 0xFF) == 0x55,
+                "Los fotogramas propios de la izquierda deben usar un registro adicional de ROM (flags="
+                        + Integer.toHexString(read16(rom, objectBase + 22)) + " off=" + animationOffset + " bytes="
+                        + Integer.toHexString(rom[animationOffset + 64] & 0xFF) + "/"
+                        + Integer.toHexString(rom[animationOffset + 96] & 0xFF) + ").");
         return rom;
     }
     private static byte[] bounceRom(GbaRomExporter exporter) {
@@ -199,6 +215,68 @@ public final class RomHarness {
         project.getStartScene().getObjects().add(hero);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de límites de pantalla debe validar.");
+        return rom;
+    }
+
+    private static byte[] collisionRom(GbaRomExporter exporter) {
+        GameProject project = GameProject.blank("Platform Collision Test");
+        GameScene ceiling = project.getStartScene();
+        GameObject ceilingHero = GameObject.create(GameObject.Kind.HERO, 24, 128);
+        ceilingHero.setSpeed(4);
+        ceilingHero.setPlatformPhysics(true);
+        ceilingHero.setGravity(1);
+        ceilingHero.setJumpStrength(6);
+        ceilingHero.setSpritePixels("1".repeat(64));
+        ceiling.getObjects().add(ceilingHero);
+        GameObject floor = GameObject.create(GameObject.Kind.PLATFORM, 0, 144);
+        floor.setWidth(GameProject.SCREEN_WIDTH);
+        floor.setHeight(8);
+        ceiling.getObjects().add(floor);
+        GameTile roof = GameTile.create("Techo sólido");
+        roof.setSpritePixels("2".repeat(64));
+        project.getTiles().add(roof);
+        ceiling.setTileAt(3, 14, 1);
+
+        GameScene justTouch = new GameScene(null, "JustTouch", "#182036");
+        GameObject exactHero = GameObject.create(GameObject.Kind.HERO, 64, 40);
+        exactHero.setPlatformPhysics(true);
+        exactHero.setGravity(1);
+        exactHero.setSpritePixels("1".repeat(64));
+        justTouch.getObjects().add(exactHero);
+        GameObject edgePlatform = GameObject.create(GameObject.Kind.PLATFORM, 80, 96);
+        edgePlatform.setWidth(32);
+        edgePlatform.setHeight(8);
+        justTouch.getObjects().add(edgePlatform);
+        GameObject lowerFloor = GameObject.create(GameObject.Kind.PLATFORM, 0, 144);
+        lowerFloor.setWidth(GameProject.SCREEN_WIDTH);
+        lowerFloor.setHeight(8);
+        justTouch.getObjects().add(lowerFloor);
+        justTouch.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.GO_TO_SCENE, "B", "OVERLAP_ID", ""));
+        ceiling.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.GO_TO_SCENE, "B", "JUST_TOUCH_ID", ""));
+
+        GameScene overlap = new GameScene(null, "Overlap", "#182036");
+        GameObject overlapHero = GameObject.create(GameObject.Kind.HERO, 65, 40);
+        overlapHero.setPlatformPhysics(true);
+        overlapHero.setGravity(1);
+        overlapHero.setSpritePixels("1".repeat(64));
+        overlap.getObjects().add(overlapHero);
+        GameObject overlapPlatform = GameObject.create(GameObject.Kind.PLATFORM, 80, 96);
+        overlapPlatform.setWidth(32);
+        overlapPlatform.setHeight(8);
+        overlap.getObjects().add(overlapPlatform);
+        GameObject overlapFloor = GameObject.create(GameObject.Kind.PLATFORM, 0, 144);
+        overlapFloor.setWidth(GameProject.SCREEN_WIDTH);
+        overlapFloor.setHeight(8);
+        overlap.getObjects().add(overlapFloor);
+        justTouch.getEvents().get(0).setValue(overlap.getId());
+        ceiling.getEvents().get(0).setValue(justTouch.getId());
+        project.getScenes().add(justTouch);
+        project.getScenes().add(overlap);
+
+        byte[] rom = exporter.exportProject(project);
+        check(exporter.validate(rom).isEmpty(), "La ROM de colisiones de plataformas debe validar.");
         return rom;
     }
 
@@ -283,6 +361,16 @@ public final class RomHarness {
         GameObject loot = GameObject.create(GameObject.Kind.ITEM, 180, 100);
         loot.setName("Loot");
         scene.getObjects().add(loot);
+        GameDataTable itemCatalog = new GameDataTable(null, "Objetos", Arrays.asList("Nombre", "Efecto", "Variable", "Ranura"));
+        GameDataTable.Record potion = itemCatalog.addRecord();
+        potion.put("Nombre", "Potion"); potion.put("Efecto", "20"); potion.put("Variable", "salud");
+        GameDataTable.Record sword = itemCatalog.addRecord();
+        sword.put("Nombre", "Sword"); sword.put("Ranura", "Arma");
+        project.getDataTables().add(itemCatalog);
+        GameDataTable dialogs = new GameDataTable(null, "Dialogs", Arrays.asList("Name", "Text"));
+        GameDataTable.Record welcome = dialogs.addRecord();
+        welcome.put("Name", "Welcome"); welcome.put("Text", "GBA RULES");
+        project.getDataTables().add(dialogs);
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SET_VARIABLE, "", "1", "", "gate"));
         GameEvent skipped = new GameEvent(null, GameEvent.Trigger.ON_START,
@@ -298,7 +386,7 @@ public final class RomHarness {
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.GIVE_ITEM, "A", "2", "", "Potion"));
         GameEvent usePotion = new GameEvent(null, GameEvent.Trigger.BUTTON,
-                GameEvent.Action.USE_ITEM, "UP", "20", "salud", "Potion");
+                GameEvent.Action.USE_ITEM, "UP", "", "", "Potion");
         usePotion.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Potion");
         scene.getEvents().add(usePotion);
         GameDataTable table = new GameDataTable(null, "Moves", Arrays.asList("Name", "Power"));
@@ -349,7 +437,7 @@ public final class RomHarness {
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
                 GameEvent.Action.GIVE_ITEM, "A", "1", "", "Sword"));
         GameEvent equipSword = new GameEvent(null, GameEvent.Trigger.BUTTON,
-                GameEvent.Action.EQUIP_ITEM, "LEFT", "", "Arma", "Sword");
+                GameEvent.Action.EQUIP_ITEM, "LEFT", "", "", "Sword");
         equipSword.setCondition(GameEvent.Condition.ITEM_AVAILABLE, "Sword");
         scene.getEvents().add(equipSword);
         scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
@@ -357,6 +445,9 @@ public final class RomHarness {
         GameScene scriptDestination = new GameScene("script-destination", "Destino", "#253344");
         scriptDestination.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
                 GameEvent.Action.SET_VARIABLE, "", "1", "", "script_scene_entered"));
+        scriptDestination.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.SHOW_TEXT_FROM_TABLE, "",
+                dialogs.getId() + "|" + welcome.getId() + "|Text", ""));
         project.getScenes().add(scriptDestination);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de sistemas debe incluir scripts, condiciones, tabla, combate y autosave.");
@@ -383,6 +474,13 @@ public final class RomHarness {
         int openEquipmentEvent = eventOffset + 20 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[openEquipmentEvent + 1] & 0xFF) == GameEvent.Action.OPEN_EQUIPMENT.ordinal(),
                 "Abrir equipo se exporta como acción propia de la ROM.");
+        int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
+                + GameScene.TILE_MAP_CELLS + GbaRomExporter.MAX_EVENTS * GbaRomExporter.EVENT_DATA_SIZE;
+        int tableTextEvent = eventOffset + sceneStride + GbaRomExporter.EVENT_DATA_SIZE;
+        check((rom[tableTextEvent + 1] & 0xFF) == GameEvent.Action.SHOW_TEXT.ordinal()
+                        && (rom[tableTextEvent + 2] & 0xFF) == 0
+                        && new String(rom, tableTextEvent + 16, 9, java.nio.charset.StandardCharsets.US_ASCII).equals("GBA RULES"),
+                "El diálogo de tabla se resuelve y compila como texto visible dentro de la ROM.");
         int tableEvent = eventOffset + 6 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[tableEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
                         && read16(rom, tableEvent + 8) == 22,

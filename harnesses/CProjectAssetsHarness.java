@@ -23,15 +23,17 @@ public final class CProjectAssetsHarness {
         hero.setSpritePixels("C".repeat(64));
         hero.setDirectionalSprite(GameObject.Direction.RIGHT, "CD".repeat(32));
         hero.addWalkFrame("C".repeat(64));
+        hero.addDirectionalWalkFrame(GameObject.Direction.LEFT, "D".repeat(64));
         project.getStartScene().getObjects().add(hero);
 
         GbaCProjectAssets.Export assets = GbaCProjectAssets.generate(project);
         check(assets.header.contains("#define GBA_PROJECT_TILE_COUNT 1u"), "El header debe informar la cantidad de tiles.");
-        check(assets.header.contains("#define GBA_PROJECT_SPRITE_COUNT 2u"), "El arte repetido debe reutilizar su imagen compilada.");
+        check(assets.header.contains("#define GBA_PROJECT_SPRITE_COUNT 3u"), "El arte repetido debe reutilizar su imagen compilada.");
         check(assets.header.contains("GBA_PROJECT_TILE_01_ROJO 0u"), "Los nombres de tile deben exponerse como constantes C.");
         check(assets.header.contains("GBA_PROJECT_SPRITE_001_MUNDO_AZUL_HEROE_UNO_BASE 0u"), "El nombre del sprite debe transliterarse y tener un índice estable.");
         check(assets.header.contains("GBA_PROJECT_SPRITE_002_MUNDO_AZUL_HEROE_UNO_RIGHT 1u"), "Los sprites direccionales deben exportarse.");
         check(assets.header.contains("GBA_PROJECT_SPRITE_003_MUNDO_AZUL_HEROE_UNO_WALK_1 0u"), "Los fotogramas de caminata duplicados deben reutilizar datos.");
+        check(assets.header.contains("GBA_PROJECT_SPRITE_004_MUNDO_AZUL_HEROE_UNO_WALK_LEFT_1 2u"), "Los ciclos por dirección también deben estar disponibles desde C.");
         check(assets.source.contains("0x001Fu") && assets.source.contains("0x03E0u")
                         && assets.source.contains("0x0Cu") && assets.source.contains("0xDCu"),
                 "Los colores deben convertirse a RGB555, conservar transparencia y empaquetarse en orden de píxeles GBA.");

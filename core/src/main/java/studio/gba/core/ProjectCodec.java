@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 14;
+    private static final int FORMAT_VERSION = 15;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -57,6 +57,11 @@ public final class ProjectCodec {
                 objectJson.put("speed", object.getSpeed());
                 objectJson.put("spritePixels", object.getSpritePixels());
                 objectJson.put("walkFrames", new ArrayList<>(object.getWalkFrames()));
+                Map<String, Object> directionalFrames = map();
+                for (Map.Entry<GameObject.Direction, List<String>> entry : object.getDirectionalWalkFrames().entrySet()) {
+                    if (!entry.getValue().isEmpty()) directionalFrames.put(entry.getKey().name(), new ArrayList<>(entry.getValue()));
+                }
+                objectJson.put("directionalWalkFrames", directionalFrames);
                 Map<String, Object> directionSprites = map();
                 for (GameObject.Direction direction : GameObject.Direction.values()) {
                     String pixels = object.getDirectionalSprite(direction);
@@ -167,6 +172,15 @@ public final class ProjectCodec {
                 for (GameObject.Direction direction : GameObject.Direction.values()) {
                     Object rawPixels = directionSprites.get(direction.name());
                     if (rawPixels instanceof String) object.setDirectionalSprite(direction, (String) rawPixels);
+                }
+                Map<String, Object> directionalFrames = objectJson.get("directionalWalkFrames") instanceof Map
+                        ? object(objectJson.get("directionalWalkFrames"), "fotogramas por dirección") : new LinkedHashMap<>();
+                for (GameObject.Direction direction : GameObject.Direction.values()) {
+                    for (Object rawFrame : array(directionalFrames.get(direction.name()))) {
+                        if (rawFrame instanceof String && object.getDirectionalWalkFrames(direction).size() < GameObject.MAX_WALK_FRAMES) {
+                            object.addDirectionalWalkFrame(direction, (String) rawFrame);
+                        }
+                    }
                 }
                 object.setPlatformPhysics(bool(objectJson.get("platformPhysics"), false));
                 object.setGravity(integer(objectJson.get("gravity"), 1));
