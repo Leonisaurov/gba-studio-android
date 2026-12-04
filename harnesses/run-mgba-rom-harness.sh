@@ -13,6 +13,7 @@ SYSTEMS_ROM_FILE="$BUILD_DIR/runtime-systems.gba"
 BOUNCE_ROM_FILE="$BUILD_DIR/material-bounce.gba"
 BOUNDARY_ROM_FILE="$BUILD_DIR/screen-boundaries.gba"
 COLLISION_ROM_FILE="$BUILD_DIR/platform-collisions.gba"
+LARGE_MAP_ROM_FILE="$BUILD_DIR/large-map-camera.gba"
 CMAKE_BIN=${CMAKE_BIN:-cmake}
 
 if ! command -v "$CMAKE_BIN" >/dev/null 2>&1; then
@@ -28,7 +29,7 @@ fi
 mkdir -p "$BUILD_DIR"
 "$ROOT_DIR/harnesses/run-harnesses.sh" >/dev/null
 java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" \
-    studio.gba.harness.RomHarness "$ROM_FILE" "$PHYSICS_ROM_FILE" "$SAVE_ROM_FILE" "$AUDIO_ROM_FILE" "$SYSTEMS_ROM_FILE" "$BOUNCE_ROM_FILE" "$BOUNDARY_ROM_FILE" "$COLLISION_ROM_FILE"
+    studio.gba.harness.RomHarness "$ROM_FILE" "$PHYSICS_ROM_FILE" "$SAVE_ROM_FILE" "$AUDIO_ROM_FILE" "$SYSTEMS_ROM_FILE" "$BOUNCE_ROM_FILE" "$BOUNDARY_ROM_FILE" "$COLLISION_ROM_FILE" "$LARGE_MAP_ROM_FILE"
 
 "$CMAKE_BIN" -S "$SOURCE_DIR" -B "$HOST_BUILD" \
     -DLIBMGBA_ONLY=ON -DDISABLE_DEPS=ON -DM_CORE_GBA=ON -DM_CORE_GB=OFF \
@@ -68,3 +69,7 @@ cc -O2 -I"$SOURCE_DIR/include" -I"$HOST_BUILD/include" \
     "$ROOT_DIR/harnesses/MgbaCollisionHarness.c" "$HOST_BUILD/libmgba_core.a" \
     -lm -lpthread -ldl -o "$BUILD_DIR/mgba-collision-harness"
 "$BUILD_DIR/mgba-collision-harness" "$COLLISION_ROM_FILE"
+cc -O2 -I"$SOURCE_DIR/include" -I"$HOST_BUILD/include" \
+    "$ROOT_DIR/harnesses/MgbaLargeMapHarness.c" "$HOST_BUILD/libmgba_core.a" \
+    -lm -lpthread -ldl -o "$BUILD_DIR/mgba-large-map-harness"
+"$BUILD_DIR/mgba-large-map-harness" "$LARGE_MAP_ROM_FILE"

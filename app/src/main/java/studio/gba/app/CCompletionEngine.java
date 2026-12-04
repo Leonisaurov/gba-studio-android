@@ -43,7 +43,7 @@ final class CCompletionEngine {
     private static final Map<String, String> COMMON_FUNCTIONS;
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Pattern FUNCTION_DECLARATION = Pattern.compile(
-            "(?m)(?:^|[;{}])\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\s+|[*&]\\s*)+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^;{}\\n]*)\\)\\s*(?=;|\\{)");
+            "(?m)(?:^|[;{}])\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\s+|[*&]\\s*)+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^;{}]*?)\\)\\s*(?=;|\\{)");
     private static final Set<String> CONTROL_WORDS = new LinkedHashSet<>(Arrays.asList(
             "if", "for", "while", "switch", "return", "sizeof", "catch", "do"));
 
@@ -119,8 +119,9 @@ final class CCompletionEngine {
         List<String> matching = new ArrayList<>();
         String lowerPrefix = prefix.toLowerCase(Locale.ROOT);
         for (String candidate : candidates) {
-            if (candidate != null && candidate.length() > prefix.length()
-                    && candidate.toLowerCase(Locale.ROOT).startsWith(lowerPrefix)) matching.add(candidate);
+            if (candidate == null || !candidate.toLowerCase(Locale.ROOT).startsWith(lowerPrefix)) continue;
+            boolean exactFunctionName = candidate.length() == prefix.length() && signatures.containsKey(candidate);
+            if (candidate.length() > prefix.length() || exactFunctionName) matching.add(candidate);
         }
         matching.sort(Comparator.comparing((String item) -> !item.startsWith(prefix))
                 .thenComparingInt(String::length).thenComparing(String::compareToIgnoreCase));
@@ -157,8 +158,7 @@ final class CCompletionEngine {
         int directiveEnd = hashStart;
         while (directiveEnd < cursor && !Character.isWhitespace(text.charAt(directiveEnd))) directiveEnd++;
         String directivePrefix = text.substring(hashStart, Math.min(cursor, directiveEnd));
-        boolean includeContext = directivePrefix.equals("#include")
-                || (directivePrefix.length() >= 8 && directivePrefix.substring(0, 8).equals("#include"));
+        boolean includeContext = directivePrefix.equals("#include");
         if (!includeContext) {
             if (DIRECTIVES.contains(directivePrefix)) return Collections.emptyList();
             List<String> directives = new ArrayList<>();
@@ -196,11 +196,12 @@ final class CCompletionEngine {
         List<Suggestion> result = new ArrayList<>();
         int replaceStart = delimited ? pathStart : afterDirective;
         int replaceEnd = delimited ? pathEnd : cursor;
+        boolean addMissingIncludeSpace = !delimited && afterDirective == hashStart + "#include".length();
         if (!delimited && replaceEnd < text.length() && isHeaderPart(text.charAt(replaceEnd))) {
             while (replaceEnd < text.length() && isHeaderPart(text.charAt(replaceEnd))) replaceEnd++;
         }
         for (String name : names) {
-            String insertion = delimited ? name : "<" + name + ">";
+            String insertion = delimited ? name : (addMissingIncludeSpace ? " " : "") + "<" + name + ">";
             result.add(new Suggestion(name, replaceStart, replaceEnd, insertion, insertion.length()));
             if (result.size() == 24) break;
         }
@@ -226,7 +227,8 @@ final class CCompletionEngine {
         while (matcher.find()) {
             String name = matcher.group(1);
             if (CONTROL_WORDS.contains(name) || KEYWORDS.contains(name)) continue;
-            result.put(name, name + "(" + matcher.group(2).trim() + ")");
+            String parameters = matcher.group(2).trim().replaceAll("\\s+", " ");
+            result.put(name, name + "(" + parameters + ")");
         }
         return result;
     }

@@ -111,8 +111,10 @@ public final class GbaCProjectAssets {
                 .append("#define GBA_PROJECT_SPRITE_COUNT ").append(uniqueSpriteCount).append("u\n")
                 .append("#define GBA_PROJECT_SCENE_COUNT ").append(scenes.size()).append("u\n")
                 .append("#define GBA_PROJECT_START_SCENE ").append(startScene).append("u\n")
-                .append("#define GBA_PROJECT_MAP_WIDTH ").append(GameScene.TILE_MAP_WIDTH).append("u\n")
-                .append("#define GBA_PROJECT_MAP_HEIGHT ").append(GameScene.TILE_MAP_HEIGHT).append("u\n")
+                .append("#define GBA_PROJECT_MAP_WIDTH ").append(scenes.isEmpty() ? GameScene.TILE_MAP_WIDTH : scenes.get(startScene).getMapWidth()).append("u\n")
+                .append("#define GBA_PROJECT_MAP_HEIGHT ").append(scenes.isEmpty() ? GameScene.TILE_MAP_HEIGHT : scenes.get(startScene).getMapHeight()).append("u\n")
+                .append("#define GBA_PROJECT_MAX_MAP_WIDTH ").append(GameScene.MAX_TILE_MAP_WIDTH).append("u\n")
+                .append("#define GBA_PROJECT_MAX_MAP_HEIGHT ").append(GameScene.MAX_TILE_MAP_HEIGHT).append("u\n")
                 .append("#define GBA_PROJECT_TILE_STORAGE ").append(Math.max(1, tiles.size())).append("u\n")
                 .append("#define GBA_PROJECT_SPRITE_STORAGE ").append(Math.max(1, uniqueSpriteCount)).append("u\n\n")
                 .append("extern const uint8_t gba_project_tile_pixels[GBA_PROJECT_TILE_STORAGE][32];\n")
@@ -122,6 +124,9 @@ public final class GbaCProjectAssets {
                 .append("void gba_draw_project_tile(unsigned index, int x, int y);\n")
                 .append("void gba_draw_project_sprite(unsigned index, int x, int y, unsigned scale);\n")
                 .append("void gba_draw_project_sprite_sized(unsigned index, int x, int y, unsigned width, unsigned height);\n")
+                .append("unsigned gba_project_scene_width(unsigned scene_index);\n")
+                .append("unsigned gba_project_scene_height(unsigned scene_index);\n")
+                .append("void gba_draw_project_scene_camera(unsigned scene_index, int camera_x, int camera_y);\n")
                 .append("void gba_draw_project_scene(unsigned scene_index);\n\n");
         for (int i = 0; i < tiles.size(); i++) {
             out.append("#define GBA_PROJECT_TILE_").append(String.format(Locale.ROOT, "%02d", i + 1))
@@ -220,15 +225,15 @@ public final class GbaCProjectAssets {
         }
         out.append("\nstruct GbaProjectTilePlacement { uint8_t x, y, tile; };\n")
                 .append("struct GbaProjectObjectPlacement { uint16_t x, y, width, height, sprite; };\n")
-                .append("struct GbaProjectSceneInfo { uint16_t background, tileStart, tileCount, objectStart, objectCount; };\n")
+                .append("struct GbaProjectSceneInfo { uint16_t background, tileStart, tileCount, objectStart, objectCount, mapWidth, mapHeight; };\n")
                 .append("static const struct GbaProjectTilePlacement gba_project_placements[")
                 .append(Math.max(1, tileCount)).append("] = {\n");
         if (tileCount == 0) out.append("    {0,0,0}\n");
         else for (GameScene scene : scenes) {
             int[] map = scene.getTileMap();
             for (int cell = 0; cell < map.length; cell++) if (map[cell] > 0) {
-                out.append("    {").append(cell % GameScene.TILE_MAP_WIDTH).append(',')
-                        .append(cell / GameScene.TILE_MAP_WIDTH).append(',').append(map[cell]).append("},\n");
+                out.append("    {").append(cell % scene.getMapWidth()).append(',')
+                        .append(cell / scene.getMapWidth()).append(',').append(map[cell]).append("},\n");
             }
         }
         out.append("};\nstatic const struct GbaProjectObjectPlacement gba_project_objects[")
@@ -243,29 +248,40 @@ public final class GbaCProjectAssets {
         }
         out.append("};\nstatic const struct GbaProjectSceneInfo gba_project_scenes[")
                 .append(Math.max(1, scenes.size())).append("] = {\n");
-        if (scenes.isEmpty()) out.append("    {0,0,0,0,0}\n");
+        if (scenes.isEmpty()) out.append("    {0,0,0,0,0,30,20}\n");
         int tileStart = 0, objectStart = 0;
         for (GameScene scene : scenes) {
             int sceneTiles = 0;
             for (int tile : scene.getTileMap()) if (tile > 0) sceneTiles++;
             out.append("    {").append(hex16(gbaColor(scene.getBackgroundColor()))).append(',')
                     .append(tileStart).append(',').append(sceneTiles).append(',')
-                    .append(objectStart).append(',').append(scene.getObjects().size()).append("},\n");
+                    .append(objectStart).append(',').append(scene.getObjects().size()).append(',')
+                    .append(scene.getMapWidth()).append(',').append(scene.getMapHeight()).append("},\n");
             tileStart += sceneTiles;
             objectStart += scene.getObjects().size();
         }
-        out.append("};\n\nvoid gba_draw_project_scene(unsigned scene_index) {\n")
+        out.append("};\n\nunsigned gba_project_scene_width(unsigned scene_index) {\n")
+                .append("    return scene_index < GBA_PROJECT_SCENE_COUNT ? gba_project_scenes[scene_index].mapWidth : 0u;\n")
+                .append("}\nunsigned gba_project_scene_height(unsigned scene_index) {\n")
+                .append("    return scene_index < GBA_PROJECT_SCENE_COUNT ? gba_project_scenes[scene_index].mapHeight : 0u;\n")
+                .append("}\n\nvoid gba_draw_project_scene_camera(unsigned scene_index, int camera_x, int camera_y) {\n")
                 .append("    if (scene_index >= GBA_PROJECT_SCENE_COUNT) return;\n")
                 .append("    const struct GbaProjectSceneInfo* scene = &gba_project_scenes[scene_index];\n")
+                .append("    int max_x = (int)scene->mapWidth * 8 - GBA_WIDTH;\n")
+                .append("    int max_y = (int)scene->mapHeight * 8 - GBA_HEIGHT;\n")
+                .append("    if (max_x < 0) max_x = 0; if (max_y < 0) max_y = 0;\n")
+                .append("    if (camera_x < 0) camera_x = 0; if (camera_x > max_x) camera_x = max_x;\n")
+                .append("    if (camera_y < 0) camera_y = 0; if (camera_y > max_y) camera_y = max_y;\n")
                 .append("    gba_clear(scene->background);\n")
                 .append("    for (unsigned i = 0; i < scene->tileCount; ++i) {\n")
                 .append("        const struct GbaProjectTilePlacement* tile = &gba_project_placements[scene->tileStart + i];\n")
-                .append("        if (tile->tile) gba_draw_project_tile((unsigned)tile->tile - 1u, (int)tile->x * 8, (int)tile->y * 8);\n")
+                .append("        if (tile->tile) gba_draw_project_tile((unsigned)tile->tile - 1u, (int)tile->x * 8 - camera_x, (int)tile->y * 8 - camera_y);\n")
                 .append("    }\n")
                 .append("    for (unsigned i = 0; i < scene->objectCount; ++i) {\n")
                 .append("        const struct GbaProjectObjectPlacement* object = &gba_project_objects[scene->objectStart + i];\n")
-                .append("        gba_draw_project_sprite_sized(object->sprite, object->x, object->y, object->width, object->height);\n")
-                .append("    }\n}\n");
+                .append("        gba_draw_project_sprite_sized(object->sprite, (int)object->x - camera_x, (int)object->y - camera_y, object->width, object->height);\n")
+                .append("    }\n}\n\nvoid gba_draw_project_scene(unsigned scene_index) {\n")
+                .append("    gba_draw_project_scene_camera(scene_index, 0, 0);\n}\n");
     }
 
     private static int findBaseSprite(List<SpriteRef> sprites, String objectId) {

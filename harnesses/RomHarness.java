@@ -68,28 +68,25 @@ public final class RomHarness {
         check(read16(rom, firstScene + 2) == 2, "La escena inicial incluye sus dos objetos.");
         check(read16(rom, firstScene + 4) == 1, "La transición de portal se compila.");
         check(read16(rom, firstScene + 6) == 4, "El inicio, el botón, el guardado y el tono se compilan en la escena.");
-        int transition = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 216;
+        int transition = firstScene + GbaRomExporter.TRANSITIONS_OFFSET;
         check(read16(rom, transition) == 1 && read16(rom, transition + 2) == 1,
                 "El portal apunta al objeto y escena de destino correctos.");
-        check((rom[firstScene + 8 + 24] & 0xFF) == 0x2C, "El sprite 4bpp se serializa con dos índices de color por byte.");
-        check(read16(rom, firstScene + 8 + 8) == 0x03E0, "El color principal del sprite se puede cambiar y se compila a BGR555.");
-        check(read16(rom, firstScene + 8 + 14) == 1
-                        && (rom[firstScene + 8 + 56] & 0xFF) == 0x22,
+        check((rom[firstScene + GbaRomExporter.SCENE_HEADER_SIZE + 24] & 0xFF) == 0x2C, "El sprite 4bpp se serializa con dos índices de color por byte.");
+        check(read16(rom, firstScene + GbaRomExporter.SCENE_HEADER_SIZE + 8) == 0x03E0, "El color principal del sprite se puede cambiar y se compila a BGR555.");
+        check(read16(rom, firstScene + GbaRomExporter.SCENE_HEADER_SIZE + 14) == 1
+                        && (rom[firstScene + GbaRomExporter.SCENE_HEADER_SIZE + 56] & 0xFF) == 0x22,
                 "La ROM incluye el contador y los píxeles del fotograma de caminata.");
-        check((read16(rom, firstScene + 8 + 22) & 4) == 4
-                        && (rom[firstScene + 8 + 120 + 32] & 0xFF) == 0x33,
+        check((read16(rom, firstScene + GbaRomExporter.SCENE_HEADER_SIZE + 22) & 4) == 4
+                        && (rom[firstScene + GbaRomExporter.SCENE_HEADER_SIZE + 120 + 32] & 0xFF) == 0x33,
                 "El sprite izquierdo se guarda aparte y activa su bit direccional.");
-        int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
-                + GameScene.TILE_MAP_CELLS + GbaRomExporter.MAX_EVENTS * GbaRomExporter.EVENT_DATA_SIZE;
-        int destinationScene = firstScene + sceneStride;
-        int map = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4;
-        check((rom[map + 4 * GameScene.TILE_MAP_WIDTH + 5] & 0xFF) == 1, "La celda de mapa se incorpora a los datos de escena.");
+        int destinationScene = firstScene + GbaRomExporter.SCENE_STRIDE;
+        int map = destinationScene + GbaRomExporter.TILE_MAP_OFFSET;
+        check((rom[map + 4 * GameScene.MAX_TILE_MAP_WIDTH + 5] & 0xFF) == 1, "La celda de mapa se incorpora a los datos de escena.");
         int tileFlags = read16(rom, 0x10000 + 8 + 2);
         check((tileFlags & 1) == 1 && ((tileFlags >> 1) & 7) == 3 && ((tileFlags >> 4) & 7) == 2,
                 "El tile exporta colisión, fricción y fuerza de rebote.");
         check(read16(rom, destinationScene + 6) == 2, "La interacción y el evento de botón se compilan en el destino.");
-        int destinationEvent = destinationScene + 8 + GbaRomExporter.MAX_OBJECTS * 216
-                + GbaRomExporter.MAX_TRANSITIONS * 4 + GameScene.TILE_MAP_CELLS;
+        int destinationEvent = destinationScene + GbaRomExporter.EVENTS_OFFSET;
         int interactEvent = destinationEvent;
         int buttonEvent = destinationEvent + GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[interactEvent] & 0xFF) == GameEvent.Trigger.INTERACT.ordinal()
@@ -102,8 +99,7 @@ public final class RomHarness {
                         && (rom[buttonEvent + 4] & 0xFF) == 0
                         && read16(rom, buttonEvent + 8) == 0xFFFC,
                 "El evento B mueve el objeto destino cuatro píxeles a la izquierda.");
-        int startButtonEvent = firstScene + 8 + GbaRomExporter.MAX_OBJECTS * 216
-                + GbaRomExporter.MAX_TRANSITIONS * 4 + GameScene.TILE_MAP_CELLS + GbaRomExporter.EVENT_DATA_SIZE;
+        int startButtonEvent = firstScene + GbaRomExporter.EVENTS_OFFSET + GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[startButtonEvent] & 0xFF) == GameEvent.Trigger.BUTTON.ordinal()
                         && (rom[startButtonEvent + 1] & 0xFF) == GameEvent.Action.SET_VARIABLE.ordinal()
                         && read16(rom, startButtonEvent + 8) == 7
@@ -130,6 +126,7 @@ public final class RomHarness {
         if (args.length > 5) Files.write(Path.of(args[5]), bounceRom(exporter));
         if (args.length > 6) Files.write(Path.of(args[6]), boundaryRom(exporter));
         if (args.length > 7) Files.write(Path.of(args[7]), collisionRom(exporter));
+        if (args.length > 8) Files.write(Path.of(args[8]), largeMapRom(exporter));
 
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
@@ -170,12 +167,10 @@ public final class RomHarness {
         for (int column = 0; column < GameScene.TILE_MAP_WIDTH; column++) scene.setTileAt(column, 8, 1);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de física y animación debe validar.");
-        int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
-        int objectBase = sceneBase + 8;
-        int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
-                + GameScene.TILE_MAP_CELLS + GbaRomExporter.MAX_EVENTS * GbaRomExporter.EVENT_DATA_SIZE;
-        int animationOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
-                + GbaRomExporter.MAX_SCENES * sceneStride;
+        int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET;
+        int objectBase = sceneBase + GbaRomExporter.SCENE_HEADER_SIZE;
+        int animationOffset = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET
+                + GbaRomExporter.MAX_SCENES * GbaRomExporter.SCENE_STRIDE;
         check((read16(rom, objectBase + 22) & (1 << 5)) != 0
                         && (rom[animationOffset + 64] & 0xFF) == 0x44
                         && (rom[animationOffset + 96] & 0xFF) == 0x55,
@@ -215,6 +210,32 @@ public final class RomHarness {
         project.getStartScene().getObjects().add(hero);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de límites de pantalla debe validar.");
+        return rom;
+    }
+
+    private static byte[] largeMapRom(GbaRomExporter exporter) {
+        GameProject project = GameProject.blank("Large Map Camera Test");
+        GameScene scene = project.getStartScene();
+        scene.setMapSize(60, 40);
+        GameObject hero = GameObject.create(GameObject.Kind.HERO, 8, 72);
+        hero.setSpeed(8);
+        hero.setSpritePixels("1".repeat(64));
+        scene.getObjects().add(hero);
+        GameTile landmark = GameTile.create("Punto de referencia");
+        landmark.setColor("#FF0000");
+        landmark.setSpritePixels("C".repeat(64));
+        landmark.setSolid(false);
+        project.getTiles().add(landmark);
+        scene.setTileAt(56, 38, 1);
+        scene.setTileAt(59, 39, 1);
+        byte[] rom = exporter.exportProject(project);
+        check(exporter.validate(rom).isEmpty(), "La ROM de mundo grande debe pasar su autovalidación.");
+        int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET;
+        int mapBase = sceneBase + GbaRomExporter.TILE_MAP_OFFSET;
+        check(read16(rom, sceneBase + 8) == 60 && read16(rom, sceneBase + 10) == 40,
+                "El encabezado de escena exporta el tamaño real del mapa 60×40.");
+        check((rom[mapBase + 39 * GameScene.MAX_TILE_MAP_WIDTH + 59] & 0xFF) == 1,
+                "La ROM coloca el tile de la esquina inferior derecha con stride máximo.");
         return rom;
     }
 
@@ -329,9 +350,8 @@ public final class RomHarness {
                 GameEvent.Action.PLAY_SAMPLE, "B", "440,12,0123456789ABCDEFEDCBA98765432100", ""));
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de audio debe pasar su autovalidación.");
-        int eventOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
-                + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
-                + GameScene.TILE_MAP_CELLS;
+        int eventOffset = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET
+                + GbaRomExporter.EVENTS_OFFSET;
         int firstTrackOffset = eventOffset + GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[firstTrackOffset + 1] & 0xFF) == GameEvent.Action.PLAY_MUSIC.ordinal()
                         && read16(rom, firstTrackOffset + 8) == 3 && read16(rom, firstTrackOffset + 10) == 240
@@ -451,10 +471,8 @@ public final class RomHarness {
         project.getScenes().add(scriptDestination);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de sistemas debe incluir scripts, condiciones, tabla, combate y autosave.");
-        int eventOffset = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36
-                + 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
-                + GameScene.TILE_MAP_CELLS;
-        int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + 8 + GbaRomExporter.MAX_TILES * 36;
+        int sceneHeader = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET;
+        int eventOffset = sceneHeader + GbaRomExporter.EVENTS_OFFSET;
         check(read16(rom, sceneHeader + 6) == 21, "La escena de sistemas compila sus veintiún eventos.");
         check((rom[eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 6] & 0xFF) == GameEvent.Condition.VARIABLE_ZERO.ordinal()
                         && read32(rom, eventOffset + GbaRomExporter.EVENT_DATA_SIZE + 12) != 0,
@@ -474,9 +492,7 @@ public final class RomHarness {
         int openEquipmentEvent = eventOffset + 20 * GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[openEquipmentEvent + 1] & 0xFF) == GameEvent.Action.OPEN_EQUIPMENT.ordinal(),
                 "Abrir equipo se exporta como acción propia de la ROM.");
-        int sceneStride = 8 + GbaRomExporter.MAX_OBJECTS * 216 + GbaRomExporter.MAX_TRANSITIONS * 4
-                + GameScene.TILE_MAP_CELLS + GbaRomExporter.MAX_EVENTS * GbaRomExporter.EVENT_DATA_SIZE;
-        int tableTextEvent = eventOffset + sceneStride + GbaRomExporter.EVENT_DATA_SIZE;
+        int tableTextEvent = eventOffset + GbaRomExporter.SCENE_STRIDE + GbaRomExporter.EVENT_DATA_SIZE;
         check((rom[tableTextEvent + 1] & 0xFF) == GameEvent.Action.SHOW_TEXT.ordinal()
                         && (rom[tableTextEvent + 2] & 0xFF) == 0
                         && new String(rom, tableTextEvent + 16, 9, java.nio.charset.StandardCharsets.US_ASCII).equals("GBA RULES"),

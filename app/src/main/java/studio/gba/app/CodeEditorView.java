@@ -46,8 +46,12 @@ final class CodeEditorView extends EditText {
             "size_t", "bool", "char", "void", "unsigned", "signed", "short"));
 
     private final LinkedHashSet<String> completionSymbols = new LinkedHashSet<>();
+    private final LinkedHashSet<String> projectCompletionSymbols = new LinkedHashSet<>();
+    private final LinkedHashSet<String> projectAssetCompletionSymbols = new LinkedHashSet<>();
     private final LinkedHashSet<String> includeHeaders = new LinkedHashSet<>();
     private final java.util.LinkedHashMap<String, String> functionSignatures = new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<String, String> projectFunctionSignatures = new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<String, String> projectAssetFunctionSignatures = new java.util.LinkedHashMap<>();
     private final Handler highlightHandler = new Handler(Looper.getMainLooper());
     private final Runnable highlightTask = () -> applyColors(getText());
     private SuggestionsListener suggestionsListener;
@@ -131,6 +135,28 @@ final class CodeEditorView extends EditText {
     void addIncludeHeaders(Iterable<String> headers) {
         if (headers == null) return;
         for (String header : headers) if (header != null && !header.trim().isEmpty()) includeHeaders.add(header.trim());
+        updateSuggestions();
+    }
+
+    void setProjectCompletionIndex(Iterable<String> symbols, Map<String, String> signatures) {
+        projectCompletionSymbols.clear();
+        if (symbols != null) {
+            for (String symbol : symbols) if (isIdentifier(symbol)) projectCompletionSymbols.add(symbol);
+        }
+        projectFunctionSignatures.clear();
+        if (signatures != null) projectFunctionSignatures.putAll(signatures);
+        projectCompletionSymbols.addAll(projectFunctionSignatures.keySet());
+        updateSuggestions();
+    }
+
+    void setProjectAssetIndex(Iterable<String> symbols, Map<String, String> signatures) {
+        projectAssetCompletionSymbols.clear();
+        if (symbols != null) {
+            for (String symbol : symbols) if (isIdentifier(symbol)) projectAssetCompletionSymbols.add(symbol);
+        }
+        projectAssetFunctionSignatures.clear();
+        if (signatures != null) projectAssetFunctionSignatures.putAll(signatures);
+        projectAssetCompletionSymbols.addAll(projectAssetFunctionSignatures.keySet());
         updateSuggestions();
     }
 
@@ -300,7 +326,13 @@ final class CodeEditorView extends EditText {
 
     private void updateSuggestions() {
         int cursor = Math.max(0, getSelectionStart());
-        currentSuggestions = CCompletionEngine.suggest(getText(), cursor, completionSymbols, functionSignatures, includeHeaders);
+        LinkedHashSet<String> symbols = new LinkedHashSet<>(completionSymbols);
+        symbols.addAll(projectCompletionSymbols);
+        symbols.addAll(projectAssetCompletionSymbols);
+        java.util.LinkedHashMap<String, String> signatures = new java.util.LinkedHashMap<>(functionSignatures);
+        signatures.putAll(projectAssetFunctionSignatures);
+        signatures.putAll(projectFunctionSignatures);
+        currentSuggestions = CCompletionEngine.suggest(getText(), cursor, symbols, signatures, includeHeaders);
         if (suggestionsListener != null) suggestionsListener.onSuggestions(currentSuggestions);
     }
 

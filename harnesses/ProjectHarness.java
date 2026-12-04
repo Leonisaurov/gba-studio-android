@@ -87,6 +87,18 @@ public final class ProjectHarness {
                         && restored.getTiles().get(0).getBounce() == 3,
                 "El atlas, la colisión, la fricción y el rebote se guardan en el proyecto.");
         check(restored.getStartScene().getTileAt(4, 12) == 1, "El mapa por escena conserva las celdas pintadas.");
+        GameProject expandedProject = GameProject.blank("Mundo grande");
+        GameScene expanded = expandedProject.getStartScene();
+        expanded.setTileAt(4, 12, 2);
+        expanded.setMapSize(60, 40);
+        expanded.setTileAt(59, 39, 3);
+        GameScene expandedRestored = codec.decode(codec.encode(expandedProject)).getStartScene();
+        check(expandedRestored.getMapWidth() == 60 && expandedRestored.getMapHeight() == 40
+                        && expandedRestored.getTileAt(4, 12) == 2 && expandedRestored.getTileAt(59, 39) == 3,
+                "El tamaño 60×40 y las celdas del borde sobreviven al guardado del mundo.");
+        expandedRestored.setMapSize(30, 20);
+        check(expandedRestored.getTileAt(4, 12) == 2 && expandedRestored.getTileAt(29, 19) == 0,
+                "Al reducir el mundo, conserva la zona superpuesta y descarta el exterior.");
         GameScene scene = restored.getStartScene();
         check(scene != null && scene.getObjects().size() == 1, "El kit prepara un personaje editable.");
         GameObject restoredHero = scene.getObjects().get(0);

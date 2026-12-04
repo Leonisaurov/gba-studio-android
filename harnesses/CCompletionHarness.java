@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public final class CCompletionHarness {
     public static void main(String[] args) {
@@ -19,6 +21,14 @@ public final class CCompletionHarness {
                 Collections.emptySet(), Collections.emptyMap(), Arrays.asList("gba.h", "gba_project_assets.h", "stdint.h"));
         CCompletionEngine.Suggestion gbaHeader = find(headers, "gba.h");
         check(gbaHeader != null && gbaHeader.insertion.equals("<gba.h>"), "Completa bibliotecas disponibles tras #include.");
+        List<CCompletionEngine.Suggestion> missingSpaceHeader = suggest("#include", 8,
+                Collections.emptySet(), Collections.emptyMap(), Arrays.asList("gba.h", "stdint.h"));
+        check(find(missingSpaceHeader, "gba.h") != null
+                        && find(missingSpaceHeader, "gba.h").insertion.equals(" <gba.h>"),
+                "Completa #include aunque el usuario todavía no haya escrito el espacio.");
+        check(suggest("#includefoo", 11, Collections.emptySet(), Collections.emptyMap(),
+                        Arrays.asList("gba.h", "stdint.h")).isEmpty(),
+                "No confunde otros nombres de directiva con #include.");
 
         String typedHeader = "#include <gba";
         List<CCompletionEngine.Suggestion> partialHeader = suggest(typedHeader, typedHeader.length(),
@@ -45,14 +55,52 @@ public final class CCompletionHarness {
         CCompletionEngine.Suggestion existingRect = find(existingCall, "gba_rect(int x, int y, int width, int height, uint16_t color)");
         check(existingRect != null && existingRect.insertion.equals("gba_rect") && existingRect.cursorOffset == "gba_rect(".length(),
                 "No duplica los paréntesis cuando ya existen.");
+        List<CCompletionEngine.Suggestion> exactApi = suggest("gba_rect", 8, sdkFunctions.keySet(), sdkFunctions,
+                Collections.emptyList());
+        CCompletionEngine.Suggestion exactRect = find(exactApi, "gba_rect(int x, int y, int width, int height, uint16_t color)");
+        check(exactRect != null && exactRect.insertion.equals("gba_rect()")
+                        && exactRect.cursorOffset == "gba_rect(".length(),
+                "Completa la llamada incluso cuando el nombre de la función ya está escrito entero.");
 
         Map<String, String> projectFunctions = CCompletionEngine.extractFunctionSignatures(
                 "// noDebeSugerir(int x)\nint calcular_puntos(int nivel, int bonus) { return nivel + bonus; }");
         check(projectFunctions.containsKey("calcular_puntos")
                         && projectFunctions.get("calcular_puntos").equals("calcular_puntos(int nivel, int bonus)"),
                 "Obtiene firmas de funciones definidas por el proyecto.");
+        Map<String, String> multilineFunction = CCompletionEngine.extractFunctionSignatures(
+                "uint32_t\ncalcular_mapa(\n    const uint8_t * tiles,\n    unsigned width\n);\n");
+        check("calcular_mapa(const uint8_t * tiles, unsigned width)".equals(multilineFunction.get("calcular_mapa")),
+                "Indexa declaraciones multilinea con parámetros y punteros.");
         check(!CCompletionEngine.extractIdentifiers("// comentarioSecreto\nconst int velocidad = 2;").contains("comentarioSecreto"),
                 "Ignora palabras de comentarios al indexar el proyecto.");
+
+        if (args.length == 1) {
+            Path sdkInclude = Path.of(args[0]);
+            java.util.LinkedHashSet<String> bundledHeaders = new LinkedHashSet<>();
+            java.util.LinkedHashSet<String> bundledSymbols = new LinkedHashSet<>();
+            Map<String, String> bundledFunctions = new LinkedHashMap<>();
+            try (java.util.stream.Stream<Path> files = Files.list(sdkInclude)) {
+                for (Path file : files.filter(path -> path.toString().endsWith(".h")).toList()) {
+                    bundledHeaders.add(file.getFileName().toString());
+                    String contents = Files.readString(file);
+                    bundledSymbols.addAll(CCompletionEngine.extractIdentifiers(contents));
+                    bundledFunctions.putAll(CCompletionEngine.extractFunctionSignatures(contents));
+                }
+            } catch (java.io.IOException error) {
+                throw new AssertionError("No se pudieron leer las cabeceras reales del SDK", error);
+            }
+            check(bundledHeaders.contains("gba.h") && bundledHeaders.contains("stdint.h")
+                            && !bundledHeaders.contains("stdio.h"),
+                    "El índice ofrece las bibliotecas empacadas y excluye cabeceras que el SDK no tiene.");
+            check(bundledFunctions.containsKey("gba_camera_follow")
+                            && bundledFunctions.get("gba_camera_follow").contains("unsigned world_height"),
+                    "El índice extrae firmas multilinea del SDK GBA real.");
+            String cameraPrefix = "gba_camera";
+            List<CCompletionEngine.Suggestion> camera = suggest(cameraPrefix, cameraPrefix.length(), bundledSymbols,
+                    bundledFunctions, bundledHeaders);
+            check(find(camera, bundledFunctions.get("gba_camera_follow")) != null,
+                    "El autocompletado expone la función de cámara del SDK con su firma.");
+        }
 
         check(suggest("// gba_re", 9, sdkFunctions.keySet(), sdkFunctions, Collections.emptyList()).isEmpty(),
                 "No ofrece símbolos dentro de comentarios.");

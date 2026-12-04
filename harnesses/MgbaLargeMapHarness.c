@@ -1,0 +1,74 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <mgba/core/core.h>
+#include <mgba/gba/core.h>
+#include <mgba-util/vfs.h>
+
+#define WIDTH 240
+#define HEIGHT 160
+#define HERO_X 0x02000000u
+#define HERO_Y 0x02000002u
+
+static void runFrames(struct mCore* core, int frames) {
+    for (int i = 0; i < frames; ++i) core->runFrame(core);
+}
+
+static void closeCore(struct mCore* core) {
+    mCoreConfigDeinit(&core->config);
+    core->deinit(core);
+}
+
+int main(int argc, char** argv) {
+    if (argc != 2) {
+        fprintf(stderr, "Uso: MgbaLargeMapHarness archivo.gba\n");
+        return 2;
+    }
+    struct mCore* core = GBACoreCreate();
+    if (!core) return 1;
+    core->opts.useBios = false;
+    core->opts.skipBios = true;
+    core->opts.audioBuffers = 2048;
+    mCoreInitConfig(core, "gba-studio-large-map-test");
+    mCoreConfigLoadDefaults(&core->config, &core->opts);
+    if (!core->init(core)) return 1;
+    mCoreLoadForeignConfig(core, &core->config);
+    uint32_t pixels[WIDTH * HEIGHT] = {0};
+    core->setVideoBuffer(core, (color_t*) pixels, WIDTH);
+    struct VFile* vf = VFileOpen(argv[1], O_RDONLY);
+    if (!vf || !core->loadROM(core, vf)) {
+        fprintf(stderr, "mGBA rechazó la ROM de mundo grande.\n");
+        closeCore(core);
+        return 1;
+    }
+
+    core->reset(core);
+    runFrames(core, 8);
+    uint32_t background = pixels[0];
+    core->setKeys(core, 1u << 4); /* Right: cruzar el mundo más allá del primer viewport. */
+    runFrames(core, 450);
+    core->setKeys(core, 1u << 7); /* Down: llevar la cámara al límite vertical. */
+    runFrames(core, 450);
+    core->setKeys(core, 0);
+    runFrames(core, 2);
+
+    int heroX = (int16_t) core->busRead16(core, HERO_X);
+    int heroY = (int16_t) core->busRead16(core, HERO_Y);
+    if (heroX != 464 || heroY != 304) {
+        fprintf(stderr, "El héroe no alcanzó los límites del mapa 60×40 (x=%d y=%d).\n", heroX, heroY);
+        closeCore(core);
+        return 1;
+    }
+    if (pixels[144 * WIDTH + 224] == background) {
+        fprintf(stderr, "La cámara no mantuvo visible al héroe en la esquina inferior derecha.\n");
+        closeCore(core);
+        return 1;
+    }
+    if (pixels[144 * WIDTH + 208] == background) {
+        fprintf(stderr, "El tile de referencia en el mundo no se desplazó a la vista de cámara esperada.\n");
+        closeCore(core);
+        return 1;
+    }
+    closeCore(core);
+    puts("MgbaLargeMapHarness: OK — mundo 60×40, colisión de límites y cámara horizontal/vertical en mGBA.");
+    return 0;
+}

@@ -22,6 +22,8 @@
 
 void gba_wait_vblank(void);
 uint16_t gba_keys(void);
+void gba_camera_follow(int* camera_x, int* camera_y, int target_x, int target_y,
+        int target_width, int target_height, unsigned world_width, unsigned world_height);
 void gba_clear(uint16_t color);
 void gba_pixel(int x, int y, uint16_t color);
 void gba_rect(int x, int y, int width, int height, uint16_t color);

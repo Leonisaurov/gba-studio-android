@@ -69,6 +69,8 @@ public final class MainActivity extends Activity {
     private String currentSceneId;
     private String selectedObjectId;
     private String selectedCFile = "main.c";
+    private int mapViewportX;
+    private int mapViewportY;
     private GameObject.Kind pendingPlacementKind;
     private int section;
     private LinearLayout root;
@@ -433,6 +435,7 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(Editable value) {
                 try {
                     project.setCFile(editedFile, value.toString());
+                    refreshProjectCompletions(editor, project);
                     persistProject();
                     if (codeDiagnosticView != null) codeDiagnosticView.setVisibility(View.GONE);
                 } catch (IllegalArgumentException invalid) {
@@ -481,12 +484,16 @@ public final class MainActivity extends Activity {
 
     private void addCEditorCompletions(CodeEditorView editor, GameProject sourceProject) {
         java.util.LinkedHashSet<String> symbols = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<String> projectSymbols = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<String> projectAssetSymbols = new java.util.LinkedHashSet<>();
         java.util.LinkedHashSet<String> headers = new java.util.LinkedHashSet<>(java.util.Arrays.asList(
                 "gba.h", "gba_project_assets.h", "stdbool.h", "stddef.h", "stdint.h", "stdlib.h", "string.h"));
         java.util.LinkedHashMap<String, String> functions = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, String> projectFunctions = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, String> projectAssetFunctions = new java.util.LinkedHashMap<>();
         for (String source : sourceProject.getCFiles().values()) {
-            symbols.addAll(CCompletionEngine.extractIdentifiers(source));
-            functions.putAll(CCompletionEngine.extractFunctionSignatures(source));
+            projectSymbols.addAll(CCompletionEngine.extractIdentifiers(source));
+            projectFunctions.putAll(CCompletionEngine.extractFunctionSignatures(source));
         }
         for (String filename : sourceProject.getCFiles().keySet()) {
             if (filename.toLowerCase(java.util.Locale.ROOT).endsWith(".h")) headers.add(filename);
@@ -506,14 +513,26 @@ public final class MainActivity extends Activity {
         }
         try {
             String generated = studio.gba.core.GbaCProjectAssets.generate(sourceProject).header;
-            symbols.addAll(CCompletionEngine.extractIdentifiers(generated));
-            functions.putAll(CCompletionEngine.extractFunctionSignatures(generated));
+            projectAssetSymbols.addAll(CCompletionEngine.extractIdentifiers(generated));
+            projectAssetFunctions.putAll(CCompletionEngine.extractFunctionSignatures(generated));
         } catch (RuntimeException ignored) {
             // Keep the built-in SDK completions even for projects with oversized artwork.
         }
         editor.addCompletionSymbols(symbols);
         editor.addFunctionSignatures(functions);
         editor.addIncludeHeaders(headers);
+        editor.setProjectCompletionIndex(projectSymbols, projectFunctions);
+        editor.setProjectAssetIndex(projectAssetSymbols, projectAssetFunctions);
+    }
+
+    private void refreshProjectCompletions(CodeEditorView editor, GameProject sourceProject) {
+        java.util.LinkedHashSet<String> symbols = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashMap<String, String> functions = new java.util.LinkedHashMap<>();
+        for (String source : sourceProject.getCFiles().values()) {
+            symbols.addAll(CCompletionEngine.extractIdentifiers(source));
+            functions.putAll(CCompletionEngine.extractFunctionSignatures(source));
+        }
+        editor.setProjectCompletionIndex(symbols, functions);
     }
 
     private void compileCProject(TextView button) {
@@ -684,6 +703,7 @@ public final class MainActivity extends Activity {
             sceneControls.addView(control, params);
         }
         body.addView(sceneControls, new LinearLayout.LayoutParams(-1, dp(40)));
+        addMapViewportControls(body, scene);
 
         sceneCanvas = new PixelCanvasView(this);
         sceneCanvas.setBackground(drawable(0xFF110D22, 1));
@@ -696,8 +716,8 @@ public final class MainActivity extends Activity {
                 }
                 GameObject created = GameObject.create(pendingPlacementKind, x, y);
                 scene.getObjects().add(created);
-                created.setX(Math.min(GameProject.SCREEN_WIDTH - created.getWidth(), x));
-                created.setY(Math.min(GameProject.SCREEN_HEIGHT - created.getHeight(), y));
+                created.setX(Math.min(Math.max(0, scene.getMapPixelWidth() - created.getWidth()), x));
+                created.setY(Math.min(Math.max(0, scene.getMapPixelHeight() - created.getHeight()), y));
                 selectedObjectId = created.getId();
                 pendingPlacementKind = null;
                 persistProject();
@@ -709,14 +729,14 @@ public final class MainActivity extends Activity {
                 refreshEditor();
             }
             @Override public void onMove(GameObject object, int x, int y) {
-                object.setX(Math.min(GameProject.SCREEN_WIDTH - object.getWidth(), x));
-                object.setY(Math.min(GameProject.SCREEN_HEIGHT - object.getHeight(), y));
+                object.setX(Math.min(Math.max(0, scene.getMapPixelWidth() - object.getWidth()), x));
+                object.setY(Math.min(Math.max(0, scene.getMapPixelHeight() - object.getHeight()), y));
                 if (sceneCanvas != null) sceneCanvas.invalidate();
             }
             @Override public boolean isTilePaintMode() { return false; }
             @Override public void onPaintTile(int column, int row) { }
             @Override public void onTileStrokeComplete() { }
-        });
+        }, clampMapViewportX(scene), clampMapViewportY(scene));
         body.addView(sceneCanvas, spaced(0, 6, 0, 0));
 
         GameObject selected = selectedObject();
@@ -793,6 +813,7 @@ public final class MainActivity extends Activity {
         addTileParams.leftMargin = dp(7);
         sceneRow.addView(addTile, addTileParams);
         body.addView(sceneRow, new LinearLayout.LayoutParams(-1, dp(40)));
+        addMapViewportControls(body, scene);
 
         int tileCount = project.getTiles().size();
         if (tileCount > 0) selectedTileIndex = Math.max(0, Math.min(selectedTileIndex, tileCount));
@@ -835,15 +856,102 @@ public final class MainActivity extends Activity {
                 mapCanvas.invalidate();
             }
             @Override public void onTileStrokeComplete() { persistProject(); }
-        });
+        }, clampMapViewportX(scene), clampMapViewportY(scene));
         sceneCanvas = mapCanvas;
         body.addView(mapCanvas, spaced(0, 7, 0, 0));
 
-        TextView instructions = text("Mapa " + GameScene.TILE_MAP_WIDTH + "×" + GameScene.TILE_MAP_HEIGHT
-                + " · arrastra para pintar · los tiles sólidos bloquean al héroe", 10, MUTED, false);
+        TextView instructions = text("Mapa " + scene.getMapWidth() + "×" + scene.getMapHeight()
+                + " tiles · arrastra para pintar · la cámara de juego sigue al héroe", 10, MUTED, false);
         instructions.setSingleLine(true);
         instructions.setEllipsize(TextUtils.TruncateAt.END);
         body.addView(instructions, spaced(0, 5, 0, 0));
+    }
+
+    private void addMapViewportControls(LinearLayout body, GameScene scene) {
+        int viewX = clampMapViewportX(scene);
+        int viewY = clampMapViewportY(scene);
+        LinearLayout controls = row();
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        TextView left = actionButton("←", viewX > 0);
+        left.setEnabled(viewX > 0);
+        left.setContentDescription("Desplazar vista a la izquierda");
+        left.setOnClickListener(v -> moveMapViewport(scene, -GameProject.SCREEN_WIDTH / 2, 0));
+        controls.addView(left, new LinearLayout.LayoutParams(dp(34), dp(36)));
+        TextView up = actionButton("↑", viewY > 0);
+        up.setEnabled(viewY > 0);
+        up.setContentDescription("Desplazar vista hacia arriba");
+        up.setOnClickListener(v -> moveMapViewport(scene, 0, -GameProject.SCREEN_HEIGHT / 2));
+        LinearLayout.LayoutParams upParams = new LinearLayout.LayoutParams(dp(34), dp(36));
+        upParams.leftMargin = dp(3);
+        controls.addView(up, upParams);
+        TextView down = actionButton("↓", viewY < Math.max(0, scene.getMapPixelHeight() - GameProject.SCREEN_HEIGHT));
+        down.setEnabled(viewY < Math.max(0, scene.getMapPixelHeight() - GameProject.SCREEN_HEIGHT));
+        down.setContentDescription("Desplazar vista hacia abajo");
+        down.setOnClickListener(v -> moveMapViewport(scene, 0, GameProject.SCREEN_HEIGHT / 2));
+        LinearLayout.LayoutParams downParams = new LinearLayout.LayoutParams(dp(34), dp(36));
+        downParams.leftMargin = dp(3);
+        controls.addView(down, downParams);
+        TextView right = actionButton("→", viewX < Math.max(0, scene.getMapPixelWidth() - GameProject.SCREEN_WIDTH));
+        right.setEnabled(viewX < Math.max(0, scene.getMapPixelWidth() - GameProject.SCREEN_WIDTH));
+        right.setContentDescription("Desplazar vista a la derecha");
+        right.setOnClickListener(v -> moveMapViewport(scene, GameProject.SCREEN_WIDTH / 2, 0));
+        LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(dp(34), dp(36));
+        rightParams.leftMargin = dp(3);
+        controls.addView(right, rightParams);
+
+        TextView position = text("Mapa " + scene.getMapWidth() + "×" + scene.getMapHeight()
+                + " · vista " + (viewX / GameScene.TILE_SIZE) + "," + (viewY / GameScene.TILE_SIZE), 9, MUTED, false);
+        position.setSingleLine(true);
+        position.setEllipsize(TextUtils.TruncateAt.END);
+        controls.addView(position, new LinearLayout.LayoutParams(0, dp(36), 1));
+
+        TextView size = actionButton("Tamaño", false);
+        size.setOnClickListener(v -> showMapSizePicker(scene));
+        LinearLayout.LayoutParams sizeParams = new LinearLayout.LayoutParams(dp(68), dp(36));
+        sizeParams.leftMargin = dp(4);
+        controls.addView(size, sizeParams);
+        body.addView(controls, spaced(0, 5, 0, 1));
+    }
+
+    private int clampMapViewportX(GameScene scene) {
+        int maximum = Math.max(0, scene.getMapPixelWidth() - GameProject.SCREEN_WIDTH);
+        mapViewportX = Math.max(0, Math.min(maximum, mapViewportX));
+        mapViewportX -= mapViewportX % GameScene.TILE_SIZE;
+        return mapViewportX;
+    }
+
+    private int clampMapViewportY(GameScene scene) {
+        int maximum = Math.max(0, scene.getMapPixelHeight() - GameProject.SCREEN_HEIGHT);
+        mapViewportY = Math.max(0, Math.min(maximum, mapViewportY));
+        mapViewportY -= mapViewportY % GameScene.TILE_SIZE;
+        return mapViewportY;
+    }
+
+    private void moveMapViewport(GameScene scene, int deltaX, int deltaY) {
+        mapViewportX += deltaX;
+        mapViewportY += deltaY;
+        clampMapViewportX(scene);
+        clampMapViewportY(scene);
+        refreshEditor();
+    }
+
+    private void showMapSizePicker(GameScene scene) {
+        String[] sizes = {"30 × 20 · una pantalla", "40 × 30 · mundo mediano", "60 × 40 · mundo grande"};
+        new AlertDialog.Builder(this).setTitle("Tamaño del mapa")
+                .setMessage("La cámara sigue al héroe durante el juego. Al reducir un mapa se conserva su esquina superior izquierda.")
+                .setItems(sizes, (dialog, which) -> {
+                    int width = which == 0 ? 30 : which == 1 ? 40 : 60;
+                    int height = which == 0 ? 20 : which == 1 ? 30 : 40;
+                    scene.setMapSize(width, height);
+                    for (GameObject object : scene.getObjects()) {
+                        object.setX(Math.min(Math.max(0, scene.getMapPixelWidth() - object.getWidth()), object.getX()));
+                        object.setY(Math.min(Math.max(0, scene.getMapPixelHeight() - object.getHeight()), object.getY()));
+                    }
+                    clampMapViewportX(scene);
+                    clampMapViewportY(scene);
+                    persistProject();
+                    refreshEditor();
+                }).setNegativeButton("Cerrar", null).show();
     }
 
     private String tilePickerLabel() {

@@ -16,6 +16,21 @@ void gba_wait_vblank(void) {
 
 uint16_t gba_keys(void) { return (uint16_t)(~GBA_REG_KEYINPUT & 0x03FFu); }
 
+void gba_camera_follow(int* camera_x, int* camera_y, int target_x, int target_y,
+        int target_width, int target_height, unsigned world_width, unsigned world_height) {
+    if (!camera_x || !camera_y) return;
+    int max_x = world_width > GBA_WIDTH ? (int) world_width - GBA_WIDTH : 0;
+    int max_y = world_height > GBA_HEIGHT ? (int) world_height - GBA_HEIGHT : 0;
+    int x = target_x + target_width / 2 - GBA_WIDTH / 2;
+    int y = target_y + target_height / 2 - GBA_HEIGHT / 2;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > max_x) x = max_x;
+    if (y > max_y) y = max_y;
+    *camera_x = x;
+    *camera_y = y;
+}
+
 void gba_clear(uint16_t color) {
     volatile uint32_t* framebuffer = (volatile uint32_t*)GBA_VRAM;
     uint32_t fill = (uint32_t)color | ((uint32_t)color << 16);

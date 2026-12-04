@@ -15,8 +15,8 @@
 #define MAX_WALK_FRAMES 2
 #define DIRECTION_ANIMATION_DIRECTIONS 3
 #define DIRECTION_ANIMATION_RECORD_SIZE (DIRECTION_ANIMATION_DIRECTIONS * MAX_WALK_FRAMES * 32)
-#define TILE_MAP_W 30
-#define TILE_MAP_H 20
+#define TILE_MAP_W 60
+#define TILE_MAP_H 40
 #define TILE_MAP_CELLS (TILE_MAP_W * TILE_MAP_H)
 #define GBA_ROM_GAME ((const struct GameData*) 0x08010000u)
 #define RUNTIME_OBJECT_MEMORY 0x02000000u
@@ -127,6 +127,10 @@ struct SceneObject {
     uint8_t templateIndex;
 };
 
+/* Reserve two words after the fixed EWRAM entity array; the ROM runtime has no .bss. */
+#define cameraX (*(int32_t*) (RUNTIME_OBJECT_MEMORY + MAX_OBJECTS * sizeof(struct SceneObject)))
+#define cameraY (*(int32_t*) (RUNTIME_OBJECT_MEMORY + MAX_OBJECTS * sizeof(struct SceneObject) + sizeof(int32_t)))
+
 struct TileData {
     uint16_t color;
     uint16_t flags;
@@ -152,6 +156,8 @@ struct SceneData {
     uint16_t objectCount;
     uint16_t transitionCount;
     uint16_t eventCount;
+    uint16_t mapWidth;
+    uint16_t mapHeight;
     struct RomObject objects[MAX_OBJECTS];
     struct SceneTransition {
         uint16_t objectIndex;
@@ -172,7 +178,7 @@ struct GameData {
 
 typedef char RomObjectLayoutMustBe216Bytes[(sizeof(struct RomObject) == 216) ? 1 : -1];
 typedef char SceneEventLayoutMustBe1040Bytes[(sizeof(struct SceneEvent) == 1040) ? 1 : -1];
-typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 61792) ? 1 : -1];
+typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 63596) ? 1 : -1];
 
 struct RuntimeValue {
     uint32_t keyHash;
@@ -294,16 +300,18 @@ static void drawObject(const struct GameData* game, const struct SceneObject* ob
             sprite = object->walkFrames[object->animationFrame - 1u];
         }
     }
+    int screenObjectX = object->x - cameraX;
+    int screenObjectY = object->y - cameraY;
     for (unsigned py = 0; py < 8; ++py) {
-        int top = object->y + (int) (py * (unsigned) object->height / 8u);
-        int bottom = object->y + (int) ((py + 1u) * (unsigned) object->height / 8u);
+        int top = screenObjectY + (int) (py * (unsigned) object->height / 8u);
+        int bottom = screenObjectY + (int) ((py + 1u) * (unsigned) object->height / 8u);
         for (unsigned px = 0; px < 8; ++px) {
             unsigned sourceX = flip ? 7u - px : px;
             unsigned packed = sprite[(py * 8u + sourceX) / 2u];
             unsigned colorIndex = (sourceX & 1u) ? packed >> 4 : packed & 0x0Fu;
             if (colorIndex == 0) continue;
-            int left = object->x + (int) (px * (unsigned) object->width / 8u);
-            int right = object->x + (int) ((px + 1u) * (unsigned) object->width / 8u);
+            int left = screenObjectX + (int) (px * (unsigned) object->width / 8u);
+            int right = screenObjectX + (int) ((px + 1u) * (unsigned) object->width / 8u);
             uint16_t color = colorIndex == 12 ? object->color : SPRITE_PALETTE[colorIndex];
             drawColorRectangle(left, top, right - left, bottom - top, color);
         }
@@ -315,8 +323,8 @@ static void drawTile(const struct GameData* game, const struct SceneData* scene,
     unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
     if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return;
     const struct TileData* tile = &game->tiles[tileIndex - 1u];
-    int tileX = (int) column * 8;
-    int tileY = (int) row * 8;
+    int tileX = (int) column * 8 - cameraX;
+    int tileY = (int) row * 8 - cameraY;
     for (unsigned py = 0; py < 8; ++py) {
         for (unsigned px = 0; px < 8; ++px) {
             unsigned packed = tile->sprite[(py * 8u + px) / 2u];
@@ -336,14 +344,14 @@ static void drawTileMapRegion(const struct GameData* game, const struct SceneDat
     int lastRow = (y + height - 1) / 8;
     for (int row = firstRow; row <= lastRow; ++row) {
         for (int column = firstColumn; column <= lastColumn; ++column) {
-            if (column < 0 || column >= TILE_MAP_W || row < 0 || row >= TILE_MAP_H) continue;
+            if (column < 0 || column >= scene->mapWidth || row < 0 || row >= scene->mapHeight) continue;
             drawTile(game, scene, (unsigned) column, (unsigned) row);
         }
     }
 }
 
 static void drawTileMap(const struct GameData* game, const struct SceneData* scene) {
-    drawTileMapRegion(game, scene, 0, 0, SCREEN_W, SCREEN_H);
+    drawTileMapRegion(game, scene, cameraX, cameraY, SCREEN_W, SCREEN_H);
 }
 
 static const uint8_t FONT_3X5[36][5] = {
@@ -444,7 +452,7 @@ static void restoreHeroUnderlay(const struct GameData* game, const struct SceneD
                                 const struct SceneObject* objects,
                                 unsigned count, unsigned heroIndex, int x, int y,
                                 int width, int height) {
-    drawColorRectangle(x, y, width, height, scene->background);
+    drawColorRectangle(x - cameraX, y - cameraY, width, height, scene->background);
     int right = x + width;
     int bottom = y + height;
     drawTileMapRegion(game, scene, x, y, width, height);
@@ -461,9 +469,54 @@ static void restoreHeroUnderlay(const struct GameData* game, const struct SceneD
     }
 }
 
+static int scenePixelWidth(const struct SceneData* scene) {
+    unsigned width = scene->mapWidth;
+    if (width < 1u || width > TILE_MAP_W) width = SCREEN_W / 8u;
+    return (int) width * 8;
+}
+
+static int scenePixelHeight(const struct SceneData* scene) {
+    unsigned height = scene->mapHeight;
+    if (height < 1u || height > TILE_MAP_H) height = SCREEN_H / 8u;
+    return (int) height * 8;
+}
+
+static int sceneObjectMaxX(const struct SceneData* scene, int objectWidth) {
+    int maximum = scenePixelWidth(scene) - objectWidth;
+    return maximum < 0 ? 0 : maximum;
+}
+
+static int sceneObjectMaxY(const struct SceneData* scene, int objectHeight) {
+    int maximum = scenePixelHeight(scene) - objectHeight;
+    return maximum < 0 ? 0 : maximum;
+}
+
+static void updateCamera(const struct SceneData* scene, const struct SceneObject* objects, unsigned count) {
+    const struct SceneObject* hero = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (objects[i].active && objects[i].kind == OBJECT_HERO) { hero = &objects[i]; break; }
+    }
+    int maxX = scenePixelWidth(scene) - SCREEN_W;
+    int maxY = scenePixelHeight(scene) - SCREEN_H;
+    if (maxX < 0) maxX = 0;
+    if (maxY < 0) maxY = 0;
+    if (hero != 0) {
+        cameraX = hero->x + hero->width / 2 - SCREEN_W / 2;
+        cameraY = hero->y + hero->height / 2 - SCREEN_H / 2;
+    } else {
+        cameraX = 0;
+        cameraY = 0;
+    }
+    if (cameraX < 0) cameraX = 0;
+    if (cameraY < 0) cameraY = 0;
+    if (cameraX > maxX) cameraX = maxX;
+    if (cameraY > maxY) cameraY = maxY;
+}
+
 static void drawScene(const struct GameData* game, unsigned sceneIndex,
                       const struct SceneObject* objects, unsigned count) {
     const struct SceneData* scene = &game->scenes[sceneIndex];
+    updateCamera(scene, objects, count);
     for (unsigned i = 0; i < SCREEN_W * SCREEN_H; ++i) VRAM[i] = scene->background;
     drawTileMap(game, scene);
     for (unsigned i = 0; i < count; ++i) drawObject(game, &objects[i]);
@@ -494,7 +547,7 @@ static int collidesWithWorld(const struct GameData* game, const struct SceneData
     int lastRow = (y + height - 1) / 8;
     for (int row = firstRow; row <= lastRow; ++row) {
         for (int column = firstColumn; column <= lastColumn; ++column) {
-            if (column < 0 || column >= TILE_MAP_W || row < 0 || row >= TILE_MAP_H) continue;
+            if (column < 0 || column >= scene->mapWidth || row < 0 || row >= scene->mapHeight) continue;
             unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
             if (tileIndex > 0 && tileIndex <= game->tileCount && tileIndex <= MAX_TILES
                     && (game->tiles[tileIndex - 1u].flags & 1u)) return 1;
@@ -513,8 +566,8 @@ static unsigned surfaceFriction(const struct GameData* game, const struct SceneD
                                 const struct SceneObject* hero) {
     int column = (hero->x + hero->width / 2) / 8;
     int row = (hero->y + hero->height) / 8;
-    if (row >= TILE_MAP_H) row = TILE_MAP_H - 1;
-    if (column < 0 || column >= TILE_MAP_W || row < 0 || row >= TILE_MAP_H) return 1;
+    if (row >= scene->mapHeight) row = scene->mapHeight - 1;
+    if (column < 0 || column >= scene->mapWidth || row < 0 || row >= scene->mapHeight) return 1;
     unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
     if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return 1;
     unsigned friction = (game->tiles[tileIndex - 1u].flags >> 1) & 7u;
@@ -525,8 +578,8 @@ static unsigned surfaceBounce(const struct GameData* game, const struct SceneDat
                               const struct SceneObject* hero) {
     int column = (hero->x + hero->width / 2) / 8;
     int row = (hero->y + hero->height) / 8;
-    if (row >= TILE_MAP_H) row = TILE_MAP_H - 1;
-    if (column < 0 || column >= TILE_MAP_W || row < 0 || row >= TILE_MAP_H) return 0;
+    if (row >= scene->mapHeight) row = scene->mapHeight - 1;
+    if (column < 0 || column >= scene->mapWidth || row < 0 || row >= scene->mapHeight) return 0;
     unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
     if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return 0;
     unsigned bounce = (game->tiles[tileIndex - 1u].flags >> 4) & 7u;
@@ -1319,9 +1372,9 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
         int y = object->y + event->valueY;
         if (x < 0) x = 0;
         if (y < 0) y = 0;
-        if (x > SCREEN_W - object->width) x = SCREEN_W - object->width;
-        if (y > SCREEN_H - object->height) y = SCREEN_H - object->height;
         const struct SceneData* scene = &game->scenes[*sceneIndex];
+        if (x > sceneObjectMaxX(scene, object->width)) x = sceneObjectMaxX(scene, object->width);
+        if (y > sceneObjectMaxY(scene, object->height)) y = sceneObjectMaxY(scene, object->height);
         if (object->kind == OBJECT_HERO && collidesWithWorld(game, scene, objects, *count,
                 event->objectIndex, x, y, object->width, object->height,
                 object->platformPhysics, event->valueY, object->y)) return 0;
@@ -1390,6 +1443,8 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
     if (heroIndex == MAX_OBJECTS || heroIndex >= count || !objects[heroIndex].active) return;
     const struct SceneData* scene = &game->scenes[sceneIndex];
     struct SceneObject* hero = &objects[heroIndex];
+    int worldWidth = scenePixelWidth(scene);
+    int worldHeight = scenePixelHeight(scene);
     int oldX = hero->x;
     int oldY = hero->y;
     uint8_t oldFrame = hero->animationFrame;
@@ -1419,7 +1474,7 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
             if (hero->velocityX > 0) hero->velocityX = 0;
         }
 
-        int grounded = hero->y + hero->height >= SCREEN_H
+        int grounded = hero->y + hero->height >= worldHeight
                 || collidesWithWorld(game, scene, objects, count, heroIndex,
                         hero->x, hero->y + 1, hero->width, hero->height, 1, 1, hero->y);
         if ((newlyPressed & KEY_A) != 0 && grounded) hero->velocityY = (int16_t) -hero->jumpStrength;
@@ -1434,7 +1489,7 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
         int xDirection = (hero->velocityX > 0) - (hero->velocityX < 0);
         for (int step = 0; step < xSteps; ++step) {
             int nextX = hero->x + xDirection;
-            if (nextX < 0 || nextX > SCREEN_W - hero->width
+            if (nextX < 0 || nextX > sceneObjectMaxX(scene, hero->width)
                     || collidesWithWorld(game, scene, objects, count, heroIndex,
                             nextX, hero->y, hero->width, hero->height, 1, 0, hero->y)) {
                 hero->velocityX = 0;
@@ -1447,7 +1502,7 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
         int yDirection = (hero->velocityY > 0) - (hero->velocityY < 0);
         for (int step = 0; step < ySteps; ++step) {
             int nextY = hero->y + yDirection;
-            if (nextY < 0 || nextY > SCREEN_H - hero->height) {
+            if (nextY < 0 || nextY > sceneObjectMaxY(scene, hero->height)) {
                 hero->velocityY = 0;
                 break;
             }
@@ -1466,8 +1521,8 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
             }
             hero->y = (int16_t) nextY;
         }
-        if (hero->y > SCREEN_H - hero->height) {
-            hero->y = (int16_t) (SCREEN_H - hero->height);
+        if (hero->y > sceneObjectMaxY(scene, hero->height)) {
+            hero->y = (int16_t) sceneObjectMaxY(scene, hero->height);
             hero->velocityY = 0;
         }
     } else {
@@ -1476,8 +1531,8 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
         int y = hero->y + dy * speed;
         if (x < 0) x = 0;
         if (y < 0) y = 0;
-        if (x > SCREEN_W - hero->width) x = SCREEN_W - hero->width;
-        if (y > SCREEN_H - hero->height) y = SCREEN_H - hero->height;
+        if (x > sceneObjectMaxX(scene, hero->width)) x = sceneObjectMaxX(scene, hero->width);
+        if (y > sceneObjectMaxY(scene, hero->height)) y = sceneObjectMaxY(scene, hero->height);
         if (collidesWithWorld(game, scene, objects, count, heroIndex, x, hero->y,
                 hero->width, hero->height, 0, 0, hero->y)) x = hero->x;
         if (collidesWithWorld(game, scene, objects, count, heroIndex, x, y,
@@ -1499,9 +1554,16 @@ static void updateHero(const struct GameData* game, unsigned sceneIndex,
     }
 
     if (oldX != hero->x || oldY != hero->y || oldFrame != hero->animationFrame || oldFacing != hero->facing) {
-        restoreHeroUnderlay(game, scene, objects, count, heroIndex,
-                oldX, oldY, hero->width, hero->height);
-        drawObject(game, hero);
+        int previousCameraX = cameraX;
+        int previousCameraY = cameraY;
+        updateCamera(scene, objects, count);
+        if (cameraX != previousCameraX || cameraY != previousCameraY) {
+            drawScene(game, sceneIndex, objects, count);
+        } else {
+            restoreHeroUnderlay(game, scene, objects, count, heroIndex,
+                    oldX, oldY, hero->width, hero->height);
+            drawObject(game, hero);
+        }
     }
 }
 
@@ -1574,8 +1636,10 @@ void _start(void) {
     if (restoredSave && heroIndex < count) {
         if (savedHeroX < 0) savedHeroX = 0;
         if (savedHeroY < 0) savedHeroY = 0;
-        if (savedHeroX > SCREEN_W - objects[heroIndex].width) savedHeroX = SCREEN_W - objects[heroIndex].width;
-        if (savedHeroY > SCREEN_H - objects[heroIndex].height) savedHeroY = SCREEN_H - objects[heroIndex].height;
+        if (savedHeroX > sceneObjectMaxX(&game->scenes[sceneIndex], objects[heroIndex].width))
+            savedHeroX = sceneObjectMaxX(&game->scenes[sceneIndex], objects[heroIndex].width);
+        if (savedHeroY > sceneObjectMaxY(&game->scenes[sceneIndex], objects[heroIndex].height))
+            savedHeroY = sceneObjectMaxY(&game->scenes[sceneIndex], objects[heroIndex].height);
         objects[heroIndex].x = (int16_t) savedHeroX;
         objects[heroIndex].y = (int16_t) savedHeroY;
     }

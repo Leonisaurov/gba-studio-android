@@ -30,6 +30,8 @@ public final class PixelCanvasView extends View {
     private GameProject project;
     private String selectedId;
     private Listener listener;
+    private int cameraX;
+    private int cameraY;
     private final float touchSlop;
     private float downViewX;
     private float downViewY;
@@ -50,11 +52,14 @@ public final class PixelCanvasView extends View {
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
     }
 
-    void setScene(GameScene scene, GameProject project, String selectedId, Listener listener) {
+    void setScene(GameScene scene, GameProject project, String selectedId, Listener listener,
+                  int cameraX, int cameraY) {
         this.scene = scene;
         this.project = project;
         this.selectedId = selectedId;
         this.listener = listener;
+        this.cameraX = Math.max(0, cameraX);
+        this.cameraY = Math.max(0, cameraY);
         invalidate();
     }
 
@@ -95,8 +100,8 @@ public final class PixelCanvasView extends View {
     }
 
     private void drawObject(Canvas canvas, GameObject object) {
-        float left = object.getX();
-        float top = object.getY();
+        float left = object.getX() - cameraX;
+        float top = object.getY() - cameraY;
         float right = left + object.getWidth();
         float bottom = top + object.getHeight();
 
@@ -104,7 +109,7 @@ public final class PixelCanvasView extends View {
         paint.setColor(0x6608111D);
         canvas.drawRect(left + 2, bottom - 1, right + 2, bottom + 3, paint);
 
-        drawSprite(canvas, object.getSpritePixels(), object.getX(), object.getY(),
+        drawSprite(canvas, object.getSpritePixels(), object.getX() - cameraX, object.getY() - cameraY,
                 object.getWidth(), object.getHeight(), object.getColor());
 
         if (object.getId().equals(selectedId)) {
@@ -119,14 +124,18 @@ public final class PixelCanvasView extends View {
     private void drawTileMap(Canvas canvas) {
         if (project == null || scene == null) return;
         int[] cells = scene.getTileMap();
-        for (int cell = 0; cell < cells.length; cell++) {
-            int tileIndex = cells[cell];
-            if (tileIndex <= 0 || tileIndex > project.getTiles().size()) continue;
-            GameTile tile = project.getTiles().get(tileIndex - 1);
-            drawSprite(canvas, tile.getSpritePixels(),
-                    (cell % GameScene.TILE_MAP_WIDTH) * GameScene.TILE_SIZE,
-                    (cell / GameScene.TILE_MAP_WIDTH) * GameScene.TILE_SIZE,
-                    GameScene.TILE_SIZE, GameScene.TILE_SIZE, tile.getColor());
+        int firstColumn = Math.max(0, cameraX / GameScene.TILE_SIZE);
+        int firstRow = Math.max(0, cameraY / GameScene.TILE_SIZE);
+        int lastColumn = Math.min(scene.getMapWidth(), (cameraX + GameProject.SCREEN_WIDTH + GameScene.TILE_SIZE - 1) / GameScene.TILE_SIZE);
+        int lastRow = Math.min(scene.getMapHeight(), (cameraY + GameProject.SCREEN_HEIGHT + GameScene.TILE_SIZE - 1) / GameScene.TILE_SIZE);
+        for (int row = firstRow; row < lastRow; row++) {
+            for (int column = firstColumn; column < lastColumn; column++) {
+                int tileIndex = cells[row * scene.getMapWidth() + column];
+                if (tileIndex <= 0 || tileIndex > project.getTiles().size()) continue;
+                GameTile tile = project.getTiles().get(tileIndex - 1);
+                drawSprite(canvas, tile.getSpritePixels(), column * GameScene.TILE_SIZE - cameraX,
+                        row * GameScene.TILE_SIZE - cameraY, GameScene.TILE_SIZE, GameScene.TILE_SIZE, tile.getColor());
+            }
         }
     }
 
@@ -149,15 +158,19 @@ public final class PixelCanvasView extends View {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(0.7f);
         paint.setColor(0x338C79B8);
-        for (int x = 0; x <= GameProject.SCREEN_WIDTH; x += 8) canvas.drawLine(x, 0, x, GameProject.SCREEN_HEIGHT, paint);
-        for (int y = 0; y <= GameProject.SCREEN_HEIGHT; y += 8) canvas.drawLine(0, y, GameProject.SCREEN_WIDTH, y, paint);
+        int startX = -(cameraX % GameScene.TILE_SIZE);
+        int startY = -(cameraY % GameScene.TILE_SIZE);
+        for (int x = startX; x <= GameProject.SCREEN_WIDTH; x += GameScene.TILE_SIZE) canvas.drawLine(x, 0, x, GameProject.SCREEN_HEIGHT, paint);
+        for (int y = startY; y <= GameProject.SCREEN_HEIGHT; y += GameScene.TILE_SIZE) canvas.drawLine(0, y, GameProject.SCREEN_WIDTH, y, paint);
         paint.setStyle(Paint.Style.FILL);
     }
 
     @Override public boolean onTouchEvent(android.view.MotionEvent event) {
         if (scene == null || listener == null) return false;
-        float pixelX = event.getX() * GameProject.SCREEN_WIDTH / Math.max(1f, getWidth());
-        float pixelY = event.getY() * GameProject.SCREEN_HEIGHT / Math.max(1f, getHeight());
+        float viewPixelX = event.getX() * GameProject.SCREEN_WIDTH / Math.max(1f, getWidth());
+        float viewPixelY = event.getY() * GameProject.SCREEN_HEIGHT / Math.max(1f, getHeight());
+        float pixelX = cameraX + viewPixelX;
+        float pixelY = cameraY + viewPixelY;
         int action = event.getActionMasked();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             if (listener.isTilePaintMode()) {
@@ -194,9 +207,9 @@ public final class PixelCanvasView extends View {
             if (dragging) {
                 listener.onMove(dragged,
                         PixelGrid.dragPosition(draggedStartX, pixelX - downPixelX,
-                                dragged.getWidth(), GameProject.SCREEN_WIDTH),
+                                dragged.getWidth(), scene.getMapPixelWidth()),
                         PixelGrid.dragPosition(draggedStartY, pixelY - downPixelY,
-                                dragged.getHeight(), GameProject.SCREEN_HEIGHT));
+                                dragged.getHeight(), scene.getMapPixelHeight()));
             }
             return true;
         }
@@ -209,8 +222,8 @@ public final class PixelCanvasView extends View {
             GameObject touched = dragged;
             finishTouch();
             if (touched == null) {
-                listener.onPlace(PixelGrid.snapToGrid(pixelX, GameProject.SCREEN_WIDTH),
-                        PixelGrid.snapToGrid(pixelY, GameProject.SCREEN_HEIGHT));
+                listener.onPlace(PixelGrid.snapToGrid(pixelX, scene.getMapPixelWidth()),
+                        PixelGrid.snapToGrid(pixelY, scene.getMapPixelHeight()));
             } else {
                 listener.onSelect(touched);
             }
@@ -228,8 +241,8 @@ public final class PixelCanvasView extends View {
     private void paintTileLine(float pixelX, float pixelY) {
         int targetColumn = (int) pixelX / GameScene.TILE_SIZE;
         int targetRow = (int) pixelY / GameScene.TILE_SIZE;
-        if (targetColumn < 0 || targetColumn >= GameScene.TILE_MAP_WIDTH
-                || targetRow < 0 || targetRow >= GameScene.TILE_MAP_HEIGHT) return;
+        if (targetColumn < 0 || targetColumn >= scene.getMapWidth()
+                || targetRow < 0 || targetRow >= scene.getMapHeight()) return;
         if (lastTileColumn < 0) {
             listener.onPaintTile(targetColumn, targetRow);
         } else {

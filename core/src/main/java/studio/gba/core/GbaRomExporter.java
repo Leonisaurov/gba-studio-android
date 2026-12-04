@@ -21,19 +21,19 @@ public final class GbaRomExporter {
     public static final int MAX_EVENTS = 32;
     public static final int MAX_TILES = GameProject.MAX_TILES;
     public static final int MAX_MUSIC_NOTES = 21;
-    private static final int SCENE_HEADER_SIZE = 8;
+    public static final int SCENE_HEADER_SIZE = 12;
     private static final int OBJECT_SIZE = 216;
     private static final int TRANSITION_SIZE = 4;
     private static final int TILE_DATA_SIZE = 36;
     private static final int DIRECTION_ANIMATION_RECORD_SIZE = 3 * GameObject.MAX_WALK_FRAMES * 32;
     public static final int EVENT_DATA_SIZE = 1040;
-    private static final int SCENE_STRIDE = SCENE_HEADER_SIZE
-            + MAX_OBJECTS * OBJECT_SIZE + MAX_TRANSITIONS * TRANSITION_SIZE + GameScene.TILE_MAP_CELLS
+    public static final int SCENE_STRIDE = SCENE_HEADER_SIZE
+            + MAX_OBJECTS * OBJECT_SIZE + MAX_TRANSITIONS * TRANSITION_SIZE + GameScene.MAX_TILE_MAP_CELLS
             + MAX_EVENTS * EVENT_DATA_SIZE;
-    private static final int TRANSITIONS_OFFSET = SCENE_HEADER_SIZE + MAX_OBJECTS * OBJECT_SIZE;
-    private static final int TILE_MAP_OFFSET = TRANSITIONS_OFFSET + MAX_TRANSITIONS * TRANSITION_SIZE;
-    private static final int EVENTS_OFFSET = TILE_MAP_OFFSET + GameScene.TILE_MAP_CELLS;
-    private static final int SCENES_OFFSET = 8 + MAX_TILES * TILE_DATA_SIZE;
+    public static final int TRANSITIONS_OFFSET = SCENE_HEADER_SIZE + MAX_OBJECTS * OBJECT_SIZE;
+    public static final int TILE_MAP_OFFSET = TRANSITIONS_OFFSET + MAX_TRANSITIONS * TRANSITION_SIZE;
+    public static final int EVENTS_OFFSET = TILE_MAP_OFFSET + GameScene.MAX_TILE_MAP_CELLS;
+    public static final int SCENES_OFFSET = 8 + MAX_TILES * TILE_DATA_SIZE;
     private static final int GAME_DATA_SIZE = SCENES_OFFSET + MAX_SCENES * SCENE_STRIDE;
     private static final byte[] NINTENDO_LOGO = hex(
             "24 FF AE 51 69 9A A2 21 3D 84 82 0A 84 E4 09 AD " +
@@ -162,7 +162,7 @@ public final class GbaRomExporter {
             throw new IllegalStateException("El runtime ARM7TDMI no cabe en la zona de código.");
         }
         if (scenes.size() > MAX_SCENES) throw new IllegalArgumentException("El runtime admite hasta 64 escenas.");
-        byte[] rom = new byte[MIN_ROM_SIZE];
+        byte[] rom = new byte[requiredRomSize(scenes)];
         write32(rom, 0, 0xEA00002E);
         System.arraycopy(NINTENDO_LOGO, 0, rom, 0x04, NINTENDO_LOGO.length);
         byte[] title = title(project.getName(), 12);
@@ -201,6 +201,8 @@ public final class GbaRomExporter {
             if (isPortalTransition(scene, event)) transitionCount++;
         }
         write16(rom, offset + 4, transitionCount);
+        write16(rom, offset + 8, scene.getMapWidth());
+        write16(rom, offset + 10, scene.getMapHeight());
         for (int i = 0; i < scene.getObjects().size(); i++) {
             GameObject object = scene.getObjects().get(i);
             int objectOffset = offset + SCENE_HEADER_SIZE + i * OBJECT_SIZE;
@@ -246,8 +248,11 @@ public final class GbaRomExporter {
             write16(rom, transitionOffset, objectIndex < 0 ? 0xFFFF : objectIndex);
             write16(rom, transitionOffset + 2, sceneIndex);
         }
-        for (int cell = 0; cell < GameScene.TILE_MAP_CELLS; cell++) {
-            rom[offset + TILE_MAP_OFFSET + cell] = (byte) scene.getTileMap()[cell];
+        for (int row = 0; row < scene.getMapHeight(); row++) {
+            for (int column = 0; column < scene.getMapWidth(); column++) {
+                int cell = row * GameScene.MAX_TILE_MAP_WIDTH + column;
+                rom[offset + TILE_MAP_OFFSET + cell] = (byte) scene.getTileAt(column, row);
+            }
         }
         int eventIndex = 0;
         for (GameEvent event : scene.getEvents()) {
@@ -295,6 +300,21 @@ public final class GbaRomExporter {
                 }
             }
         }
+    }
+
+    private static int requiredRomSize(List<GameScene> scenes) {
+        int animatedObjects = 0;
+        for (GameScene scene : scenes) for (GameObject object : scene.getObjects()) {
+            if (hasDirectionalAnimation(object)) animatedObjects++;
+        }
+        long required = (long) GAME_DATA_OFFSET + GAME_DATA_SIZE
+                + (long) animatedObjects * DIRECTION_ANIMATION_RECORD_SIZE;
+        int size = MIN_ROM_SIZE;
+        while (size < required && size < 32 * 1024 * 1024) size <<= 1;
+        if (size < required || size > 32 * 1024 * 1024) {
+            throw new IllegalArgumentException("El mapa y las animaciones superan el máximo ROM de 32 MiB.");
+        }
+        return size;
     }
 
     private static void writeSprite(byte[] rom, int offset, String pixels) {

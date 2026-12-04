@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 15;
+    private static final int FORMAT_VERSION = 16;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -43,6 +43,8 @@ public final class ProjectCodec {
             sceneJson.put("id", scene.getId());
             sceneJson.put("name", scene.getName());
             sceneJson.put("backgroundColor", scene.getBackgroundColor());
+            sceneJson.put("mapWidth", scene.getMapWidth());
+            sceneJson.put("mapHeight", scene.getMapHeight());
             List<Object> objects = new ArrayList<>();
             for (GameObject object : scene.getObjects()) {
                 Map<String, Object> objectJson = map();
@@ -75,7 +77,7 @@ public final class ProjectCodec {
                 objects.add(objectJson);
             }
             sceneJson.put("objects", objects);
-            List<Object> tileMap = new ArrayList<>(GameScene.TILE_MAP_CELLS);
+            List<Object> tileMap = new ArrayList<>(scene.getTileMap().length);
             for (int tileIndex : scene.getTileMap()) tileMap.add(tileIndex);
             sceneJson.put("tileMap", tileMap);
             List<Object> events = new ArrayList<>();
@@ -144,11 +146,14 @@ public final class ProjectCodec {
         for (Object rawScene : array(root.get("scenes"))) {
             Map<String, Object> sceneJson = object(rawScene, "escena");
             GameScene scene = new GameScene(string(sceneJson.get("id"), ""), string(sceneJson.get("name"), "Escena"), string(sceneJson.get("backgroundColor"), "#17122A"));
+            int mapWidth = integer(sceneJson.get("mapWidth"), GameScene.TILE_MAP_WIDTH);
+            int mapHeight = integer(sceneJson.get("mapHeight"), GameScene.TILE_MAP_HEIGHT);
+            scene.setMapSize(mapWidth, mapHeight);
             List<Object> tileMap = array(sceneJson.get("tileMap"));
-            for (int cell = 0; cell < Math.min(tileMap.size(), GameScene.TILE_MAP_CELLS); cell++) {
+            for (int cell = 0; cell < Math.min(tileMap.size(), scene.getTileMap().length); cell++) {
                 int tileIndex = integer(tileMap.get(cell), 0);
                 if (tileIndex >= 0 && tileIndex <= GameProject.MAX_TILES) {
-                    scene.setTileAt(cell % GameScene.TILE_MAP_WIDTH, cell / GameScene.TILE_MAP_WIDTH, tileIndex);
+                    scene.setTileAt(cell % mapWidth, cell / mapWidth, tileIndex);
                 }
             }
             for (Object rawObject : array(sceneJson.get("objects"))) {
