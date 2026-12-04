@@ -34,6 +34,9 @@ jobs:
       - name: Compile the GBA runtime
         run: ./tools/build-gba-engine.sh
 
+      - name: Run Java project and editor harnesses
+        run: ./harnesses/run-harnesses.sh
+
       - name: Run exported ROM in mGBA
         run: ./harnesses/run-mgba-rom-harness.sh
 

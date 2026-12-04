@@ -6,5 +6,6 @@ Ejecuta `./harnesses/run-harnesses.sh` desde cualquier carpeta si el JDK 17 o po
 - `RuntimeHarness`: ejecuta eventos, condiciones, lectura de datos, inventario, guardado automático, cambios de escena, entidades creadas/eliminadas e interacción con copias.
 - `RomHarness`: comprueba encabezado GBA, mapas, escenas, transiciones, bytecode dinámico, música multicanal, combate y serialización numérica.
 - `PixelGridHarness`: comprueba el umbral táctil, el arrastre desde la posición inicial y el ajuste a los límites de la escena.
+- `CCompletionHarness`: comprueba directivas `#include`, cabeceras del SDK/proyecto, firmas insertables, símbolos de proyecto y el filtrado dentro de comentarios/cadenas.
 
 Estos arneses comprueban modelo y lógica Java. Para ejecutar el runtime ARM de la ROM con mGBA, usa `./harnesses/run-mgba-rom-harness.sh`; este genera y prueba cinco ROMs separadas.

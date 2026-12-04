@@ -12,6 +12,7 @@ import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import android.util.AttributeSet;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.widget.EditText;
 import android.widget.TextView;
 
@@ -19,11 +20,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Small, dependency-free C editor for the Android GBA tool. */
 final class CodeEditorView extends EditText {
-    interface SuggestionsListener { void onSuggestions(List<String> suggestions); }
+    interface SuggestionsListener { void onSuggestions(List<CCompletionEngine.Suggestion> suggestions); }
 
     private static final int COLOR_TEXT = Color.rgb(238, 232, 220);
     private static final int COLOR_KEYWORD = Color.rgb(255, 190, 74);
@@ -44,6 +46,8 @@ final class CodeEditorView extends EditText {
             "size_t", "bool", "char", "void", "unsigned", "signed", "short"));
 
     private final LinkedHashSet<String> completionSymbols = new LinkedHashSet<>();
+    private final LinkedHashSet<String> includeHeaders = new LinkedHashSet<>();
+    private final java.util.LinkedHashMap<String, String> functionSignatures = new java.util.LinkedHashMap<>();
     private final Handler highlightHandler = new Handler(Looper.getMainLooper());
     private final Runnable highlightTask = () -> applyColors(getText());
     private SuggestionsListener suggestionsListener;
@@ -56,6 +60,7 @@ final class CodeEditorView extends EditText {
     private int supplementalNewlines;
     private int lineCount = 1;
     private int renderedLineCount = -1;
+    private List<CCompletionEngine.Suggestion> currentSuggestions = new ArrayList<>();
 
     CodeEditorView(Context context) { super(context); initialize(); }
     CodeEditorView(Context context, AttributeSet attrs) { super(context, attrs); initialize(); }
@@ -68,14 +73,10 @@ final class CodeEditorView extends EditText {
         setTypeface(Typeface.MONOSPACE);
         setHorizontallyScrolling(true);
         setShowSoftInputOnFocus(true);
-        completionSymbols.addAll(Arrays.asList(
-                "gba_wait_vblank", "gba_keys", "gba_clear", "gba_pixel", "gba_rect", "gba_line", "gba_text",
-                "gba_blit", "gba_delay", "gba_save_exists", "gba_save_read", "gba_save_write", "gba_save_erase",
-                "gba_debug_log", "gba_debug_value", "gba_draw_project_tile", "gba_draw_project_sprite",
-                "gba_draw_project_sprite_sized", "gba_draw_project_scene", "GBA_RGB", "GBA_WIDTH", "GBA_HEIGHT",
-                "GBA_KEY_A", "GBA_KEY_B", "GBA_KEY_START", "GBA_KEY_SELECT", "GBA_KEY_UP", "GBA_KEY_DOWN",
-                "GBA_KEY_LEFT", "GBA_KEY_RIGHT", "GBA_KEY_L", "GBA_KEY_R", "malloc", "calloc", "realloc",
-                "free", "memcpy", "memset", "strlen", "rand", "srand", "game_main"));
+        completionSymbols.addAll(CCompletionEngine.extractIdentifiers(
+                "GBA_WIDTH GBA_HEIGHT GBA_MODE_0 GBA_MODE_3 GBA_MODE_4 GBA_KEY_A GBA_KEY_B GBA_KEY_START "
+                        + "GBA_KEY_SELECT GBA_KEY_UP GBA_KEY_DOWN GBA_KEY_LEFT GBA_KEY_RIGHT GBA_KEY_L GBA_KEY_R game_main"));
+        includeHeaders.addAll(java.util.Arrays.asList("gba.h", "gba_project_assets.h", "stdbool.h", "stddef.h", "stdint.h", "stdlib.h", "string.h"));
         addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {
                 if (internalEdit) return;
@@ -97,6 +98,16 @@ final class CodeEditorView extends EditText {
                 updateSuggestions();
             }
         });
+        setOnKeyListener((view, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            boolean requestCompletions = keyCode == KeyEvent.KEYCODE_SPACE
+                    && event.isCtrlPressed();
+            if ((keyCode == KeyEvent.KEYCODE_TAB || requestCompletions) && !currentSuggestions.isEmpty()) {
+                completeSuggestion(currentSuggestions.get(0));
+                return true;
+            }
+            return false;
+        });
     }
 
     void setSuggestionsListener(SuggestionsListener listener) {
@@ -107,6 +118,19 @@ final class CodeEditorView extends EditText {
     void addCompletionSymbols(Iterable<String> symbols) {
         if (symbols == null) return;
         for (String symbol : symbols) if (isIdentifier(symbol)) completionSymbols.add(symbol);
+        updateSuggestions();
+    }
+
+    void addFunctionSignatures(Map<String, String> signatures) {
+        if (signatures == null) return;
+        functionSignatures.putAll(signatures);
+        completionSymbols.addAll(signatures.keySet());
+        updateSuggestions();
+    }
+
+    void addIncludeHeaders(Iterable<String> headers) {
+        if (headers == null) return;
+        for (String header : headers) if (header != null && !header.trim().isEmpty()) includeHeaders.add(header.trim());
         updateSuggestions();
     }
 
@@ -127,14 +151,14 @@ final class CodeEditorView extends EditText {
         requestFocus();
     }
 
-    void completeToken(String completion) {
-        if (!isIdentifier(completion)) return;
-        int cursor = Math.max(0, getSelectionStart());
-        int start = cursor;
+    void completeSuggestion(CCompletionEngine.Suggestion suggestion) {
+        if (suggestion == null) return;
         Editable editable = getText();
-        while (start > 0 && isIdentifierPart(editable.charAt(start - 1))) start--;
-        editable.replace(start, cursor, completion);
-        setSelection(start + completion.length());
+        int start = Math.max(0, Math.min(suggestion.replaceStart, editable.length()));
+        int end = Math.max(start, Math.min(suggestion.replaceEnd, editable.length()));
+        editable.replace(start, end, suggestion.insertion);
+        setSelection(Math.max(0, Math.min(editable.length(), start + suggestion.cursorOffset)));
+        requestFocus();
     }
 
     private void applyTypingAssist(Editable editable) {
@@ -168,7 +192,8 @@ final class CodeEditorView extends EditText {
                 internalEdit = false;
             }
         } else {
-            char closer = closingFor(inserted);
+            char closer = inserted == '<' && isIncludeDirectiveBefore(editable, changedStart)
+                    ? '>' : closingFor(inserted);
             if (inserted == ')' || inserted == ']' || inserted == '}') {
                 if (changedStart + 1 < editable.length() && editable.charAt(changedStart + 1) == inserted) {
                     internalEdit = true;
@@ -274,23 +299,16 @@ final class CodeEditorView extends EditText {
     }
 
     private void updateSuggestions() {
-        if (suggestionsListener == null) return;
         int cursor = Math.max(0, getSelectionStart());
-        Editable editable = getText();
-        int start = cursor;
-        while (start > 0 && isIdentifierPart(editable.charAt(start - 1))) start--;
-        String prefix = editable.subSequence(start, cursor).toString();
-        List<String> matches = new ArrayList<>();
-        if (prefix.length() > 0) {
-            String lower = prefix.toLowerCase();
-            for (String symbol : completionSymbols) {
-                if (symbol.length() > prefix.length() && symbol.toLowerCase().startsWith(lower)) {
-                    matches.add(symbol);
-                    if (matches.size() == 6) break;
-                }
-            }
-        }
-        suggestionsListener.onSuggestions(matches);
+        currentSuggestions = CCompletionEngine.suggest(getText(), cursor, completionSymbols, functionSignatures, includeHeaders);
+        if (suggestionsListener != null) suggestionsListener.onSuggestions(currentSuggestions);
+    }
+
+    private static boolean isIncludeDirectiveBefore(CharSequence text, int cursor) {
+        int lineStart = cursor;
+        while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') lineStart--;
+        String prefix = text.subSequence(lineStart, cursor).toString().trim();
+        return prefix.matches("#include\\s*");
     }
 
     @Override protected void onSelectionChanged(int selStart, int selEnd) {

@@ -404,14 +404,14 @@ public final class MainActivity extends Activity {
         editor.setSuggestionsListener(matches -> {
             completions.removeAllViews();
             if (matches.isEmpty()) {
-                completions.addView(text("Escribe gba_, GBA_ o un nombre para sugerencias", 10, MUTED, false),
+                completions.addView(text("Sugerencias para #include, SDK y símbolos del proyecto · Tab completa la primera", 10, MUTED, false),
                         new LinearLayout.LayoutParams(-2, dp(38)));
                 return;
             }
-            for (String match : matches) {
-                TextView suggestion = actionButton(match, false);
+            for (CCompletionEngine.Suggestion match : matches) {
+                TextView suggestion = actionButton(match.label, false);
                 suggestion.setTextSize(10);
-                suggestion.setOnClickListener(v -> editor.completeToken(match));
+                suggestion.setOnClickListener(v -> editor.completeSuggestion(match));
                 LinearLayout.LayoutParams suggestionParams = new LinearLayout.LayoutParams(-2, dp(34));
                 suggestionParams.rightMargin = dp(5);
                 completions.addView(suggestion, suggestionParams);
@@ -420,7 +420,7 @@ public final class MainActivity extends Activity {
         addCEditorCompletions(editor, project);
         body.addView(completionScroll, spaced(0, 0, 0, 5));
         body.addView(editorRow, new LinearLayout.LayoutParams(-1, dp(310)));
-        TextView editorHint = text("C usa resaltado, sangría automática y cierre de paréntesis. Toca una sugerencia para completarla.", 10, MUTED, false);
+        TextView editorHint = text("Completa #inc y elige una cabecera; al escribir gba_ aparecen firmas del SDK y del proyecto. Toca una sugerencia o pulsa Tab.", 10, MUTED, false);
         body.addView(editorHint, spaced(0, 5, 0, 5));
         codeDiagnosticView = text("", 11, 0xFFFFB6A8, false);
         codeDiagnosticView.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -481,19 +481,39 @@ public final class MainActivity extends Activity {
 
     private void addCEditorCompletions(CodeEditorView editor, GameProject sourceProject) {
         java.util.LinkedHashSet<String> symbols = new java.util.LinkedHashSet<>();
-        Pattern identifier = Pattern.compile("\\b[A-Za-z_][A-Za-z0-9_]*\\b");
+        java.util.LinkedHashSet<String> headers = new java.util.LinkedHashSet<>(java.util.Arrays.asList(
+                "gba.h", "gba_project_assets.h", "stdbool.h", "stddef.h", "stdint.h", "stdlib.h", "string.h"));
+        java.util.LinkedHashMap<String, String> functions = new java.util.LinkedHashMap<>();
         for (String source : sourceProject.getCFiles().values()) {
-            Matcher matcher = identifier.matcher(source == null ? "" : source);
-            while (matcher.find()) symbols.add(matcher.group());
+            symbols.addAll(CCompletionEngine.extractIdentifiers(source));
+            functions.putAll(CCompletionEngine.extractFunctionSignatures(source));
+        }
+        for (String filename : sourceProject.getCFiles().keySet()) {
+            if (filename.toLowerCase(java.util.Locale.ROOT).endsWith(".h")) headers.add(filename);
+        }
+        for (String sdkHeader : new String[]{"gba.h", "stdbool.h", "stddef.h", "stdint.h", "stdlib.h", "string.h"}) {
+            try (InputStream input = getAssets().open("gba-sdk/include/" + sdkHeader)) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[2048];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                String contents = new String(output.toByteArray(), StandardCharsets.UTF_8);
+                symbols.addAll(CCompletionEngine.extractIdentifiers(contents));
+                functions.putAll(CCompletionEngine.extractFunctionSignatures(contents));
+            } catch (Exception ignored) {
+                // A missing optional header does not disable suggestions from the bundled SDK catalog.
+            }
         }
         try {
-            Matcher generated = Pattern.compile("#define\\s+([A-Za-z_][A-Za-z0-9_]*)").matcher(
-                    studio.gba.core.GbaCProjectAssets.generate(sourceProject).header);
-            while (generated.find()) symbols.add(generated.group(1));
+            String generated = studio.gba.core.GbaCProjectAssets.generate(sourceProject).header;
+            symbols.addAll(CCompletionEngine.extractIdentifiers(generated));
+            functions.putAll(CCompletionEngine.extractFunctionSignatures(generated));
         } catch (RuntimeException ignored) {
             // Keep the built-in SDK completions even for projects with oversized artwork.
         }
         editor.addCompletionSymbols(symbols);
+        editor.addFunctionSignatures(functions);
+        editor.addIncludeHeaders(headers);
     }
 
     private void compileCProject(TextView button) {
