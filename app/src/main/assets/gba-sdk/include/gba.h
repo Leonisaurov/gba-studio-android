@@ -29,6 +29,8 @@ void gba_line(int x0, int y0, int x1, int y1, uint16_t color);
 void gba_text(int x, int y, const char* text, uint16_t color, unsigned scale);
 void gba_blit(int x, int y, int width, int height, const uint16_t* pixels);
 void gba_delay(unsigned frames);
+void gba_debug_log(const char* text);
+void gba_debug_value(const char* label, int32_t value);
 bool gba_save_exists(unsigned slot);
 bool gba_save_read(unsigned slot, void* destination, size_t capacity, size_t* outLength);
 bool gba_save_write(unsigned slot, const void* source, size_t length);

@@ -44,11 +44,13 @@ int main(int argc, char** argv) {
             || pixels[150 * WIDTH + 201] == pixels[150 * WIDTH + 202]
             || pixels[150 * WIDTH + 203] == background
             || pixels[150 * WIDTH + 203] == pixels[150 * WIDTH + 201]
-            || pixels[150 * WIDTH + 203] == pixels[150 * WIDTH + 202]) {
+            || pixels[150 * WIDTH + 203] == pixels[150 * WIDTH + 202]
+            || pixels[112 * WIDTH + 16] == background || pixels[120 * WIDTH + 190] == background
+            || core->busRead32(core, 0x0203FBFCu) < 2u) {
         int32_t pc = -1, r0 = -1;
         core->readRegister(core, "pc", &pc);
         core->readRegister(core, "r0", &r0);
-        fprintf(stderr, "La ROM C no inicializó datos, memoria, gráficos, assets o SRAM (bg=%08x state=%08x green=%08x red=%08x save=%08x rect=%08x line=%08x text=%08x blit=%08x tile=%08x sprite=%08x right0=%08x right1=%08x pc=%08x r0=%08x mode=%04x vcount=%04x header=%08x ewram=%08x,%08x,%08x,%08x).\n",
+        fprintf(stderr, "La ROM C no inicializó datos, memoria, gráficos, escena, depuración o SRAM (bg=%08x state=%08x green=%08x red=%08x save=%08x rect=%08x line=%08x text=%08x blit=%08x tile=%08x sprite=%08x right0=%08x right1=%08x pc=%08x r0=%08x mode=%04x vcount=%04x header=%08x ewram=%08x,%08x,%08x,%08x debug=%u).\n",
                 background, pixels[150 * WIDTH + 200], pixels[150 * WIDTH + 201], pixels[150 * WIDTH + 202],
                 pixels[150 * WIDTH + 203],
                 pixels[10 * WIDTH + 10], pixels[30 * WIDTH + 30], pixels[51 * WIDTH + 50], pixels[70 * WIDTH + 70],
@@ -58,7 +60,18 @@ int main(int argc, char** argv) {
                 core->busRead16(core, 0x04000000), core->busRead16(core, 0x04000006),
                 core->busRead32(core, 0x080000B8), core->busRead32(core, 0x02000000),
                 core->busRead32(core, 0x020000BC), core->busRead32(core, 0x020000C8),
-                core->busRead32(core, 0x02030000));
+                core->busRead32(core, 0x02030000), core->busRead32(core, 0x0203FBFCu));
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    uint32_t debugSequence = core->busRead32(core, 0x0203FBFCu);
+    uint32_t lastDebugSlot = 0x0203FC00u + (debugSequence % 15u) * 64u;
+    char debugText[60] = {0};
+    for (unsigned i = 0; i < sizeof(debugText) - 1u; ++i) {
+        debugText[i] = (char)core->busRead8(core, lastDebugSlot + 4u + i);
+        if (!debugText[i]) break;
+    }
+    if (debugSequence < 2u || strcmp(debugText, "score=12345") != 0) {
+        fprintf(stderr, "Las trazas de C no llegaron al mailbox de mGBA: seq=%u texto=%s.\n", debugSequence, debugText);
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
     core->setKeys(core, 1u << 0);

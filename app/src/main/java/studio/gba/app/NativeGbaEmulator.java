@@ -29,6 +29,7 @@ final class NativeGbaEmulator {
     void setKeys(int keys) { if (handle != 0) nativeSetKeys(handle, keys); }
     boolean step(int[] pixels) { return handle != 0 && nativeStep(handle, pixels); }
     int pullAudio(short[] output) { return handle == 0 ? 0 : nativePullAudio(handle, output); }
+    String pullDebugLog() { return handle == 0 ? null : nativeGetDebugLog(handle); }
     int getAudioRate() { return handle == 0 ? 32768 : nativeGetAudioRate(handle); }
     static byte[] compileGbaC(String[] sourceFiles, String runtimeSource, String includeDirectory,
             String runtimeLibrary, String projectDirectory, String generatedAssetsSource, String outputElf) {
@@ -48,6 +49,7 @@ final class NativeGbaEmulator {
     private native void nativeSetKeys(long handle, int keys);
     private native boolean nativeStep(long handle, int[] outputArgb);
     private native int nativePullAudio(long handle, short[] output);
+    private native String nativeGetDebugLog(long handle);
     private native int nativeGetAudioRate(long handle);
     private static native byte[] nativeCompileGbaC(String[] sourceFiles, String runtimeSource,
             String includeDirectory, String runtimeLibrary, String projectDirectory,

@@ -52,6 +52,7 @@ void game_main(void) {
     uint16_t state_color = initialized_global == 0x12345678 && zero_initialized_global == 0 && memory_ok
             ? GBA_RGB(0, 24, 3) : GBA_RGB(31, 0, 0);
     gba_clear(GBA_RGB(1, 2, 3));
+    gba_draw_project_scene(GBA_PROJECT_SCENE_01_MUNDO_AZUL);
     gba_rect(10, 10, 8, 6, GBA_RGB(12, 20, 4));
     gba_line(30, 30, 35, 35, GBA_RGB(2, 10, 28));
     gba_text(50, 50, "A", GBA_RGB(31, 31, 31), 1);
@@ -59,6 +60,8 @@ void game_main(void) {
     gba_draw_project_tile(GBA_PROJECT_TILE_01_ROJO, 100, 20);
     gba_draw_project_sprite(GBA_PROJECT_SPRITE_001_MUNDO_AZUL_HEROE_UNO_BASE, 120, 40, 2);
     gba_draw_project_sprite(GBA_PROJECT_SPRITE_002_MUNDO_AZUL_HEROE_UNO_RIGHT, 145, 40, 2);
+    gba_debug_log("c-project-ready");
+    gba_debug_value("score", 12345);
     gba_pixel(200, 150, state_color);
     gba_pixel(201, 150, GBA_RGB(0, 24, 3));
     gba_pixel(202, 150, GBA_RGB(31, 0, 0));

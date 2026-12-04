@@ -27,6 +27,7 @@ struct AndroidGba {
     unsigned audioRead;
     unsigned audioWrite;
     unsigned sampleRate;
+    uint32_t debugSequence;
     bool configInitialized;
     bool coreInitialized;
 };
@@ -126,6 +127,35 @@ Java_studio_gba_app_NativeGbaEmulator_nativeStep(JNIEnv* env, jobject self, jlon
     }
     (*env)->SetIntArrayRegion(env, output, 0, GBA_WIDTH * GBA_HEIGHT, frame);
     return (*env)->ExceptionCheck(env) ? JNI_FALSE : JNI_TRUE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_studio_gba_app_NativeGbaEmulator_nativeGetDebugLog(JNIEnv* env, jobject self, jlong handle) {
+    (void)self;
+    struct AndroidGba* gba = (struct AndroidGba*)(intptr_t)handle;
+    enum { LOG_SLOTS = 15, SLOT_BYTES = 64, TEXT_BYTES = 60 };
+    char output[LOG_SLOTS * (TEXT_BYTES + 1) + 1];
+    size_t length = 0;
+    uint32_t current, first;
+    if (!gba || !gba->core) return NULL;
+    current = gba->core->busRead32(gba->core, 0x0203FBFCu);
+    if (current == gba->debugSequence) return NULL;
+    first = current - gba->debugSequence > LOG_SLOTS ? current - (LOG_SLOTS - 1u) : gba->debugSequence + 1u;
+    for (uint32_t sequence = first; sequence != current + 1u; ++sequence) {
+        uint32_t slot = sequence % LOG_SLOTS;
+        uint32_t address = 0x0203FC00u + slot * SLOT_BYTES;
+        if (gba->core->busRead32(gba->core, address) != sequence) continue;
+        if (length && length < sizeof(output) - 1u) output[length++] = '\n';
+        for (uint32_t i = 0; i < TEXT_BYTES && length < sizeof(output) - 1u; ++i) {
+            uint8_t ch = (uint8_t)gba->core->busRead8(gba->core, address + 4u + i);
+            if (!ch) break;
+            output[length++] = ch < 0x20u ? ' ' : (char)ch;
+        }
+    }
+    gba->debugSequence = current;
+    if (!length) return NULL;
+    output[length] = '\0';
+    return (*env)->NewStringUTF(env, output);
 }
 
 JNIEXPORT jint JNICALL

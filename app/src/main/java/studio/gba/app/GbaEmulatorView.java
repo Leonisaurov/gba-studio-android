@@ -16,7 +16,10 @@ import android.view.View;
 
 /** 240 × 160 pixel output driven by frames from the bundled mGBA core. */
 final class GbaEmulatorView extends View {
-    interface Listener { void onEmulatorError(); }
+    interface Listener {
+        void onEmulatorError();
+        void onDebugOutput(String output);
+    }
 
     private final NativeGbaEmulator emulator;
     private final Listener listener;
@@ -31,6 +34,7 @@ final class GbaEmulatorView extends View {
     private Handler emulationHandler;
     private AudioTrack audioTrack;
     private volatile boolean running;
+    private volatile boolean paused;
     private volatile int pressedKeys;
     private int audioSamples;
 
@@ -49,6 +53,14 @@ final class GbaEmulatorView extends View {
 
     void setButton(int key, boolean down) {
         pressedKeys = down ? (pressedKeys | key) : (pressedKeys & ~key);
+    }
+
+    void setPaused(boolean value) { paused = value; }
+    boolean isPaused() { return paused; }
+
+    void stepFrame() {
+        if (!running || !paused || emulationHandler == null) return;
+        emulationHandler.post(() -> runEmulationFrame(false));
     }
 
     @Override protected void onAttachedToWindow() {
@@ -135,24 +147,33 @@ final class GbaEmulatorView extends View {
         if (emulationHandler == null || !running) return;
         emulationHandler.postDelayed(() -> {
             if (!running) return;
-            emulator.setKeys(pressedKeys);
-            if (!emulator.step(pixels)) {
-                running = false;
-                uiHandler.post(listener::onEmulatorError);
-                return;
-            }
-            audioSamples = emulator.pullAudio(audio);
-            uiHandler.post(() -> {
-                if (!running) return;
-                bitmap.setPixels(pixels, 0, NativeGbaEmulator.WIDTH, 0, 0,
-                        NativeGbaEmulator.WIDTH, NativeGbaEmulator.HEIGHT);
-                if (audioTrack != null && audioSamples > 0) {
-                    audioTrack.write(audio, 0, audioSamples, AudioTrack.WRITE_NON_BLOCKING);
-                }
-                invalidate();
-                scheduleFrame(0);
-            });
+            if (paused) scheduleFrame(20);
+            else runEmulationFrame(true);
         }, delayMillis);
+    }
+
+    private void runEmulationFrame(boolean continueRunning) {
+        if (!running) return;
+        emulator.setKeys(pressedKeys);
+        if (!emulator.step(pixels)) {
+            running = false;
+            uiHandler.post(listener::onEmulatorError);
+            return;
+        }
+        audioSamples = emulator.pullAudio(audio);
+        String debugOutput = emulator.pullDebugLog();
+        int samples = audioSamples;
+        uiHandler.post(() -> {
+            if (!running) return;
+            bitmap.setPixels(pixels, 0, NativeGbaEmulator.WIDTH, 0, 0,
+                    NativeGbaEmulator.WIDTH, NativeGbaEmulator.HEIGHT);
+            if (audioTrack != null && samples > 0) {
+                audioTrack.write(audio, 0, samples, AudioTrack.WRITE_NON_BLOCKING);
+            }
+            if (debugOutput != null && !debugOutput.isEmpty()) listener.onDebugOutput(debugOutput);
+            invalidate();
+            if (continueRunning && running && !paused) scheduleFrame(0);
+        });
     }
 
     private static int hardwareKey(int keyCode) {

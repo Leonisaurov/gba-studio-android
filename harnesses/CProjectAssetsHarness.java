@@ -17,7 +17,8 @@ public final class CProjectAssetsHarness {
         tile.setColor("#FF0000");
         tile.setSpritePixels(("C0".repeat(4)).repeat(8));
         project.getTiles().add(tile);
-        GameObject hero = GameObject.create(GameObject.Kind.HERO, 20, 30);
+        project.getStartScene().setTileAt(2, 14, 1);
+        GameObject hero = GameObject.create(GameObject.Kind.HERO, 190, 120);
         hero.setName("Héroe Uno");
         hero.setColor("#00FF00");
         hero.setSpritePixels("C".repeat(64));
@@ -34,15 +35,24 @@ public final class CProjectAssetsHarness {
         check(assets.header.contains("GBA_PROJECT_SPRITE_002_MUNDO_AZUL_HEROE_UNO_RIGHT 1u"), "Los sprites direccionales deben exportarse.");
         check(assets.header.contains("GBA_PROJECT_SPRITE_003_MUNDO_AZUL_HEROE_UNO_WALK_1 0u"), "Los fotogramas de caminata duplicados deben reutilizar datos.");
         check(assets.header.contains("GBA_PROJECT_SPRITE_004_MUNDO_AZUL_HEROE_UNO_WALK_LEFT_1 2u"), "Los ciclos por dirección también deben estar disponibles desde C.");
+        check(assets.header.contains("#define GBA_PROJECT_SCENE_COUNT 1u")
+                        && assets.header.contains("#define GBA_PROJECT_SCENE_01_MUNDO_AZUL 0u")
+                        && assets.header.contains("#define GBA_PROJECT_START_SCENE 0u")
+                        && assets.header.contains("#define GBA_PROJECT_MAP_WIDTH 30u"),
+                "Los índices de escena y las dimensiones del mapa deben estar disponibles en C.");
         check(assets.source.contains("0x001Fu") && assets.source.contains("0x03E0u")
                         && assets.source.contains("0x0Cu") && assets.source.contains("0xDCu"),
                 "Los colores deben convertirse a RGB555, conservar transparencia y empaquetarse en orden de píxeles GBA.");
-        check(assets.source.contains("gba_draw_project_tile") && assets.source.contains("gba_draw_project_sprite"), "El SDK debe incluir helpers para dibujar los recursos.");
+        check(assets.source.contains("gba_draw_project_tile") && assets.source.contains("gba_draw_project_sprite")
+                        && assets.source.contains("gba_draw_project_scene") && assets.source.contains("{2,14,1}")
+                        && assets.source.contains("{190,120,16,16,0}"),
+                "El SDK debe dibujar el mapa y los objetos colocados de una escena del editor.");
 
         GbaCProjectAssets.Export empty = GbaCProjectAssets.generate(GameProject.blank("Vacío"));
         check(empty.header.contains("#define GBA_PROJECT_TILE_COUNT 0u")
                         && empty.header.contains("#define GBA_PROJECT_SPRITE_COUNT 0u")
-                        && empty.source.contains("gba_project_sprite_pixels[GBA_PROJECT_SPRITE_STORAGE][32]"),
+                        && empty.source.contains("gba_project_sprite_pixels[GBA_PROJECT_SPRITE_STORAGE][32]")
+                        && empty.source.contains("void gba_draw_project_scene(unsigned scene_index)"),
                 "Un proyecto sin gráficos debe producir arrays válidos y contar cero recursos.");
         boolean reservedNameRejected = false;
         try {

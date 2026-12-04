@@ -17,6 +17,7 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.CheckBox;
 import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -42,6 +43,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Editor móvil original: escenas, objetos, eventos, vista de prueba y exportación. */
 public final class MainActivity extends Activity {
@@ -49,7 +52,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_ROM = 12;
     private static final int REQUEST_IMPORT_PROJECT = 13;
     private static final String PREF_HAS_USER_PROJECT = "hasUserProject";
-    private static final String C_STARTER = "#include <gba.h>\n\nvoid game_main(void) {\n    gba_clear(GBA_RGB(2, 3, 8));\n    for (;;) {\n        gba_wait_vblank();\n        if (gba_keys() & GBA_KEY_A)\n            gba_rect(100, 70, 24, 24, GBA_RGB(31, 20, 8));\n    }\n}";
+    private static final String C_STARTER = "#include <gba.h>\n#include <gba_project_assets.h>\n\nvoid game_main(void) {\n    gba_draw_project_scene(GBA_PROJECT_START_SCENE);\n    uint16_t previous = 0;\n    for (;;) {\n        gba_wait_vblank();\n        uint16_t keys = gba_keys();\n        if ((keys & GBA_KEY_A) && !(previous & GBA_KEY_A))\n            gba_debug_log(\"A pulsado\");\n        previous = keys;\n    }\n}";
 
     private static final int INK = Color.rgb(14, 12, 28);
     private static final int PANEL = Color.rgb(34, 27, 58);
@@ -71,6 +74,9 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private PixelCanvasView sceneCanvas;
     private NativeGbaEmulator previewEmulator;
+    private GbaEmulatorView previewGameView;
+    private CodeEditorView codeEditorView;
+    private TextView codeDiagnosticView;
     private boolean previewMode;
     private boolean compilingRom;
     private int selectedTileIndex;
@@ -360,19 +366,14 @@ public final class MainActivity extends Activity {
         files.addView(deleteFile, deleteFileParams);
         body.addView(files, spaced(0, 0, 0, 7));
 
-        EditText editor = new EditText(this);
-        editor.setGravity(Gravity.TOP | Gravity.START);
-        editor.setTextColor(WHITE);
-        editor.setHintTextColor(MUTED);
+        CodeEditorView editor = new CodeEditorView(this);
         editor.setHint(selectedCFile.endsWith(".h")
                 ? "/* Declaraciones compartidas entre archivos .c */\n#ifndef MI_MODULO_H\n#define MI_MODULO_H\nint calcular_puntaje(int nivel);\n#endif"
                 : "#include <gba.h>\n\nvoid game_main(void) {\n    gba_clear(GBA_RGB(3, 5, 12));\n    for (;;) {\n        gba_wait_vblank();\n        if (gba_keys() & GBA_KEY_A) gba_rect(100, 70, 24, 24, GBA_RGB(31, 20, 8));\n    }\n}");
-        editor.setTextSize(12);
-        editor.setTypeface(Typeface.MONOSPACE);
         editor.setPadding(dp(12), dp(12), dp(12), dp(12));
         editor.setBackground(drawable(0xFF120E20, 1));
         editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         editor.setHorizontallyScrolling(true);
         int otherSourceChars = 0;
         for (Map.Entry<String, String> entry : project.getCFiles().entrySet()) {
@@ -383,6 +384,49 @@ public final class MainActivity extends Activity {
         editor.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(maxFileChars)});
         editor.setText(project.getCFile(selectedCFile));
         final String editedFile = selectedCFile;
+        codeEditorView = editor;
+        LinearLayout editorRow = row();
+        editorRow.setGravity(Gravity.TOP);
+        TextView lineNumbers = text("1", 10, 0xFF817899, false);
+        lineNumbers.setTypeface(Typeface.MONOSPACE);
+        lineNumbers.setGravity(Gravity.TOP | Gravity.RIGHT);
+        lineNumbers.setPadding(dp(7), dp(14), dp(8), dp(12));
+        lineNumbers.setBackgroundColor(0xFF1B152D);
+        editor.attachLineNumbers(lineNumbers);
+        editorRow.addView(lineNumbers, new LinearLayout.LayoutParams(dp(38), -1));
+        editorRow.addView(editor, new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout completions = row();
+        completions.setGravity(Gravity.CENTER_VERTICAL);
+        HorizontalScrollView completionScroll = new HorizontalScrollView(this);
+        completionScroll.setHorizontalScrollBarEnabled(false);
+        completionScroll.setFillViewport(false);
+        completionScroll.addView(completions, new HorizontalScrollView.LayoutParams(-2, dp(38)));
+        editor.setSuggestionsListener(matches -> {
+            completions.removeAllViews();
+            if (matches.isEmpty()) {
+                completions.addView(text("Escribe gba_, GBA_ o un nombre para sugerencias", 10, MUTED, false),
+                        new LinearLayout.LayoutParams(-2, dp(38)));
+                return;
+            }
+            for (String match : matches) {
+                TextView suggestion = actionButton(match, false);
+                suggestion.setTextSize(10);
+                suggestion.setOnClickListener(v -> editor.completeToken(match));
+                LinearLayout.LayoutParams suggestionParams = new LinearLayout.LayoutParams(-2, dp(34));
+                suggestionParams.rightMargin = dp(5);
+                completions.addView(suggestion, suggestionParams);
+            }
+        });
+        addCEditorCompletions(editor, project);
+        body.addView(completionScroll, spaced(0, 0, 0, 5));
+        body.addView(editorRow, new LinearLayout.LayoutParams(-1, dp(310)));
+        TextView editorHint = text("C usa resaltado, sangría automática y cierre de paréntesis. Toca una sugerencia para completarla.", 10, MUTED, false);
+        body.addView(editorHint, spaced(0, 5, 0, 5));
+        codeDiagnosticView = text("", 11, 0xFFFFB6A8, false);
+        codeDiagnosticView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        codeDiagnosticView.setBackground(drawable(0xFF351F35, 1));
+        codeDiagnosticView.setVisibility(View.GONE);
+        body.addView(codeDiagnosticView, spaced(0, 0, 0, 6));
         editor.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
@@ -390,26 +434,143 @@ public final class MainActivity extends Activity {
                 try {
                     project.setCFile(editedFile, value.toString());
                     persistProject();
+                    if (codeDiagnosticView != null) codeDiagnosticView.setVisibility(View.GONE);
                 } catch (IllegalArgumentException invalid) {
                     Toast.makeText(MainActivity.this, invalid.getMessage(), Toast.LENGTH_LONG).show();
                 }
             }
         });
-        TextView starter = actionButton("＋  Insertar base C", false);
+        LinearLayout editorTools = row();
+        editorTools.setGravity(Gravity.CENTER_VERTICAL);
+        TextView indent = actionButton("⇥", false);
+        indent.setOnClickListener(v -> editor.insertAtCursor("    "));
+        editorTools.addView(indent, new LinearLayout.LayoutParams(dp(46), dp(38)));
+        TextView block = actionButton("{ }", false);
+        block.setOnClickListener(v -> editor.insertAtCursor("if (gba_keys() & GBA_KEY_A) {\n    \n}\n"));
+        LinearLayout.LayoutParams blockParams = new LinearLayout.LayoutParams(dp(60), dp(38));
+        blockParams.leftMargin = dp(5);
+        editorTools.addView(block, blockParams);
+        TextView debugSnippet = actionButton("Log", false);
+        debugSnippet.setOnClickListener(v -> editor.insertAtCursor("gba_debug_log(\"estado\");\n"));
+        LinearLayout.LayoutParams debugParams = new LinearLayout.LayoutParams(dp(58), dp(38));
+        debugParams.leftMargin = dp(5);
+        editorTools.addView(debugSnippet, debugParams);
+        TextView starter = actionButton("＋ Base C", false);
         starter.setOnClickListener(v -> {
             editor.setText(C_STARTER);
             enabled.setChecked(true);
         });
-        body.addView(starter, spaced(0, 0, 0, 7));
-        body.addView(editor, new LinearLayout.LayoutParams(-1, dp(330)));
+        LinearLayout.LayoutParams starterParams = new LinearLayout.LayoutParams(0, dp(38), 1);
+        starterParams.leftMargin = dp(5);
+        editorTools.addView(starter, starterParams);
+        TextView compileC = actionButton("⚙ Compilar C", true);
+        compileC.setOnClickListener(v -> compileCProject(compileC));
+        LinearLayout.LayoutParams compileParams = new LinearLayout.LayoutParams(-2, dp(38));
+        compileParams.leftMargin = dp(5);
+        editorTools.addView(compileC, compileParams);
+        body.addView(editorTools, spaced(0, 0, 0, 7));
         TextView help = actionButton("Ayuda del SDK GBA", false);
         help.setOnClickListener(v -> showGbaSdkHelp());
         body.addView(help, spaced(0, 7, 0, 0));
 
         LinearLayout note = card();
         note.addView(text("Modelo", 13, ACCENT, true));
-        note.addView(text("Los archivos .c se compilan juntos y pueden compartir cabeceras .h con #include \"archivo.h\". Los tiles y sprites están en gba_project_assets.h; dibújalos con gba_draw_project_tile() y gba_draw_project_sprite(). El SDK también ofrece 4 slots SRAM persistentes de hasta 4080 bytes con checksum y copia alterna. Define game_main() en una unidad C. Es C freestanding ARM7TDMI, sin coma flotante ni bibliotecas de escritorio. El C define la ROM completa; escenas, mapas y eventos no se ensamblan automáticamente. Límites: 16 archivos, 128 KiB por archivo, 256 KiB en total, 192 KiB globales y 64 KiB de heap.", 11, MUTED, false), spaced(0, 5, 0, 0));
+        note.addView(text("Los archivos .c se compilan juntos y comparten cabeceras. El SDK genera gba_project_assets.h con tiles, sprites y escenas: gba_draw_project_scene() dibuja el mapa y los objetos colocados; tu código decide interacciones, reglas y cambios de escena. La consola mGBA recibe gba_debug_log() y gba_debug_value(). C freestanding ARM7TDMI no tiene sistema operativo ni FPU; usa enteros o punto fijo. Límites: 16 archivos, 128 KiB por archivo, 256 KiB total, 192 KiB de globales, 63 KiB de heap y 1 KiB reservado para trazas.", 11, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(note, spaced(0, 10, 0, 10));
+    }
+
+    private void addCEditorCompletions(CodeEditorView editor, GameProject sourceProject) {
+        java.util.LinkedHashSet<String> symbols = new java.util.LinkedHashSet<>();
+        Pattern identifier = Pattern.compile("\\b[A-Za-z_][A-Za-z0-9_]*\\b");
+        for (String source : sourceProject.getCFiles().values()) {
+            Matcher matcher = identifier.matcher(source == null ? "" : source);
+            while (matcher.find()) symbols.add(matcher.group());
+        }
+        try {
+            Matcher generated = Pattern.compile("#define\\s+([A-Za-z_][A-Za-z0-9_]*)").matcher(
+                    studio.gba.core.GbaCProjectAssets.generate(sourceProject).header);
+            while (generated.find()) symbols.add(generated.group(1));
+        } catch (RuntimeException ignored) {
+            // Keep the built-in SDK completions even for projects with oversized artwork.
+        }
+        editor.addCompletionSymbols(symbols);
+    }
+
+    private void compileCProject(TextView button) {
+        if (compilingRom) return;
+        final GameProject snapshot;
+        try { snapshot = codec.decode(codec.encode(project)); }
+        catch (RuntimeException error) { showCodeDiagnostic(error); return; }
+        compilingRom = true;
+        button.setEnabled(false);
+        if (codeDiagnosticView != null) {
+            codeDiagnosticView.setText("Compilando el proyecto C para ARM7TDMI…");
+            codeDiagnosticView.setVisibility(View.VISIBLE);
+            codeDiagnosticView.setOnClickListener(null);
+        }
+        new Thread(() -> {
+            Throwable failure = null;
+            byte[] rom = null;
+            try { rom = GbaCCompiler.compile(this, snapshot); }
+            catch (Throwable error) { failure = error; }
+            final Throwable compileFailure = failure;
+            final int romLength = rom == null ? 0 : rom.length;
+            runOnUiThread(() -> {
+                compilingRom = false;
+                button.setEnabled(true);
+                if (compileFailure != null) showCodeDiagnostic(compileFailure);
+                else {
+                    if (codeDiagnosticView != null) {
+                        codeDiagnosticView.setText("✓ Compilación correcta · ROM de " + (romLength / (1024 * 1024)) + " MiB. Pulsa Probar para ejecutarla en mGBA.");
+                        codeDiagnosticView.setTextColor(MINT);
+                        codeDiagnosticView.setVisibility(View.VISIBLE);
+                        codeDiagnosticView.setOnClickListener(null);
+                    }
+                    Toast.makeText(this, "Compilación C correcta.", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }, "gba-c-compile-check").start();
+    }
+
+    private void showCodeDiagnostic(Throwable error) {
+        String message = error == null || error.getMessage() == null ? "Error de compilación C." : error.getMessage();
+        TextView diagnostic = codeDiagnosticView;
+        if (diagnostic == null) {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            return;
+        }
+        diagnostic.setText("✕ " + message);
+        diagnostic.setTextColor(0xFFFFB6A8);
+        diagnostic.setVisibility(View.VISIBLE);
+        diagnostic.setOnClickListener(null);
+        for (String filename : project.getCFiles().keySet()) {
+            Matcher matcher = Pattern.compile(Pattern.quote(filename) + ":(?:\\s*line\\s*)?(\\d+)").matcher(message);
+            if (!matcher.find()) continue;
+            final int line;
+            try { line = Math.max(1, Integer.parseInt(matcher.group(1))); }
+            catch (NumberFormatException invalid) { continue; }
+            final String targetFile = filename;
+            diagnostic.setOnClickListener(v -> {
+                selectedCFile = targetFile;
+                showEditor(5);
+                if (codeEditorView != null) codeEditorView.post(() -> {
+                    int offset = offsetForLine(codeEditorView.getText().toString(), line);
+                    codeEditorView.requestFocus();
+                    codeEditorView.setSelection(offset);
+                });
+            });
+            diagnostic.setText(message + "\nToca para abrir " + filename + ", línea " + line + ".");
+            break;
+        }
+    }
+
+    private static int offsetForLine(String source, int targetLine) {
+        int line = 1;
+        for (int i = 0; i < source.length(); i++) {
+            if (line == targetLine) return i;
+            if (source.charAt(i) == '\n') line++;
+        }
+        return source.length();
     }
 
     private void showGbaSdkHelp() {
@@ -420,7 +581,7 @@ public final class MainActivity extends Activity {
                 + "gba_text(x,y,text,color,scale) · GBA_RGB(r,g,b)\n\n"
                 + "Controles: gba_keys() y las constantes GBA_KEY_A/B, SELECT, START, RIGHT, LEFT, UP, DOWN, R y L.\n"
                 + "Usa gba_wait_vblank() una vez por cuadro o gba_delay(frames).\n\n"
-                + "Incluye malloc/calloc/realloc (heap bump de 64 KiB), free (no recupera memoria), funciones básicas de string.h, rand/srand y cuatro slots SRAM de 4080 bytes con checksum y copia alterna. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". gba_project_assets.h incluye tiles y sprites base, direccionales y de caminata; gba_draw_project_tile() y gba_draw_project_sprite() los dibujan a escala entera de 1 a 8. Algún archivo .c define game_main(). Solo enteros: sin float/double ni bibliotecas de escritorio. C mode usa tu código para la ROM completa; escenas, mapas y eventos visuales no se ensamblan automáticamente.";
+                + "Incluye malloc/calloc/realloc (heap bump de 63 KiB), free (no recupera memoria), funciones básicas de string.h, rand/srand, trazas gba_debug_log()/gba_debug_value() y cuatro slots SRAM de 4080 bytes con checksum y copia alterna. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". gba_project_assets.h ofrece gba_draw_project_scene(indice), tiles, escenas, sprites y ciclos; gba_draw_project_tile()/gba_draw_project_sprite() también dibujan recursos sueltos. Usa Pausar, Cuadro y Seguir en mGBA para inspeccionar el avance. Algún archivo .c define game_main(). Solo enteros o punto fijo: sin FPU ni sistema operativo de escritorio.";
         new AlertDialog.Builder(this).setTitle("Ayuda del SDK GBA")
                 .setMessage(help).setPositiveButton("Cerrar", null).show();
     }
@@ -2259,6 +2420,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     compilingRom = false;
                     previewMode = false;
+                    if (snapshot.isCModeEnabled()) showCodeDiagnostic(error);
                     Toast.makeText(this, "No se pudo compilar la ROM: " + error.getMessage(), Toast.LENGTH_LONG).show();
                 });
                 return;
@@ -2302,16 +2464,69 @@ public final class MainActivity extends Activity {
         top.addView(status, new LinearLayout.LayoutParams(0, dp(42), 1));
         root.addView(top, new LinearLayout.LayoutParams(-1, dp(46)));
 
-        GbaEmulatorView game = new GbaEmulatorView(this, previewEmulator, () -> {
-            previewMode = false;
-            Toast.makeText(MainActivity.this, "El núcleo mGBA dejó de ejecutar la ROM.", Toast.LENGTH_LONG).show();
-            showEditor(section);
+        final boolean cMode = project.isCModeEnabled();
+        final StringBuilder debugLines = new StringBuilder();
+        TextView debugConsole = text("Consola · gba_debug_log(\"mensaje\") y gba_debug_value(\"vida\", vida)", 9, MUTED, false);
+        debugConsole.setTypeface(Typeface.MONOSPACE);
+        debugConsole.setPadding(dp(8), dp(5), dp(8), dp(5));
+        debugConsole.setBackground(drawable(0xFF120E20, 1));
+        GbaEmulatorView game = new GbaEmulatorView(this, previewEmulator, new GbaEmulatorView.Listener() {
+            @Override public void onEmulatorError() {
+                previewMode = false;
+                Toast.makeText(MainActivity.this, "El núcleo mGBA dejó de ejecutar la ROM.", Toast.LENGTH_LONG).show();
+                showEditor(section);
+            }
+
+            @Override public void onDebugOutput(String output) {
+                for (String line : output.split("\\n")) {
+                    if (debugLines.length() > 0) debugLines.append('\n');
+                    debugLines.append(line);
+                }
+                String[] lines = debugLines.toString().split("\\n");
+                if (lines.length > 8) {
+                    debugLines.setLength(0);
+                    for (int i = lines.length - 8; i < lines.length; i++) {
+                        if (debugLines.length() > 0) debugLines.append('\n');
+                        debugLines.append(lines[i]);
+                    }
+                }
+                debugConsole.setText(debugLines.toString());
+            }
         });
+        previewGameView = game;
         root.addView(game, new LinearLayout.LayoutParams(-1, -2));
         TextView instructions = text(project.isCModeEnabled()
                 ? "mGBA ejecuta la ROM compilada desde game_main(). Usa los controles táctiles para enviar botones GBA."
                 : "La pantalla ejecuta la ROM exportada con mGBA. Mantén los botones; entra en un portal y pulsa A. Consulta Exportar para ver qué acciones aún no compila esta ROM.", 11, MUTED, false);
         root.addView(instructions, spaced(1, 7, 0, 6));
+
+        if (cMode) {
+            LinearLayout debugger = column();
+            debugger.setPadding(dp(8), dp(5), dp(8), dp(6));
+            debugger.setBackground(drawable(PANEL, 1));
+            LinearLayout debugTools = row();
+            debugTools.setGravity(Gravity.CENTER_VERTICAL);
+            debugTools.addView(text("Depuración mGBA", 9, MINT, true), new LinearLayout.LayoutParams(0, dp(32), 1));
+            TextView pause = actionButton("⏸ Pausar", false);
+            pause.setTextSize(9);
+            pause.setOnClickListener(v -> game.setPaused(true));
+            debugTools.addView(pause, new LinearLayout.LayoutParams(-2, dp(32)));
+            TextView step = actionButton("▸ Cuadro", false);
+            step.setTextSize(9);
+            step.setOnClickListener(v -> { game.setPaused(true); game.stepFrame(); });
+            LinearLayout.LayoutParams stepParams = new LinearLayout.LayoutParams(-2, dp(32));
+            stepParams.leftMargin = dp(5);
+            debugTools.addView(step, stepParams);
+            TextView resume = actionButton("▶ Seguir", true);
+            resume.setTextSize(9);
+            resume.setOnClickListener(v -> game.setPaused(false));
+            LinearLayout.LayoutParams resumeParams = new LinearLayout.LayoutParams(-2, dp(32));
+            resumeParams.leftMargin = dp(5);
+            debugTools.addView(resume, resumeParams);
+            debugger.addView(debugTools);
+            debugger.addView(debugConsole, spaced(0, 4, 0, 0));
+            root.addView(debugger, spaced(0, 1, 0, 6));
+        }
 
         LinearLayout controls = row();
         controls.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);

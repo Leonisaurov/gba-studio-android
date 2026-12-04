@@ -28,7 +28,7 @@ void game_main(void) {
 
 ## Project artwork
 
-Each C build generates `gba_project_assets.h` from the current project. Include it with `#include <gba_project_assets.h>` to use the atlas tiles and object sprites already drawn in the editor. The header defines count macros, named index macros, and packed source arrays. Each object's base, directional, and walk-frame drawings are exposed separately; identical drawings with the same accent color share ROM data. The exporter supports up to 8,192 sprite poses across the project.
+Each C build generates `gba_project_assets.h` from the current project. Include it with `#include <gba_project_assets.h>` to use the atlas tiles, object sprites, scene maps, and initial object placements already drawn in the editor. The header defines count macros, named index macros, and packed source arrays. Each object's base, directional, and walk-frame drawings are exposed separately; identical drawings with the same accent color share ROM data. The exporter supports up to 8,192 sprite poses across the project.
 
 ```c
 #include <gba.h>
@@ -42,7 +42,25 @@ void game_main(void) {
 }
 ```
 
-Tiles draw at 8×8 pixels. Sprites accept an integer scale from 1 to 8; transparent palette index 0 remains transparent, index 12 uses the tile/object accent color, and other indices use the shared 16-color sprite palette. The C program still decides scene layout, map scrolling, gameplay, and transitions.
+Tiles draw at 8×8 pixels. Sprites accept an integer scale from 1 to 8; transparent palette index 0 remains transparent, index 12 uses the tile/object accent color, and other indices use the shared 16-color sprite palette. `gba_draw_project_scene()` imports the saved layout once; the C program decides movement, scrolling, gameplay, and transitions.
+
+Scene maps and starting object placements can be drawn from the editor's saved data. Scene indexes are named `GBA_PROJECT_SCENE_01_<NAME>` macros; `GBA_PROJECT_SCENE_COUNT`, `GBA_PROJECT_MAP_WIDTH`, and `GBA_PROJECT_MAP_HEIGHT` describe the generated project. `gba_draw_project_scene(index)` clears to that scene's background, draws its painted tiles, then draws its placed objects at their saved sizes. Call it when entering a scene or use the exported tile/sprite helpers to build a custom renderer. It does not run visual event blocks, collision rules, or scene transitions; C remains responsible for those game rules.
+
+```c
+#include <gba.h>
+#include <gba_project_assets.h>
+
+void game_main(void) {
+    gba_draw_project_scene(GBA_PROJECT_START_SCENE);
+    for (;;) {
+        gba_wait_vblank();
+        if (gba_keys() & GBA_KEY_A)
+            gba_debug_log("A pressed");
+    }
+}
+```
+
+`gba_draw_project_sprite_sized(index, x, y, width, height)` stretches one 8×8 pose to exact pixel dimensions, which is also used for objects drawn by `gba_draw_project_scene()`.
 
 ## Persistent save data
 
@@ -65,9 +83,11 @@ gba_save_write(0, save, save_size);
 
 ## C library and limits
 
-The bundled headers are `gba.h`, `stdint.h`, `stdbool.h`, `stddef.h`, `stdlib.h`, and `string.h`. The runtime provides basic memory and string routines, integer `rand`/`srand`, `abs`/`labs`, and a 64 KiB bump allocator (`malloc`, `calloc`, `realloc`). `free` is a no-op; freed memory is not reclaimed.
+The bundled headers are `gba.h`, `stdint.h`, `stdbool.h`, `stddef.h`, `stdlib.h`, and `string.h`. The runtime provides basic memory and string routines, integer `rand`/`srand`, `abs`/`labs`, and a 63 KiB bump allocator (`malloc`, `calloc`, `realloc`). `free` is a no-op; freed memory is not reclaimed. `gba_debug_log(text)` and `gba_debug_value(label, value)` write short traces to an EWRAM mailbox; mGBA collects them into the preview console. The final 1 KiB of EWRAM is reserved for that mailbox.
 
-There can be at most 16 `.c`/`.h` files, 128 KiB per file, and 256 KiB of source in total. Initialized data and BSS share up to 192 KiB of EWRAM; the heap occupies a separate 64 KiB EWRAM region. The ROM is 4 MiB and reserves its final 256 KiB for initialized globals, leaving about 3.75 MiB for ARM code. The stack is in IWRAM.
+In the C editor, SDK/project symbols appear as tap-to-insert completions. **Compile C** runs TinyCC without starting the game; compiler errors that include a source location can be tapped to open that file and line. In **Probar**, pause the emulator, advance one GBA video frame at a time, and resume. This is frame-level inspection, not ARM instruction stepping; log values explicitly with the two debug functions.
+
+There can be at most 16 `.c`/`.h` files, 128 KiB per file, and 256 KiB of source in total. Initialized data and BSS share up to 192 KiB of EWRAM; the heap occupies a separate 63 KiB EWRAM region and the debug mailbox reserves 1 KiB. The ROM is 4 MiB and reserves its final 256 KiB for initialized globals, leaving about 3.75 MiB for ARM code. The stack is in IWRAM.
 
 ARM7TDMI has no floating-point unit. The editor rejects `float`, `double`, and floating literals because TinyCC otherwise emits VFP instructions that would crash on a real GBA. This is freestanding C for the GBA: there is no operating system, filesystem, `stdio`, desktop library, threads, or dynamic module loading. The visual scene editor remains available and its tile/object artwork is accessible through `gba_project_assets.h`; scene layout, maps, events, and tables are not assembled into the C ROM. Enabling C mode makes `game_main()` control that ROM. Use integer or fixed-point arithmetic and the GBA registers when you need hardware features beyond this small 2D API.
 

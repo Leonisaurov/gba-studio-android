@@ -134,7 +134,7 @@ int abs(int value) { return value < 0 ? -value : value; }
 long labs(long value) { return value < 0 ? -value : value; }
 
 #define GBA_HEAP_BASE 0x02030000u
-#define GBA_HEAP_SIZE 0x00010000u
+#define GBA_HEAP_SIZE 0x0000FC00u
 static size_t game_heap_used;
 struct GameAllocation { size_t size; };
 void* malloc(size_t size) {
@@ -178,6 +178,47 @@ void* realloc(void* pointer, size_t size) {
     in = (const unsigned char*)pointer;
     for (i = 0; i < copySize; ++i) out[i] = in[i];
     return replacement;
+}
+
+#define GBA_DEBUG_SEQUENCE ((volatile uint32_t*)0x0203FBFCu)
+#define GBA_DEBUG_LOG_BASE 0x0203FC00u
+#define GBA_DEBUG_LOG_SLOTS 15u
+#define GBA_DEBUG_LOG_SLOT_BYTES 64u
+
+void gba_debug_log(const char* text) {
+    uint32_t sequence;
+    volatile uint32_t* committed;
+    volatile char* destination;
+    unsigned slot, i;
+    if (!text) return;
+    sequence = *GBA_DEBUG_SEQUENCE + 1u;
+    slot = sequence % GBA_DEBUG_LOG_SLOTS;
+    committed = (volatile uint32_t*)(GBA_DEBUG_LOG_BASE + slot * GBA_DEBUG_LOG_SLOT_BYTES);
+    destination = (volatile char*)((uintptr_t)committed + sizeof(uint32_t));
+    *committed = 0;
+    for (i = 0; i < GBA_DEBUG_LOG_SLOT_BYTES - sizeof(uint32_t) - 1u && text[i]; ++i) destination[i] = text[i];
+    destination[i] = '\0';
+    *committed = sequence;
+    *GBA_DEBUG_SEQUENCE = sequence;
+}
+
+static void gba_debug_append_char(char* output, unsigned* length, char value) {
+    if (*length < 58u) output[(*length)++] = value;
+}
+
+void gba_debug_value(const char* label, int32_t value) {
+    char output[60];
+    unsigned length = 0, digits = 0;
+    uint32_t magnitude;
+    char reversed[11];
+    if (label) while (*label) gba_debug_append_char(output, &length, *label++);
+    gba_debug_append_char(output, &length, '=');
+    magnitude = value < 0 ? (uint32_t)(-(int64_t)value) : (uint32_t)value;
+    if (value < 0) gba_debug_append_char(output, &length, '-');
+    do { reversed[digits++] = (char)('0' + magnitude % 10u); magnitude /= 10u; } while (magnitude && digits < sizeof(reversed));
+    while (digits) gba_debug_append_char(output, &length, reversed[--digits]);
+    output[length] = '\0';
+    gba_debug_log(output);
 }
 
 void* memcpy(void* destination, const void* source, size_t count) {
@@ -374,6 +415,7 @@ void _start(void) {
     unsigned i;
     for (i = 0; i < words; ++i) GBA_EWRAM_DATA[i] = GBA_ROM_DATA[i];
     GBA_REG_DISPCNT = 0x0403u;
+    *GBA_DEBUG_SEQUENCE = 0;
     game_main();
     for (;;) gba_wait_vblank();
 }

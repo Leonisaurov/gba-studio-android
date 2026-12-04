@@ -26,12 +26,14 @@ public final class GbaCProjectAssets {
         final String macro;
         final String pixels;
         final int accent;
+        final String objectId;
         int assetIndex;
 
-        SpriteRef(String macro, String pixels, int accent) {
+        SpriteRef(String macro, String pixels, int accent, String objectId) {
             this.macro = macro;
             this.pixels = pixels;
             this.accent = accent;
+            this.objectId = objectId;
         }
     }
 
@@ -39,6 +41,9 @@ public final class GbaCProjectAssets {
 
     public static Export generate(GameProject project) {
         List<GameTile> tiles = project == null ? new ArrayList<>() : project.getTiles();
+        if (project != null && project.getScenes().size() > GbaRomExporter.MAX_SCENES) {
+            throw new IllegalArgumentException("El SDK C genera datos para un máximo de 64 escenas del editor.");
+        }
         List<SpriteRef> sprites = collectSprites(project);
         LinkedHashMap<String, Integer> uniqueImages = new LinkedHashMap<>();
         for (SpriteRef sprite : sprites) {
@@ -53,8 +58,8 @@ public final class GbaCProjectAssets {
             }
             sprite.assetIndex = index;
         }
-        return new Export(buildHeader(tiles, sprites, uniqueImages.size()),
-                buildSource(tiles, uniqueImages));
+        return new Export(buildHeader(project, tiles, sprites, uniqueImages.size()),
+                buildSource(project, tiles, sprites, uniqueImages));
     }
 
     private static List<SpriteRef> collectSprites(GameProject project) {
@@ -65,20 +70,20 @@ public final class GbaCProjectAssets {
             for (GameObject object : scene.getObjects()) {
                 String prefix = identifier(scene.getName()) + '_' + identifier(object.getName());
                 int accent = gbaColor(object.getColor());
-                addSprite(result, spriteMacro(number++, prefix, "BASE"), object.getSpritePixels(), accent);
+                addSprite(result, spriteMacro(number++, prefix, "BASE"), object.getSpritePixels(), accent, object.getId());
                 for (GameObject.Direction direction : GameObject.Direction.values()) {
                     String pixels = object.getDirectionalSprite(direction);
                     if (pixels.isEmpty()) continue;
-                    addSprite(result, spriteMacro(number++, prefix, direction.name()), pixels, accent);
+                    addSprite(result, spriteMacro(number++, prefix, direction.name()), pixels, accent, object.getId());
                 }
                 for (int i = 0; i < object.getWalkFrames().size(); i++) {
-                    addSprite(result, spriteMacro(number++, prefix, "WALK_" + (i + 1)), object.getWalkFrames().get(i), accent);
+                    addSprite(result, spriteMacro(number++, prefix, "WALK_" + (i + 1)), object.getWalkFrames().get(i), accent, object.getId());
                 }
                 for (GameObject.Direction direction : GameObject.Direction.values()) {
                     List<String> frames = object.getDirectionalWalkFrames(direction);
                     for (int i = 0; i < frames.size(); i++) {
                         addSprite(result, spriteMacro(number++, prefix,
-                                "WALK_" + direction.name() + "_" + (i + 1)), frames.get(i), accent);
+                                "WALK_" + direction.name() + "_" + (i + 1)), frames.get(i), accent, object.getId());
                     }
                 }
             }
@@ -86,19 +91,28 @@ public final class GbaCProjectAssets {
         return result;
     }
 
-    private static void addSprite(List<SpriteRef> output, String macro, String pixels, int accent) {
+    private static void addSprite(List<SpriteRef> output, String macro, String pixels, int accent, String objectId) {
         if (output.size() >= MAX_SPRITE_REFERENCES) {
             throw new IllegalArgumentException("El proyecto expone más de 8192 poses de sprite; reduce objetos o fotogramas antes de compilar en C.");
         }
-        output.add(new SpriteRef(macro, pixels, accent));
+        output.add(new SpriteRef(macro, pixels, accent, objectId));
     }
 
-    private static String buildHeader(List<GameTile> tiles, List<SpriteRef> sprites, int uniqueSpriteCount) {
+    private static String buildHeader(GameProject project, List<GameTile> tiles, List<SpriteRef> sprites, int uniqueSpriteCount) {
+        List<GameScene> scenes = project == null ? new ArrayList<>() : project.getScenes();
+        int startScene = 0;
+        if (project != null && project.getStartScene() != null) {
+            for (int i = 0; i < scenes.size(); i++) if (scenes.get(i).getId().equals(project.getStartScene().getId())) startScene = i;
+        }
         StringBuilder out = new StringBuilder(1024);
         out.append("#ifndef GBA_PROJECT_ASSETS_H\n#define GBA_PROJECT_ASSETS_H\n\n")
                 .append("#include <gba.h>\n\n")
                 .append("#define GBA_PROJECT_TILE_COUNT ").append(tiles.size()).append("u\n")
                 .append("#define GBA_PROJECT_SPRITE_COUNT ").append(uniqueSpriteCount).append("u\n")
+                .append("#define GBA_PROJECT_SCENE_COUNT ").append(scenes.size()).append("u\n")
+                .append("#define GBA_PROJECT_START_SCENE ").append(startScene).append("u\n")
+                .append("#define GBA_PROJECT_MAP_WIDTH ").append(GameScene.TILE_MAP_WIDTH).append("u\n")
+                .append("#define GBA_PROJECT_MAP_HEIGHT ").append(GameScene.TILE_MAP_HEIGHT).append("u\n")
                 .append("#define GBA_PROJECT_TILE_STORAGE ").append(Math.max(1, tiles.size())).append("u\n")
                 .append("#define GBA_PROJECT_SPRITE_STORAGE ").append(Math.max(1, uniqueSpriteCount)).append("u\n\n")
                 .append("extern const uint8_t gba_project_tile_pixels[GBA_PROJECT_TILE_STORAGE][32];\n")
@@ -106,7 +120,9 @@ public final class GbaCProjectAssets {
                 .append("extern const uint8_t gba_project_sprite_pixels[GBA_PROJECT_SPRITE_STORAGE][32];\n")
                 .append("extern const uint16_t gba_project_sprite_accents[GBA_PROJECT_SPRITE_STORAGE];\n\n")
                 .append("void gba_draw_project_tile(unsigned index, int x, int y);\n")
-                .append("void gba_draw_project_sprite(unsigned index, int x, int y, unsigned scale);\n\n");
+                .append("void gba_draw_project_sprite(unsigned index, int x, int y, unsigned scale);\n")
+                .append("void gba_draw_project_sprite_sized(unsigned index, int x, int y, unsigned width, unsigned height);\n")
+                .append("void gba_draw_project_scene(unsigned scene_index);\n\n");
         for (int i = 0; i < tiles.size(); i++) {
             out.append("#define GBA_PROJECT_TILE_").append(String.format(Locale.ROOT, "%02d", i + 1))
                     .append('_').append(identifier(tiles.get(i).getName())).append(' ').append(i).append("u\n");
@@ -115,10 +131,15 @@ public final class GbaCProjectAssets {
         for (SpriteRef sprite : sprites) {
             out.append("#define ").append(sprite.macro).append(' ').append(sprite.assetIndex).append("u\n");
         }
+        for (int i = 0; i < scenes.size(); i++) {
+            out.append("#define ").append(sceneMacro(i, scenes.get(i).getName())).append(' ').append(i).append("u\n");
+        }
         return out.append("\n#endif\n").toString();
     }
 
-    private static String buildSource(List<GameTile> tiles, LinkedHashMap<String, Integer> uniqueImages) {
+    private static String buildSource(GameProject project, List<GameTile> tiles, List<SpriteRef> sprites,
+            LinkedHashMap<String, Integer> uniqueImages) {
+        List<GameScene> scenes = project == null ? new ArrayList<>() : project.getScenes();
         StringBuilder out = new StringBuilder(2048 + (tiles.size() + uniqueImages.size()) * 200);
         out.append("#include <gba_project_assets.h>\n\n");
         out.append("const uint8_t gba_project_tile_pixels[GBA_PROJECT_TILE_STORAGE][32] = {\n");
@@ -169,9 +190,91 @@ public final class GbaCProjectAssets {
                 .append("}\n\n")
                 .append("void gba_draw_project_sprite(unsigned index, int x, int y, unsigned scale) {\n")
                 .append("    if (index >= GBA_PROJECT_SPRITE_COUNT) return;\n")
-                .append("    gba_draw_project_image(gba_project_sprite_pixels[index], gba_project_sprite_accents[index], x, y, scale);\n")
+                .append("    if (scale < 1u || scale > 8u) return;\n")
+                .append("    gba_draw_project_sprite_sized(index, x, y, 8u * scale, 8u * scale);\n")
+                .append("}\n\n")
+                .append("void gba_draw_project_sprite_sized(unsigned index, int x, int y, unsigned width, unsigned height) {\n")
+                .append("    if (index >= GBA_PROJECT_SPRITE_COUNT || !width || !height) return;\n")
+                .append("    const uint8_t* pixels = gba_project_sprite_pixels[index];\n")
+                .append("    uint16_t accent = gba_project_sprite_accents[index];\n")
+                .append("    for (unsigned py = 0; py < 8u; ++py) for (unsigned px = 0; px < 8u; ++px) {\n")
+                .append("        unsigned packed = pixels[(py * 8u + px) >> 1];\n")
+                .append("        unsigned indexColor = (px & 1u) ? packed >> 4 : packed & 15u;\n")
+                .append("        if (!indexColor) continue;\n")
+                .append("        unsigned left = px * width / 8u, right = (px + 1u) * width / 8u;\n")
+                .append("        unsigned top = py * height / 8u, bottom = (py + 1u) * height / 8u;\n")
+                .append("        uint16_t color = indexColor == 12u ? accent : gba_project_palette[indexColor];\n")
+                .append("        if (right > left && bottom > top) gba_rect(x + (int)left, y + (int)top, (int)(right-left), (int)(bottom-top), color);\n")
+                .append("    }\n")
                 .append("}\n");
+        appendSceneRenderer(out, scenes, sprites);
         return out.toString();
+    }
+
+    private static void appendSceneRenderer(StringBuilder out, List<GameScene> scenes, List<SpriteRef> sprites) {
+        int tileCount = 0;
+        int objectCount = 0;
+        for (GameScene scene : scenes) {
+            for (int tile : scene.getTileMap()) if (tile > 0) tileCount++;
+            objectCount += scene.getObjects().size();
+        }
+        out.append("\nstruct GbaProjectTilePlacement { uint8_t x, y, tile; };\n")
+                .append("struct GbaProjectObjectPlacement { uint16_t x, y, width, height, sprite; };\n")
+                .append("struct GbaProjectSceneInfo { uint16_t background, tileStart, tileCount, objectStart, objectCount; };\n")
+                .append("static const struct GbaProjectTilePlacement gba_project_placements[")
+                .append(Math.max(1, tileCount)).append("] = {\n");
+        if (tileCount == 0) out.append("    {0,0,0}\n");
+        else for (GameScene scene : scenes) {
+            int[] map = scene.getTileMap();
+            for (int cell = 0; cell < map.length; cell++) if (map[cell] > 0) {
+                out.append("    {").append(cell % GameScene.TILE_MAP_WIDTH).append(',')
+                        .append(cell / GameScene.TILE_MAP_WIDTH).append(',').append(map[cell]).append("},\n");
+            }
+        }
+        out.append("};\nstatic const struct GbaProjectObjectPlacement gba_project_objects[")
+                .append(Math.max(1, objectCount)).append("] = {\n");
+        if (objectCount == 0) out.append("    {0,0,0,0,0}\n");
+        else for (GameScene scene : scenes) for (GameObject object : scene.getObjects()) {
+            int spriteIndex = findBaseSprite(sprites, object.getId());
+            out.append("    {").append(object.getX()).append(',').append(object.getY()).append(',')
+                    .append(Math.max(1, Math.min(65535, object.getWidth()))).append(',')
+                    .append(Math.max(1, Math.min(65535, object.getHeight()))).append(',')
+                    .append(spriteIndex).append("},\n");
+        }
+        out.append("};\nstatic const struct GbaProjectSceneInfo gba_project_scenes[")
+                .append(Math.max(1, scenes.size())).append("] = {\n");
+        if (scenes.isEmpty()) out.append("    {0,0,0,0,0}\n");
+        int tileStart = 0, objectStart = 0;
+        for (GameScene scene : scenes) {
+            int sceneTiles = 0;
+            for (int tile : scene.getTileMap()) if (tile > 0) sceneTiles++;
+            out.append("    {").append(hex16(gbaColor(scene.getBackgroundColor()))).append(',')
+                    .append(tileStart).append(',').append(sceneTiles).append(',')
+                    .append(objectStart).append(',').append(scene.getObjects().size()).append("},\n");
+            tileStart += sceneTiles;
+            objectStart += scene.getObjects().size();
+        }
+        out.append("};\n\nvoid gba_draw_project_scene(unsigned scene_index) {\n")
+                .append("    if (scene_index >= GBA_PROJECT_SCENE_COUNT) return;\n")
+                .append("    const struct GbaProjectSceneInfo* scene = &gba_project_scenes[scene_index];\n")
+                .append("    gba_clear(scene->background);\n")
+                .append("    for (unsigned i = 0; i < scene->tileCount; ++i) {\n")
+                .append("        const struct GbaProjectTilePlacement* tile = &gba_project_placements[scene->tileStart + i];\n")
+                .append("        if (tile->tile) gba_draw_project_tile((unsigned)tile->tile - 1u, (int)tile->x * 8, (int)tile->y * 8);\n")
+                .append("    }\n")
+                .append("    for (unsigned i = 0; i < scene->objectCount; ++i) {\n")
+                .append("        const struct GbaProjectObjectPlacement* object = &gba_project_objects[scene->objectStart + i];\n")
+                .append("        gba_draw_project_sprite_sized(object->sprite, object->x, object->y, object->width, object->height);\n")
+                .append("    }\n}\n");
+    }
+
+    private static int findBaseSprite(List<SpriteRef> sprites, String objectId) {
+        for (SpriteRef sprite : sprites) if (objectId.equals(sprite.objectId) && sprite.macro.endsWith("_BASE")) return sprite.assetIndex;
+        return 0;
+    }
+
+    private static String sceneMacro(int number, String name) {
+        return "GBA_PROJECT_SCENE_" + String.format(Locale.ROOT, "%02d", number + 1) + '_' + identifier(name);
     }
 
     private static void appendPacked(StringBuilder out, String pixels) {
