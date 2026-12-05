@@ -187,7 +187,7 @@ public final class CBlockHarness {
                         && recordC.contains("entity_x = 0; if (gba_struct_index_")
                         && recordC.contains("< 8) entity_x = (int)entities[gba_struct_index_")
                         && codec.decode(codec.encode(records)).getCFilesForBuild().get("blocks_generated.c").equals(recordC),
-                "Las colecciones de structs generan C con límites seguros y sobreviven a guardar y abrir el formato v22.");
+                "Las colecciones de structs generan C con límites seguros y sobreviven a guardar y abrir el formato v23.");
         GameProject oversizedRecords = GameProject.blank("Registros fuera de memoria");
         CBlockProgram.Block wideType = block(CBlockProgram.Type.STRUCT, "WideRecord", "", "", "", "");
         for (int i = 0; i < 8; i++) wideType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int", "field_" + i, "", "", ""));
@@ -205,10 +205,10 @@ public final class CBlockHarness {
         oldStruct.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int", "x", "", "", ""));
         arrayVersion21.getCBlockProgram().getBlocks().add(oldStruct);
         arrayVersion21.setCBlocksEnabled(true);
-        GameProject restoredV21Types = codec.decode(codec.encode(arrayVersion21).replace("\"formatVersion\":22", "\"formatVersion\":21"));
+        GameProject restoredV21Types = codec.decode(codec.encode(arrayVersion21).replace("\"formatVersion\":23", "\"formatVersion\":22"));
         String restoredV21C = restoredV21Types.getCFilesForBuild().get("blocks_generated.c");
         check(restoredV21C.contains("static int inventory[8];") && restoredV21C.contains("struct Position {"),
-                "Los proyectos v21 con arrays enteros y estructuras deben seguir abriendo al añadir colecciones en v22.");
+                "Los proyectos v22 con arrays enteros y estructuras deben seguir abriendo al ampliar los mapas en v23.");
         GameProject duplicateFields = GameProject.blank("Campo repetido");
         CBlockProgram.Block duplicateType = block(CBlockProgram.Type.STRUCT, "Item", "", "", "", "");
         duplicateType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int", "value", "", "", ""));
@@ -224,11 +224,11 @@ public final class CBlockHarness {
         CBlockProgram.Block legacyCall = add(legacy.getCBlockProgram(), CBlockProgram.Type.CALL,
                 "legacy_action", "',', GBA_RGB(1, 2, 3)", "", "", "");
         legacy.setCBlocksEnabled(true);
-        GameProject restoredV19 = codec.decode(codec.encode(legacy).replace("\"formatVersion\":22", "\"formatVersion\":19"));
+        GameProject restoredV19 = codec.decode(codec.encode(legacy).replace("\"formatVersion\":23", "\"formatVersion\":19"));
         check(restoredV19.isCBlocksEnabled()
                         && restoredV19.getCFilesForBuild().get("blocks_generated.c").contains("legacy_action(',', GBA_RGB(1, 2, 3));"),
                 "Los proyectos v19 deben seguir abriendo al añadir nuevos tipos de bloques visuales.");
-        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":22", "\"formatVersion\":18")
+        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":23", "\"formatVersion\":18")
                 .replace(",\"arguments\":[]", "").replace(",\"functionParameters\":[]", "");
         GameProject restoredLegacy = codec.decode(legacyJson);
         CBlockProgram.Block restoredLegacyCall = restoredLegacy.getCBlockProgram().find(legacyCall.getId());

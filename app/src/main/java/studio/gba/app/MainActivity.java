@@ -1870,23 +1870,64 @@ public final class MainActivity extends Activity {
     }
 
     private void showMapSizePicker(GameScene scene) {
-        String[] sizes = {"30 × 20 · una pantalla", "40 × 30 · mundo mediano", "60 × 40 · mundo grande",
-                "80 × 60 · mundo extenso", "120 × 80 · mundo máximo"};
+        String[] sizes = {"30 × 20 · una pantalla", "60 × 40 · mundo grande",
+                "120 × 80 · mundo amplio", "240 × 160 · mundo máximo", "Personalizado…"};
         new AlertDialog.Builder(this).setTitle("Tamaño del mapa")
                 .setMessage("La cámara sigue al héroe durante el juego. Al reducir un mapa se conserva su esquina superior izquierda.")
                 .setItems(sizes, (dialog, which) -> {
-                    int width = which == 0 ? 30 : which == 1 ? 40 : which == 2 ? 60 : which == 3 ? 80 : 120;
-                    int height = which == 0 ? 20 : which == 1 ? 30 : which == 2 ? 40 : which == 3 ? 60 : 80;
-                    scene.setMapSize(width, height);
-                    for (GameObject object : scene.getObjects()) {
-                        object.setX(Math.min(Math.max(0, scene.getMapPixelWidth() - object.getWidth()), object.getX()));
-                        object.setY(Math.min(Math.max(0, scene.getMapPixelHeight() - object.getHeight()), object.getY()));
-                    }
-                    clampMapViewportX(scene);
-                    clampMapViewportY(scene);
-                    persistProject();
-                    refreshEditor();
+                    if (which == 4) { showCustomMapSizePicker(scene); return; }
+                    int width = which == 0 ? 30 : which == 1 ? 60 : which == 2 ? 120 : 240;
+                    int height = which == 0 ? 20 : which == 1 ? 40 : which == 2 ? 80 : 160;
+                    applyMapSize(scene, width, height);
                 }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void showCustomMapSizePicker(GameScene scene) {
+        LinearLayout form = column();
+        form.addView(text("Elige el tamaño en tiles (1–240 de ancho, 1–160 de alto).", 11, MUTED, false));
+        EditText width = new EditText(this);
+        width.setSingleLine(true);
+        width.setInputType(InputType.TYPE_CLASS_NUMBER);
+        width.setHint("Ancho · máximo " + GameScene.MAX_TILE_MAP_WIDTH);
+        width.setText(Integer.toString(scene.getMapWidth()));
+        form.addView(width, spaced(0, 6, 0, 0));
+        EditText height = new EditText(this);
+        height.setSingleLine(true);
+        height.setInputType(InputType.TYPE_CLASS_NUMBER);
+        height.setHint("Alto · máximo " + GameScene.MAX_TILE_MAP_HEIGHT);
+        height.setText(Integer.toString(scene.getMapHeight()));
+        form.addView(height, spaced(0, 4, 0, 0));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Tamaño personalizado")
+                .setView(form)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Aplicar", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                    try {
+                        int mapWidth = Integer.parseInt(width.getText().toString().trim());
+                        int mapHeight = Integer.parseInt(height.getText().toString().trim());
+                        if (mapWidth < 1 || mapWidth > GameScene.MAX_TILE_MAP_WIDTH
+                                || mapHeight < 1 || mapHeight > GameScene.MAX_TILE_MAP_HEIGHT) {
+                            Toast.makeText(this, "Usa un ancho de 1–240 y un alto de 1–160 tiles.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        applyMapSize(scene, mapWidth, mapHeight);
+                        dialog.dismiss();
+                    } catch (NumberFormatException invalid) {
+                        Toast.makeText(this, "Escribe el ancho y el alto del mapa.", Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    private void applyMapSize(GameScene scene, int width, int height) {
+        scene.setMapSize(width, height);
+        for (GameObject object : scene.getObjects()) {
+            object.setX(Math.min(Math.max(0, scene.getMapPixelWidth() - object.getWidth()), object.getX()));
+            object.setY(Math.min(Math.max(0, scene.getMapPixelHeight() - object.getHeight()), object.getY()));
+        }
+        clampMapViewportX(scene);
+        clampMapViewportY(scene);
+        persistProject();
+        refreshEditor();
     }
 
     private String tilePickerLabel() {

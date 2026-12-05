@@ -11,8 +11,8 @@ public final class GameScene {
     public static final int TILE_MAP_HEIGHT = GameProject.SCREEN_HEIGHT / TILE_SIZE;
     public static final int TILE_MAP_CELLS = TILE_MAP_WIDTH * TILE_MAP_HEIGHT;
     /** Maximum serialized map capacity supported by the GBA runtime. */
-    public static final int MAX_TILE_MAP_WIDTH = 120;
-    public static final int MAX_TILE_MAP_HEIGHT = 80;
+    public static final int MAX_TILE_MAP_WIDTH = 240;
+    public static final int MAX_TILE_MAP_HEIGHT = 160;
     public static final int MAX_TILE_MAP_CELLS = MAX_TILE_MAP_WIDTH * MAX_TILE_MAP_HEIGHT;
     private final String id;
     private String name;

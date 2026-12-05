@@ -99,14 +99,20 @@ public final class ProjectHarness {
         expandedRestored.setMapSize(30, 20);
         check(expandedRestored.getTileAt(4, 12) == 2 && expandedRestored.getTileAt(29, 19) == 0,
                 "Al reducir el mundo, conserva la zona superpuesta y descarta el exterior.");
-        expanded.setMapSize(120, 80);
-        expanded.setTileAt(119, 79, 4);
+        expanded.setMapSize(177, 119);
+        expanded.setTileAt(176, 118, 5);
+        GameScene customMap = codec.decode(codec.encode(expandedProject)).getStartScene();
+        check(customMap.getMapWidth() == 177 && customMap.getMapHeight() == 119
+                        && customMap.getTileAt(176, 118) == 5,
+                "Las dimensiones personalizadas y su última celda sobreviven al guardar y abrir el proyecto.");
+        expanded.setMapSize(240, 160);
+        expanded.setTileAt(239, 159, 4);
         GameScene maximumRestored = codec.decode(codec.encode(expandedProject)).getStartScene();
-        check(maximumRestored.getMapWidth() == 120 && maximumRestored.getMapHeight() == 80
-                        && maximumRestored.getTileAt(119, 79) == 4,
-                "El mundo máximo 120×80 y su última celda sobreviven al guardado del proyecto.");
+        check(maximumRestored.getMapWidth() == 240 && maximumRestored.getMapHeight() == 160
+                        && maximumRestored.getTileAt(239, 159) == 4,
+                "El mundo máximo 240×160 y su última celda sobreviven al guardado del proyecto.");
         boolean rejectsOversizedMap = false;
-        try { maximumRestored.setMapSize(121, 80); }
+        try { maximumRestored.setMapSize(241, 160); }
         catch (IllegalArgumentException expected) { rejectsOversizedMap = true; }
         check(rejectsOversizedMap, "El proyecto rechaza dimensiones fuera de la capacidad exportada.");
         GameScene scene = restored.getStartScene();
@@ -181,7 +187,7 @@ public final class ProjectHarness {
         versionFourSource.getTiles().add(GameTile.create("Piso"));
         versionFourSource.getStartScene().setTileAt(2, 3, 1);
         String versionFourJson = codec.encode(versionFourSource)
-                .replace("\"formatVersion\":22", "\"formatVersion\":4")
+                .replace("\"formatVersion\":23", "\"formatVersion\":4")
                 .replace(",\"friction\":1", "")
                 .replace(",\"bounce\":0", "")
                 .replace(",\"directionSprites\":{}", "")
@@ -194,7 +200,7 @@ public final class ProjectHarness {
         GameProject frictionV6 = GameProject.blank("Proyecto v6");
         frictionV6.getTiles().add(GameTile.create("Hielo"));
         String versionSixJson = codec.encode(frictionV6)
-                .replace("\"formatVersion\":22", "\"formatVersion\":6")
+                .replace("\"formatVersion\":23", "\"formatVersion\":6")
                 .replace(",\"friction\":1", "")
                 .replace(",\"bounce\":0", "")
                 .replace(",\"directionSprites\":{}", "");
@@ -202,14 +208,14 @@ public final class ProjectHarness {
                 "Los proyectos v6 migran a fricción normal por defecto.");
         GameProject oldCodeProject = GameProject.blank("C de versión anterior");
         oldCodeProject.setCSource("void game_main(void) {}\n");
-        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":22", "\"formatVersion\":10")
+        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":23", "\"formatVersion\":10")
                 .replace(",\"cFiles\":{}", "");
         check("void game_main(void) {}\n".equals(codec.decode(versionTenJson).getCFile("main.c")),
                 "Los proyectos v10 migran su fuente única a main.c.");
         GameProject oldMaterialProject = GameProject.blank("Proyecto v11");
         oldMaterialProject.getTiles().add(GameTile.create("Suelo anterior"));
         String versionElevenJson = codec.encode(oldMaterialProject)
-                .replace("\"formatVersion\":22", "\"formatVersion\":11")
+                .replace("\"formatVersion\":23", "\"formatVersion\":11")
                 .replace(",\"bounce\":0", "");
         check(codec.decode(versionElevenJson).getTiles().get(0).getBounce() == 0,
                 "Los proyectos v11 migran con rebote desactivado.");
