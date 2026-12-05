@@ -1,0 +1,97 @@
+package studio.gba.core;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+
+/** Persistent, genre-neutral visual representation of a freestanding C game loop. */
+public final class CBlockProgram {
+    public static final int MAX_BLOCKS = 512;
+    public static final int MAX_DEPTH = 24;
+
+    public enum Type {
+        ON_START("Al iniciar el juego", true),
+        VARIABLE("Variable entera", false),
+        CLEAR("Limpiar pantalla", false),
+        DRAW_SCENE("Dibujar escena del proyecto", false),
+        PIXEL("Dibujar píxel", false),
+        RECT("Dibujar rectángulo", false),
+        LINE("Dibujar línea", false),
+        TEXT("Mostrar texto", false),
+        SET("Asignar variable", false),
+        ADD("Sumar a variable", false),
+        IF_BUTTON("Si se pulsa botón", true),
+        ON_BUTTON_PRESSED("Al pulsar botón", true),
+        IF_COMPARE("Si se cumple comparación", true),
+        REPEAT("Repetir N veces", true),
+        CALL("Llamar función C/SDK", false),
+        LOG("Enviar mensaje a consola", false);
+
+        public final String label;
+        public final boolean container;
+        Type(String label, boolean container) { this.label = label; this.container = container; }
+    }
+
+    public static final class Block {
+        private final String id;
+        private Type type;
+        private String a;
+        private String b;
+        private String c;
+        private String d;
+        private String e;
+        private final List<Block> children = new ArrayList<>();
+
+        public Block(Type type) { this(UUID.randomUUID().toString(), type, "", "", "", "", ""); }
+        public Block(String id, Type type, String a, String b, String c, String d, String e) {
+            this.id = id == null || id.isEmpty() ? UUID.randomUUID().toString() : id;
+            this.type = type == null ? Type.LOG : type;
+            this.a = value(a); this.b = value(b); this.c = value(c); this.d = value(d); this.e = value(e);
+        }
+        private static String value(String value) { return value == null ? "" : value; }
+        public String getId() { return id; }
+        public Type getType() { return type; }
+        public void setType(Type type) { if (type != null) this.type = type; }
+        public String getA() { return a; }
+        public String getB() { return b; }
+        public String getC() { return c; }
+        public String getD() { return d; }
+        public String getE() { return e; }
+        public void setValues(String a, String b, String c, String d, String e) {
+            this.a = value(a); this.b = value(b); this.c = value(c); this.d = value(d); this.e = value(e);
+        }
+        public List<Block> getChildren() { return children; }
+    }
+
+    private final List<Block> blocks = new ArrayList<>();
+    public List<Block> getBlocks() { return blocks; }
+    public void clear() { blocks.clear(); }
+
+    /** Find a node by stable id, including its direct child list. */
+    public Block find(String id) { return findIn(blocks, id); }
+    private static Block findIn(List<Block> nodes, String id) {
+        if (id == null) return null;
+        for (Block node : nodes) {
+            if (id.equals(node.id)) return node;
+            Block nested = findIn(node.children, id);
+            if (nested != null) return nested;
+        }
+        return null;
+    }
+    public boolean remove(String id) { return removeFrom(blocks, id); }
+    private static boolean removeFrom(List<Block> nodes, String id) {
+        for (int i = 0; i < nodes.size(); i++) {
+            Block node = nodes.get(i);
+            if (node.id.equals(id)) { nodes.remove(i); return true; }
+            if (removeFrom(node.children, id)) return true;
+        }
+        return false;
+    }
+
+    public static List<Type> palette() {
+        List<Type> result = new ArrayList<>();
+        Collections.addAll(result, Type.values());
+        return Collections.unmodifiableList(result);
+    }
+}

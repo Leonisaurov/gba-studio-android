@@ -24,6 +24,8 @@ public final class GameProject {
     private Template template;
     private final LinkedHashMap<String, String> cSourceFiles = new LinkedHashMap<>();
     private boolean cModeEnabled;
+    private boolean cBlocksEnabled;
+    private final CBlockProgram cBlockProgram = new CBlockProgram();
     private final List<GameScene> scenes = new ArrayList<>();
     private final List<GameDataTable> dataTables = new ArrayList<>();
     private final List<GameTile> tiles = new ArrayList<>();
@@ -156,9 +158,40 @@ public final class GameProject {
         if (filename.equalsIgnoreCase("gba_project_assets.c") || filename.equalsIgnoreCase("gba_project_assets.h")) {
             throw new IllegalArgumentException("gba_project_assets.c y gba_project_assets.h se generan al compilar; elige otro nombre.");
         }
+        if (filename.equalsIgnoreCase("blocks_generated.c")) {
+            throw new IllegalArgumentException("blocks_generated.c se genera desde el editor visual; elige otro nombre.");
+        }
     }
     public boolean isCModeEnabled() { return cModeEnabled; }
     public void setCModeEnabled(boolean enabled) { cModeEnabled = enabled; }
+    public boolean isCBlocksEnabled() { return cBlocksEnabled; }
+    public void setCBlocksEnabled(boolean enabled) { cBlocksEnabled = enabled; }
+    public CBlockProgram getCBlockProgram() { return cBlockProgram; }
+    /** Returns user C modules plus the generated block entry point when visual C mode is active. */
+    public Map<String, String> getCFilesForBuild() {
+        LinkedHashMap<String, String> result = new LinkedHashMap<>(cSourceFiles);
+        if (cBlocksEnabled) {
+            result.entrySet().removeIf(entry -> entry.getKey().toLowerCase(java.util.Locale.ROOT).endsWith(".c")
+                    && entry.getValue().trim().isEmpty());
+            long compiledCFiles = result.keySet().stream()
+                    .filter(name -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".c")).count();
+            if (compiledCFiles >= MAX_C_FILES) {
+                throw new IllegalArgumentException("Los bloques C ocupan una unidad de compilación; conserva como máximo 15 archivos .c con código junto a ellos.");
+            }
+            result.put("blocks_generated.c", new CBlockCompiler().compile(this));
+        }
+        int total = 0;
+        for (Map.Entry<String, String> entry : result.entrySet()) {
+            if (entry.getValue().length() > MAX_C_SOURCE_CHARS) {
+                throw new IllegalArgumentException("El archivo " + entry.getKey() + " supera el límite de 128 KiB.");
+            }
+            total += entry.getValue().length();
+        }
+        if (total > MAX_C_PROJECT_CHARS) {
+            throw new IllegalArgumentException("El C del proyecto, incluido el módulo generado desde bloques, supera 256 KiB.");
+        }
+        return Collections.unmodifiableMap(result);
+    }
     public List<GameScene> getScenes() { return scenes; }
     public List<GameDataTable> getDataTables() { return dataTables; }
     public List<GameTile> getTiles() { return tiles; }

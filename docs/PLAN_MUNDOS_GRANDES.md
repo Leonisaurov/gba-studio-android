@@ -13,7 +13,7 @@ Objetivo: permitir mundos de hasta 120×80 tiles (960×640 píxeles), editarlos 
 ## Límites y pendientes relacionados
 
 - El límite actual es 120×80 tiles. El exportador ahora reserva datos para las escenas que usa el proyecto, no las 64 posibles; una escena con mapa máximo sigue cabiendo en la ROM base de 4 MiB. Un proyecto con muchas escenas puede crecer hasta 8 MiB, dentro del rango de GBA de 32 MiB. Cada escena todavía reserva el stride máximo de 9.600 celdas; comprimir mapas por escena requerirá migrar el layout de ROM.
-- La ampliación más allá de 120×80 y la validación en una consola GBA con cartucho flash siguen pendientes. La prueba mGBA no sustituye la de hardware físico.
+- La ampliación más allá de 120×80 queda como pendiente de producto. La validación en consola física no está planeada; mGBA es el objetivo de verificación vigente.
 - La cámara automática aplica al modo visual y sigue al primer Héroe. El juego C puede usar `gba_camera_follow()` y `gba_draw_project_scene_camera()` o programar su cámara.
-- El plan de consola real sigue en [`GBA_HARDWARE_VALIDATION.md`](GBA_HARDWARE_VALIDATION.md).
+- No hay un plan activo de validación con cartucho flash. El protocolo histórico [`GBA_HARDWARE_VALIDATION.md`](GBA_HARDWARE_VALIDATION.md) queda fuera de los pendientes actuales.
 - Los combates por tabla se compilan desde eventos y tienen verificación propia en `MgbaTableBattleHarness`; sus reglas configurables pendientes están listadas en [`ROADMAP.md`](ROADMAP.md).

@@ -28,7 +28,7 @@ final class GbaCCompiler {
     private GbaCCompiler() { }
 
     static byte[] compile(Context context, GameProject project) throws Exception {
-        Map<String, String> sourceFiles = project == null ? null : project.getCFiles();
+        Map<String, String> sourceFiles = project == null ? null : project.getCFilesForBuild();
         if (sourceFiles == null || sourceFiles.isEmpty()) throw new IllegalArgumentException("Añade un archivo .c al proyecto.");
         boolean hasCode = false;
         for (Map.Entry<String, String> entry : sourceFiles.entrySet()) {
@@ -51,7 +51,7 @@ final class GbaCCompiler {
                 File file = new File(projectDirectory, entry.getKey());
                 byte[] bytes = (entry.getValue() == null ? "" : entry.getValue()).getBytes(StandardCharsets.UTF_8);
                 try (OutputStream output = new FileOutputStream(file)) { output.write(bytes); }
-                paths.add(file.getAbsolutePath());
+                if (entry.getKey().toLowerCase(java.util.Locale.ROOT).endsWith(".c")) paths.add(file.getAbsolutePath());
             }
             GbaCProjectAssets.Export assets = GbaCProjectAssets.generate(project);
             writeUtf8(new File(projectDirectory, "gba_project_assets.h"), assets.header);
@@ -80,6 +80,9 @@ final class GbaCCompiler {
         }
         if (filename.equalsIgnoreCase("gba_project_assets.c") || filename.equalsIgnoreCase("gba_project_assets.h")) {
             throw new IllegalArgumentException("gba_project_assets.c y gba_project_assets.h se generan al compilar; elige otro nombre.");
+        }
+        if (filename.equalsIgnoreCase("blocks_generated.c")) {
+            throw new IllegalArgumentException("blocks_generated.c se genera desde el editor visual; elige otro nombre.");
         }
     }
 

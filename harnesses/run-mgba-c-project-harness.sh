@@ -53,3 +53,22 @@ java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" 
     "$ROOT_DIR/harnesses/MgbaCSourceHarness.c" "$BUILD_DIR/mgba-core/libmgba_core.a" \
     -lm -lpthread -ldl -o "$BUILD_DIR/mgba-c-source-harness"
 "$BUILD_DIR/mgba-c-source-harness" "$BUILD_DIR/c-project.gba"
+
+BLOCK_PROJECT="$BUILD_DIR/blocks-project"
+rm -rf "$BLOCK_PROJECT"
+mkdir -p "$BLOCK_PROJECT"
+java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" \
+    studio.gba.harness.CBlockHarness "$BLOCK_PROJECT"
+"$BUILD_DIR/gba-c-host-compiler" \
+    "$ROOT_DIR/app/src/main/assets/gba-sdk/runtime.c" \
+    "$ROOT_DIR/app/src/main/assets/gba-sdk/include" \
+    "$ROOT_DIR/app/src/main/assets/gba-sdk/lib/arm-libtcc1.a" \
+    "$BLOCK_PROJECT" "$BUILD_DIR/c-blocks.elf" \
+    "$BLOCK_PROJECT/blocks_generated.c" \
+    "$BLOCK_PROJECT/steps.c" \
+    "$BLOCK_PROJECT/gba_project_assets.c"
+"$BUILD_DIR/gba-elf-to-rom" "$BUILD_DIR/c-blocks.elf" "$BUILD_DIR/c-blocks.gba"
+"$CC_BIN" -O2 -I"$SOURCE_DIR/include" -I"$BUILD_DIR/mgba-core/include" \
+    "$ROOT_DIR/harnesses/MgbaCBlocksHarness.c" "$BUILD_DIR/mgba-core/libmgba_core.a" \
+    -lm -lpthread -ldl -o "$BUILD_DIR/mgba-c-blocks-harness"
+"$BUILD_DIR/mgba-c-blocks-harness" "$BUILD_DIR/c-blocks.gba"

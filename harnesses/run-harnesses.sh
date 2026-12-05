@@ -24,4 +24,5 @@ java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.UpdateVersionHa
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.RomHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.PixelGridHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.CProjectAssetsHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.CBlockHarness
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCompletionHarness "$ROOT_DIR/app/src/main/assets/gba-sdk/include"

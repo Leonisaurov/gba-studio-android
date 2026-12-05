@@ -1,6 +1,8 @@
-# Plan de validación en consola GBA
+# Protocolo histórico de consola GBA
 
-Este protocolo deja lista una ejecución repetible en una Game Boy Advance real. Documentarlo no equivale a haber probado hardware: cada resultado debe incluir el modelo de consola, el flashcart y el hash de la ROM.
+**Estado: no planeado.** Este archivo se conserva como referencia histórica y no forma parte del roadmap ni de la validación requerida del producto. La verificación vigente usa los harnesses de Java y mGBA.
+
+El texto siguiente describe un protocolo opcional por si el alcance cambia en el futuro. No hay ejecución programada ni se requiere una consola o flashcart para completar el trabajo actual.
 
 ## Preparación
 
@@ -29,6 +31,6 @@ Completa una fila por combinación de consola y flashcart. Guarda las ROM y este
 
 | Fecha | Consola / revisión | Flashcart / firmware | Versión de app | SHA-256 ROM visual | SHA-256 ROM C | Resultado / notas |
 | --- | --- | --- | --- | --- | --- | --- |
-| Pendiente de ejecución en hardware | — | — | — | — | — | — |
+| Sin ejecución planeada | — | — | — | — | — | — |
 
 Una prueba fallida debe conservar el caso, los pasos exactos, el resultado observado, una foto o video cuando sea posible, y el hash de la ROM. La prueba se considera completa cuando todos los casos pasan en al menos una consola y flashcart, y otra persona puede repetir el registro.

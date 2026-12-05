@@ -3,6 +3,7 @@ package studio.gba.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.ClipData;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -13,7 +14,9 @@ import android.text.InputType;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.DragEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.CheckBox;
 import android.widget.GridLayout;
@@ -32,6 +35,8 @@ import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameTile;
+import studio.gba.core.CBlockProgram;
+import studio.gba.core.CBlockCompiler;
 import studio.gba.core.GbaRomExporter;
 import studio.gba.core.ProjectCodec;
 import studio.gba.core.ProjectValidator;
@@ -82,6 +87,9 @@ public final class MainActivity extends Activity {
     private GbaEmulatorView previewGameView;
     private CodeEditorView codeEditorView;
     private TextView codeDiagnosticView;
+    private LinearLayout cBlockWorkspace;
+    private TextView cBlockTargetHint;
+    private String cBlockDropTargetId;
     private boolean previewMode;
     private boolean compilingRom;
     private int selectedTileIndex;
@@ -342,7 +350,7 @@ public final class MainActivity extends Activity {
         body.addView(intro, spaced(0, 0, 0, 10));
 
         CheckBox enabled = new CheckBox(this);
-        enabled.setText("Usar este código al probar y exportar la ROM");
+        enabled.setText("Usar C fuente o bloques C al probar y exportar la ROM");
         enabled.setTextColor(WHITE);
         enabled.setTextSize(12);
         enabled.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
@@ -352,6 +360,30 @@ public final class MainActivity extends Activity {
             persistProject();
         });
         body.addView(enabled, spaced(0, 0, 0, 8));
+
+        LinearLayout codeModes = row();
+        TextView blocksMode = actionButton("▦  Bloques C", project.isCBlocksEnabled());
+        blocksMode.setOnClickListener(v -> {
+            project.setCBlocksEnabled(true);
+            project.setCModeEnabled(true);
+            persistProject();
+            showEditor(5);
+        });
+        codeModes.addView(blocksMode, new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView sourceMode = actionButton("{ }  C fuente", !project.isCBlocksEnabled());
+        sourceMode.setOnClickListener(v -> {
+            project.setCBlocksEnabled(false);
+            persistProject();
+            showEditor(5);
+        });
+        LinearLayout.LayoutParams sourceModeParams = new LinearLayout.LayoutParams(0, dp(40), 1);
+        sourceModeParams.leftMargin = dp(6);
+        codeModes.addView(sourceMode, sourceModeParams);
+        body.addView(codeModes, spaced(0, 0, 0, 8));
+        if (project.isCBlocksEnabled()) {
+            buildCBlockSection(body, enabled);
+            return;
+        }
 
         LinearLayout files = row();
         TextView chooseFile = actionButton("Archivo: " + selectedCFile + "  ▾", false);
@@ -485,6 +517,526 @@ public final class MainActivity extends Activity {
         body.addView(note, spaced(0, 10, 0, 10));
     }
 
+    private static final class CBlockDrag {
+        final CBlockProgram.Type type;
+        final String blockId;
+        CBlockDrag(CBlockProgram.Type type, String blockId) { this.type = type; this.blockId = blockId; }
+    }
+
+    private void buildCBlockSection(LinearLayout body, CheckBox enabled) {
+        LinearLayout intro = card();
+        intro.addView(text("Programa C con bloques", 16, WHITE, true));
+        intro.addView(text("Arrastra bloques a la pila; toca para añadir sin arrastrar. Los bloques generan C ARM7TDMI y comparten funciones, cabeceras, escenas, tiles y datos del proyecto. El ciclo espera un cuadro y lee los controles automáticamente.", 11, MUTED, false), spaced(0, 6, 0, 0));
+        body.addView(intro, spaced(0, 0, 0, 9));
+
+        GridLayout palette = new GridLayout(this);
+        palette.setColumnCount(4);
+        palette.setUseDefaultMargins(false);
+        for (CBlockProgram.Type type : CBlockProgram.palette()) {
+            TextView chip = actionButton("＋ " + type.label, false);
+            chip.setTextSize(7);
+            chip.setMinHeight(dp(42));
+            chip.setPadding(dp(5), dp(6), dp(5), dp(6));
+            chip.setOnClickListener(v -> addCBlock(type));
+            chip.setOnLongClickListener(v -> startCBlockDrag(chip, type, null));
+            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+            params.width = 0;
+            params.height = dp(42);
+            params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+            params.setMargins(dp(2), dp(2), dp(2), dp(2));
+            palette.addView(chip, params);
+        }
+        LinearLayout paletteCard = card();
+        paletteCard.addView(text("Bloques disponibles · toca o mantén pulsado para arrastrar", 10, ACCENT, true), spaced(0, 0, 0, 5));
+        paletteCard.addView(palette);
+        body.addView(paletteCard, spaced(0, 0, 0, 8));
+
+        LinearLayout workspaceCard = card();
+        LinearLayout workspaceTitle = row();
+        workspaceTitle.setGravity(Gravity.CENTER_VERTICAL);
+        workspaceTitle.addView(text("Programa", 14, WHITE, true), new LinearLayout.LayoutParams(0, dp(34), 1));
+        TextView viewC = actionButton("Ver C", false);
+        viewC.setOnClickListener(v -> showGeneratedC());
+        workspaceTitle.addView(viewC, new LinearLayout.LayoutParams(dp(68), dp(34)));
+        TextView clear = actionButton("Vaciar", false);
+        clear.setOnClickListener(v -> {
+            if (project.getCBlockProgram().getBlocks().isEmpty()) return;
+            new AlertDialog.Builder(this).setTitle("Vaciar programa visual")
+                    .setMessage("Se eliminarán los bloques guardados. Los archivos C del proyecto se conservan.")
+                    .setNegativeButton("Cancelar", null).setPositiveButton("Vaciar", (dialog, which) -> {
+                        project.getCBlockProgram().clear(); persistProject(); renderCBlockWorkspace();
+                    }).show();
+        });
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(70), dp(34));
+        clearParams.leftMargin = dp(5);
+        workspaceTitle.addView(clear, clearParams);
+        workspaceCard.addView(workspaceTitle);
+        workspaceCard.addView(text("Mantén pulsado un bloque para moverlo. También puedes tocar un hueco anidado para seleccionarlo y luego tocar cualquier bloque de la paleta.", 10, MUTED, false), spaced(0, 0, 0, 5));
+        cBlockTargetHint = text("Destino: programa principal", 9, ACCENT, true);
+        workspaceCard.addView(cBlockTargetHint, spaced(0, 0, 0, 6));
+        cBlockWorkspace = column();
+        cBlockWorkspace.setPadding(dp(4), dp(4), dp(4), dp(4));
+        cBlockWorkspace.setBackground(drawable(0xFF171327, 1));
+        cBlockWorkspace.setOnDragListener((view, event) -> handleCBlockDrop(event, null, null));
+        workspaceCard.addView(cBlockWorkspace, new LinearLayout.LayoutParams(-1, -2));
+        body.addView(workspaceCard, spaced(0, 0, 0, 8));
+        renderCBlockWorkspace();
+
+        codeDiagnosticView = text("", 11, 0xFFFFB6A8, false);
+        codeDiagnosticView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        codeDiagnosticView.setBackground(drawable(0xFF351F35, 1));
+        codeDiagnosticView.setVisibility(View.GONE);
+        body.addView(codeDiagnosticView, spaced(0, 0, 0, 6));
+        LinearLayout actions = row();
+        TextView compile = actionButton("⚙ Compilar bloques", true);
+        compile.setOnClickListener(v -> {
+            project.setCModeEnabled(true);
+            enabled.setChecked(true);
+            compileCProject(compile);
+        });
+        actions.addView(compile, new LinearLayout.LayoutParams(0, dp(42), 1));
+        TextView sdk = actionButton("SDK", false);
+        sdk.setOnClickListener(v -> showGbaSdkHelp());
+        LinearLayout.LayoutParams sdkParams = new LinearLayout.LayoutParams(dp(66), dp(42));
+        sdkParams.leftMargin = dp(6);
+        actions.addView(sdk, sdkParams);
+        body.addView(actions, spaced(0, 0, 0, 8));
+        body.addView(text("Interoperabilidad: elige funciones del SDK y del proyecto desde el catálogo o crea las tuyas en archivos .c/.h; las cabeceras se incluyen automáticamente. La pila visual define game_main y tus módulos C siguen compilándose junto a ella. El módulo generado ocupa una de las 16 unidades .c disponibles.", 10, MUTED, false), spaced(0, 0, 0, 10));
+    }
+
+    private boolean startCBlockDrag(View view, CBlockProgram.Type type, String blockId) {
+        CBlockDrag payload = new CBlockDrag(type, blockId);
+        ClipData data = ClipData.newPlainText("gba-c-block", blockId == null ? type.name() : blockId);
+        return view.startDragAndDrop(data, new View.DragShadowBuilder(view), payload, View.DRAG_FLAG_GLOBAL);
+    }
+
+    private void addCBlock(CBlockProgram.Type type) {
+        CBlockProgram program = project.getCBlockProgram();
+        if (countCBlocks(program.getBlocks()) >= CBlockProgram.MAX_BLOCKS) {
+            Toast.makeText(this, "El programa admite hasta 512 bloques.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (type == CBlockProgram.Type.ON_START && cBlockDropTargetId != null) {
+            Toast.makeText(this, "«Al iniciar» debe ir en el programa principal.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CBlockProgram.Block block = new CBlockProgram.Block(type);
+        initializeCBlock(block);
+        CBlockProgram.Block owner = cBlockDropTargetId == null ? null : program.find(cBlockDropTargetId);
+        List<CBlockProgram.Block> destination = owner != null && owner.getType().container
+                ? owner.getChildren() : program.getBlocks();
+        destination.add(block);
+        persistProject();
+        renderCBlockWorkspace();
+    }
+
+    private void initializeCBlock(CBlockProgram.Block block) {
+        String scene = project.getStartScene() == null ? "" : project.getStartScene().getId();
+        switch (block.getType()) {
+            case ON_START: block.setValues("", "", "", "", ""); break;
+            case VARIABLE: block.setValues("score", "0", "", "", ""); break;
+            case CLEAR: block.setValues("GBA_RGB(0, 0, 0)", "", "", "", ""); break;
+            case DRAW_SCENE: block.setValues(scene, "", "", "", ""); break;
+            case PIXEL: block.setValues("120", "80", "GBA_RGB(31, 31, 31)", "", ""); break;
+            case RECT: block.setValues("100", "70", "32", "20", "GBA_RGB(31, 20, 8)"); break;
+            case LINE: block.setValues("0", "0", "239", "159", "GBA_RGB(31, 31, 31)"); break;
+            case TEXT: block.setValues("8", "8", "Hola GBA", "GBA_RGB(31, 31, 31)", "1"); break;
+            case SET: block.setValues("score", "0", "", "", ""); break;
+            case ADD: block.setValues("score", "1", "", "", ""); break;
+            case IF_BUTTON: block.setValues("A", "", "", "", ""); break;
+            case ON_BUTTON_PRESSED: block.setValues("A", "", "", "", ""); break;
+            case IF_COMPARE: block.setValues("0", "==", "0", "", ""); break;
+            case REPEAT: block.setValues("4", "", "", "", ""); break;
+            case CALL: block.setValues("mi_funcion", "", "", "", ""); break;
+            case LOG: block.setValues("Estado del juego", "", "", "", ""); break;
+        }
+    }
+
+    private int countCBlocks(List<CBlockProgram.Block> blocks) {
+        int count = blocks.size();
+        for (CBlockProgram.Block block : blocks) count += countCBlocks(block.getChildren());
+        return count;
+    }
+
+    private void renderCBlockWorkspace() {
+        if (cBlockWorkspace == null) return;
+        CBlockProgram.Block target = cBlockDropTargetId == null ? null : project.getCBlockProgram().find(cBlockDropTargetId);
+        if (target == null || !target.getType().container) cBlockDropTargetId = null;
+        if (cBlockTargetHint != null) {
+            CBlockProgram.Block currentTarget = cBlockDropTargetId == null ? null : project.getCBlockProgram().find(cBlockDropTargetId);
+            cBlockTargetHint.setText(currentTarget == null ? "Destino: programa principal" : "Destino: dentro de " + currentTarget.getType().label);
+        }
+        cBlockWorkspace.removeAllViews();
+        List<CBlockProgram.Block> blocks = project.getCBlockProgram().getBlocks();
+        if (blocks.isEmpty()) {
+            TextView empty = text("Programa vacío · añade cualquier bloque. Se compila como un juego C válido con un ciclo de cuadros listo.", 11, MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(10), dp(20), dp(10), dp(20));
+            cBlockWorkspace.addView(empty, new LinearLayout.LayoutParams(-1, dp(72)));
+        } else {
+            for (int i = 0; i < blocks.size(); i++) cBlockWorkspace.addView(buildCBlockView(blocks.get(i), blocks, null, i));
+        }
+        TextView append = text("＋ Suelta aquí para añadir al final", 10, MUTED, false);
+        append.setGravity(Gravity.CENTER);
+        append.setPadding(dp(6), dp(9), dp(6), dp(9));
+        append.setOnClickListener(v -> { cBlockDropTargetId = null; renderCBlockWorkspace(); });
+        cBlockWorkspace.addView(append, new LinearLayout.LayoutParams(-1, dp(38)));
+    }
+
+    private View buildCBlockView(CBlockProgram.Block block, List<CBlockProgram.Block> siblings, String ownerId, int index) {
+        LinearLayout card = column();
+        card.setPadding(dp(5), dp(4), dp(5), dp(4));
+        card.setBackground(drawable(block.getType().container ? 0xFF2B2442 : 0xFF242039, 1));
+        LinearLayout header = row();
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView handle = actionButton("⠿", false);
+        handle.setTextSize(12);
+        handle.setContentDescription("Mantener para mover " + block.getType().label);
+        handle.setOnLongClickListener(v -> startCBlockDrag(handle, block.getType(), block.getId()));
+        header.addView(handle, new LinearLayout.LayoutParams(dp(34), dp(36)));
+        LinearLayout labelBox = column();
+        labelBox.setGravity(Gravity.CENTER_VERTICAL);
+        labelBox.addView(text(block.getType().label, 9, block.getType().container ? ACCENT : MINT, true));
+        labelBox.addView(text(cBlockSummary(block), 9, MUTED, false));
+        header.addView(labelBox, new LinearLayout.LayoutParams(0, dp(38), 1));
+        TextView up = actionButton("↑", false);
+        up.setContentDescription("Mover bloque hacia arriba");
+        up.setEnabled(index > 0);
+        up.setAlpha(index > 0 ? 1f : 0.45f);
+        up.setOnClickListener(v -> moveCBlockInList(siblings, index, -1));
+        header.addView(up, new LinearLayout.LayoutParams(dp(30), dp(34)));
+        TextView down = actionButton("↓", false);
+        down.setContentDescription("Mover bloque hacia abajo");
+        down.setEnabled(index + 1 < siblings.size());
+        down.setAlpha(index + 1 < siblings.size() ? 1f : 0.45f);
+        down.setOnClickListener(v -> moveCBlockInList(siblings, index, 1));
+        header.addView(down, new LinearLayout.LayoutParams(dp(30), dp(34)));
+        TextView nest = actionButton("↳", cBlockDropTargetId != null);
+        nest.setContentDescription("Mover dentro del destino seleccionado");
+        CBlockProgram.Block target = cBlockDropTargetId == null ? null : project.getCBlockProgram().find(cBlockDropTargetId);
+        boolean canNest = target != null && target.getType().container && !containsCBlock(block, target.getId());
+        nest.setEnabled(canNest);
+        nest.setAlpha(canNest ? 1f : 0.4f);
+        nest.setOnClickListener(v -> moveCBlockIntoSelectedTarget(block));
+        header.addView(nest, new LinearLayout.LayoutParams(dp(30), dp(34)));
+        TextView edit = actionButton("✎", false);
+        edit.setContentDescription("Editar bloque");
+        edit.setOnClickListener(v -> editCBlock(block));
+        header.addView(edit, new LinearLayout.LayoutParams(dp(38), dp(36)));
+        TextView remove = actionButton("×", false);
+        remove.setOnClickListener(v -> {
+            project.getCBlockProgram().remove(block.getId()); persistProject(); renderCBlockWorkspace();
+        });
+        header.addView(remove, new LinearLayout.LayoutParams(dp(34), dp(36)));
+        header.setOnClickListener(v -> editCBlock(block));
+        header.setOnDragListener((view, event) -> handleCBlockDrop(event, ownerId, block.getId()));
+        card.addView(header);
+        if (block.getType().container) {
+            LinearLayout nested = column();
+            nested.setPadding(dp(8), dp(5), dp(4), dp(5));
+            nested.setMinimumHeight(dp(46));
+            nested.setBackground(drawable(0xFF191629, 1));
+            nested.setOnDragListener((view, event) -> handleCBlockDrop(event, block.getId(), null));
+            nested.setOnClickListener(v -> { cBlockDropTargetId = block.getId(); renderCBlockWorkspace(); });
+            if (block.getChildren().isEmpty()) {
+                TextView placeholder = text("Suelta bloques dentro de esta condición/repetición", 9, MUTED, false);
+                placeholder.setGravity(Gravity.CENTER);
+                nested.addView(placeholder, new LinearLayout.LayoutParams(-1, dp(38)));
+            } else {
+                for (int i = 0; i < block.getChildren().size(); i++) {
+                    nested.addView(buildCBlockView(block.getChildren().get(i), block.getChildren(), block.getId(), i));
+                }
+            }
+            card.addView(nested, spaced(0, 3, 0, 0));
+        }
+        card.setOnDragListener((view, event) -> handleCBlockDrop(event, ownerId, block.getId()));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(4);
+        return card;
+    }
+
+    private void moveCBlockInList(List<CBlockProgram.Block> siblings, int index, int offset) {
+        int target = index + offset;
+        if (index < 0 || index >= siblings.size() || target < 0 || target >= siblings.size()) return;
+        java.util.Collections.swap(siblings, index, target);
+        persistProject(); renderCBlockWorkspace();
+    }
+
+    private void moveCBlockIntoSelectedTarget(CBlockProgram.Block moving) {
+        CBlockProgram program = project.getCBlockProgram();
+        String targetId = cBlockDropTargetId;
+        CBlockProgram.Block target = targetId == null ? null : program.find(targetId);
+        if (target == null || !target.getType().container || containsCBlock(moving, targetId)) {
+            Toast.makeText(this, "Elige un bloque contenedor que no esté dentro del bloque que vas a mover.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (moving.getType() == CBlockProgram.Type.ON_START) {
+            Toast.makeText(this, "«Al iniciar» debe quedarse en el programa principal.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (moving.getId().equals(targetId)) return;
+        program.remove(moving.getId());
+        target = program.find(targetId);
+        if (target == null) return;
+        target.getChildren().add(moving);
+        cBlockDropTargetId = null;
+        persistProject(); renderCBlockWorkspace();
+    }
+
+    private String cBlockSummary(CBlockProgram.Block block) {
+        String a = block.getA(), b = block.getB(), c = block.getC(), d = block.getD(), e = block.getE();
+        switch (block.getType()) {
+            case VARIABLE: return a + " = " + b;
+            case CLEAR: case DRAW_SCENE: case LOG: return block.getType() == CBlockProgram.Type.DRAW_SCENE
+                    ? sceneName(a) : block.getType() == CBlockProgram.Type.LOG ? '"' + a + '"' : a;
+            case PIXEL: return "(" + a + ", " + b + ") · " + c;
+            case RECT: return a + ", " + b + " · " + c + "×" + d;
+            case LINE: return "(" + a + "," + b + ") → (" + c + "," + d + ")";
+            case TEXT: return '"' + c + '"' + " · " + a + ", " + b;
+            case SET: return a + " ← " + b;
+            case ADD: return a + " + " + b;
+            case ON_START: return "al comienzo, una sola vez";
+            case IF_BUTTON: return "botón " + a + " está pulsado";
+            case ON_BUTTON_PRESSED: return "cuando cambia de suelto a pulsado: " + a;
+            case IF_COMPARE: return a + " " + b + " " + c;
+            case REPEAT: return b.isEmpty() ? a + " veces" : a + " · " + b;
+            case CALL: return a + "(" + b + ")";
+            default: return a + " " + d + " " + e;
+        }
+    }
+
+    private String sceneName(String sceneId) {
+        GameScene scene = project.findScene(sceneId);
+        return scene == null ? "Escena eliminada" : scene.getName();
+    }
+
+    private boolean handleCBlockDrop(DragEvent event, String ownerId, String beforeId) {
+        switch (event.getAction()) {
+                case DragEvent.ACTION_DRAG_STARTED: return event.getLocalState() instanceof CBlockDrag;
+            case DragEvent.ACTION_DRAG_ENTERED: return true;
+            case DragEvent.ACTION_DRAG_EXITED: return true;
+            case DragEvent.ACTION_DRAG_ENDED: return true;
+            case DragEvent.ACTION_DROP:
+                if (!(event.getLocalState() instanceof CBlockDrag)) return false;
+                CBlockDrag payload = (CBlockDrag) event.getLocalState();
+                CBlockProgram program = project.getCBlockProgram();
+                if (payload.blockId != null && payload.blockId.equals(beforeId)) return true;
+                CBlockProgram.Block moving = payload.blockId == null ? null : program.find(payload.blockId);
+                if (payload.blockId != null && moving == null) return false;
+                CBlockProgram.Block owner = ownerId == null ? null : program.find(ownerId);
+                if (ownerId != null && (owner == null || !owner.getType().container)) return false;
+                if ((payload.type == CBlockProgram.Type.ON_START || (moving != null && moving.getType() == CBlockProgram.Type.ON_START)) && owner != null) {
+                    Toast.makeText(this, "«Al iniciar» debe ir en el programa principal.", Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+                if (moving != null && owner != null && containsCBlock(moving, ownerId)) return false;
+                if (moving == null && countCBlocks(program.getBlocks()) >= CBlockProgram.MAX_BLOCKS) {
+                    Toast.makeText(this, "El programa admite hasta 512 bloques.", Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+                List<CBlockProgram.Block> target = owner == null ? program.getBlocks() : owner.getChildren();
+                if (moving == null) { moving = new CBlockProgram.Block(payload.type); initializeCBlock(moving); }
+                else program.remove(moving.getId());
+                int insert = target.size();
+                if (beforeId != null) {
+                    for (int i = 0; i < target.size(); i++) if (target.get(i).getId().equals(beforeId)) { insert = i; break; }
+                }
+                target.add(Math.max(0, Math.min(insert, target.size())), moving);
+                cBlockDropTargetId = null;
+                persistProject(); renderCBlockWorkspace();
+                return true;
+            default: return true;
+        }
+    }
+
+    private boolean containsCBlock(CBlockProgram.Block parent, String descendantId) {
+        if (parent.getId().equals(descendantId)) return true;
+        for (CBlockProgram.Block child : parent.getChildren()) if (containsCBlock(child, descendantId)) return true;
+        return false;
+    }
+
+    private void editCBlock(CBlockProgram.Block block) {
+        LinearLayout form = column();
+        form.setPadding(dp(12), dp(5), dp(12), dp(3));
+        EditText[] fields = new EditText[5];
+        Spinner[] spinners = new Spinner[5];
+        String[] labels = blockFieldLabels(block.getType());
+        String[] current = {block.getA(), block.getB(), block.getC(), block.getD(), block.getE()};
+        int[] slots = blockFieldSlots(block.getType());
+        for (int i = 0; i < labels.length; i++) {
+            int slot = slots[i];
+            if (block.getType() == CBlockProgram.Type.DRAW_SCENE && slot == 0) {
+                if (project.getScenes().isEmpty()) {
+                    form.addView(text("Añade una escena en la pestaña Escenas para poder dibujarla.", 11, MUTED, false));
+                } else {
+                    String[] names = new String[project.getScenes().size()];
+                    int selected = 0;
+                    for (int j = 0; j < names.length; j++) {
+                        GameScene scene = project.getScenes().get(j); names[j] = scene.getName();
+                        if (scene.getId().equals(current[0])) selected = j;
+                    }
+                    Spinner spinner = new Spinner(this);
+                    spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+                    spinner.setSelection(selected);
+                    spinners[slot] = spinner;
+                    form.addView(text(labels[i], 10, MUTED, true)); form.addView(spinner, spaced(0, 2, 0, 7));
+                }
+            } else if ((block.getType() == CBlockProgram.Type.IF_BUTTON || block.getType() == CBlockProgram.Type.ON_BUTTON_PRESSED) && slot == 0) {
+                Spinner spinner = new Spinner(this);
+                String[] options = {"A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"};
+                spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, options));
+                spinner.setSelection(Math.max(0, java.util.Arrays.asList(options).indexOf(current[0])));
+                spinners[slot] = spinner;
+                form.addView(text(labels[i], 10, MUTED, true)); form.addView(spinner, spaced(0, 2, 0, 7));
+            } else if (block.getType() == CBlockProgram.Type.IF_COMPARE && slot == 1) {
+                Spinner spinner = new Spinner(this);
+                String[] options = {"==", "!=", "<", "<=", ">", ">="};
+                spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, options));
+                spinner.setSelection(Math.max(0, java.util.Arrays.asList(options).indexOf(current[1])));
+                spinners[slot] = spinner;
+                form.addView(text(labels[i], 10, MUTED, true)); form.addView(spinner, spaced(0, 2, 0, 7));
+            } else {
+                EditText input = editText(current[slot], labels[i]);
+                input.setSingleLine(true);
+                fields[slot] = input;
+                form.addView(text(labels[i], 10, MUTED, true), spaced(0, 0, 0, 2));
+                form.addView(input, spaced(0, 0, 0, 6));
+                if (block.getType() == CBlockProgram.Type.CALL && slot == 0) {
+                    List<String> signatures = availableCBlockFunctions();
+                    List<String> options = new ArrayList<>();
+                    options.add("Funciones del SDK y del proyecto…");
+                    options.addAll(signatures);
+                    Spinner functionPicker = new Spinner(this);
+                    ArrayAdapter<String> functionAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, options);
+                    functionPicker.setAdapter(functionAdapter);
+                    int selectedFunction = options.indexOf(signatureForFunction(signatures, current[0]));
+                    if (selectedFunction > 0) functionPicker.setSelection(selectedFunction);
+                    functionPicker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                        @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                            if (position <= 0 || position >= options.size()) return;
+                            String signature = options.get(position);
+                            int open = signature.indexOf('(');
+                            fields[0].setText(open > 0 ? signature.substring(0, open) : signature);
+                        }
+                        @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+                    });
+                    form.addView(functionPicker, spaced(0, 0, 0, 7));
+                }
+            }
+        }
+        new AlertDialog.Builder(this).setTitle(block.getType().label)
+                .setMessage("Los campos aceptan números o expresiones C breves, por ejemplo 120, score + 1 o GBA_RGB(31, 8, 4). Las llamadas admiten texto entre comillas y hasta cuatro argumentos.")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar", (dialog, which) -> {
+                    String[] values = current.clone();
+                    for (int i = 0; i < values.length; i++) {
+                        if (fields[i] != null) values[i] = fields[i].getText().toString().trim();
+                        if (spinners[i] != null) {
+                            Object selected = spinners[i].getSelectedItem();
+                            if (block.getType() == CBlockProgram.Type.DRAW_SCENE) {
+                                int index = spinners[i].getSelectedItemPosition();
+                                values[i] = index >= 0 && index < project.getScenes().size() ? project.getScenes().get(index).getId() : "";
+                            } else values[i] = selected == null ? "" : selected.toString();
+                        }
+                    }
+                    block.setValues(values[0], values[1], values[2], values[3], values[4]);
+                    persistProject(); renderCBlockWorkspace();
+                }).show();
+    }
+
+    private String[] blockFieldLabels(CBlockProgram.Type type) {
+        switch (type) {
+            case VARIABLE: return new String[]{"Nombre C", "Valor inicial"};
+            case CLEAR: return new String[]{"Color (GBA_RGB 0–31)"};
+            case DRAW_SCENE: return new String[]{"Escena del proyecto"};
+            case PIXEL: return new String[]{"X", "Y", "Color"};
+            case RECT: return new String[]{"X", "Y", "Ancho", "Alto", "Color"};
+            case LINE: return new String[]{"X inicial", "Y inicial", "X final", "Y final", "Color"};
+            case TEXT: return new String[]{"X", "Y", "Texto", "Color", "Escala"};
+            case SET: return new String[]{"Variable declarada", "Nuevo valor"};
+            case ADD: return new String[]{"Variable declarada", "Cantidad"};
+            case IF_BUTTON: return new String[]{"Botón sostenido"};
+            case ON_BUTTON_PRESSED: return new String[]{"Botón · evento de pulsación única"};
+            case IF_COMPARE: return new String[]{"Izquierda", "Comparación", "Derecha"};
+            case REPEAT: return new String[]{"Veces"};
+            case CALL: return new String[]{"Nombre de función C/SDK", "Argumentos separados por coma (máx. 4)"};
+            case LOG: return new String[]{"Mensaje"};
+            default: return new String[0];
+        }
+    }
+
+    private int[] blockFieldSlots(CBlockProgram.Type type) {
+        switch (type) {
+            case VARIABLE: return new int[]{0, 1};
+            case ON_START: return new int[0];
+            case CLEAR: case DRAW_SCENE: case REPEAT: case LOG: return new int[]{0};
+            case PIXEL: case SET: case ADD: return new int[]{0, 1, 2};
+            case RECT: case LINE: case TEXT: return new int[]{0, 1, 2, 3, 4};
+            case IF_BUTTON: return new int[]{0};
+            case IF_COMPARE: return new int[]{0, 1, 2};
+            case CALL: return new int[]{0, 1};
+            default: return new int[0];
+        }
+    }
+
+    private List<String> availableCBlockFunctions() {
+        java.util.LinkedHashMap<String, String> functions = new java.util.LinkedHashMap<>();
+        for (String source : project.getCFiles().values()) {
+            functions.putAll(CCompletionEngine.extractFunctionSignatures(source));
+        }
+        for (String header : new String[]{"gba.h", "stdlib.h", "string.h"}) {
+            try (InputStream input = getAssets().open("gba-sdk/include/" + header)) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[2048]; int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                functions.putAll(CCompletionEngine.extractFunctionSignatures(new String(output.toByteArray(), StandardCharsets.UTF_8)));
+            } catch (Exception ignored) { }
+        }
+        try {
+            functions.putAll(CCompletionEngine.extractFunctionSignatures(studio.gba.core.GbaCProjectAssets.generate(project).header));
+        } catch (RuntimeException ignored) { }
+        return new ArrayList<>(functions.values());
+    }
+
+    private String signatureForFunction(List<String> signatures, String function) {
+        if (function == null) return "";
+        for (String signature : signatures) {
+            int open = signature.indexOf('(');
+            if (open > 0 && signature.substring(0, open).equals(function)) return signature;
+        }
+        return "";
+    }
+
+    private void showGeneratedC() {
+        showGeneratedC(0);
+    }
+
+    private void showGeneratedC(int focusLine) {
+        String source;
+        try { source = new CBlockCompiler().compile(project); }
+        catch (RuntimeException invalid) {
+            Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        EditText code = editText(source, "C generado");
+        code.setTextSize(10);
+        code.setTypeface(Typeface.MONOSPACE);
+        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        code.setKeyListener(null);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(code, new ScrollView.LayoutParams(-1, dp(440)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("C generado · blocks_generated.c")
+                .setMessage("Este C se compila junto a tus archivos del proyecto al probar o exportar.")
+                .setView(scroll).setPositiveButton("Cerrar", null).create();
+        dialog.setOnShowListener(ignored -> {
+            if (focusLine > 0) {
+                code.setSelection(offsetForLine(source, focusLine));
+                scroll.post(() -> scroll.scrollTo(0, dp(Math.max(0, focusLine - 4) * 16)));
+            }
+        });
+        dialog.show();
+    }
+
     private void addCEditorCompletions(CodeEditorView editor, GameProject sourceProject) {
         java.util.LinkedHashSet<String> symbols = new java.util.LinkedHashSet<>();
         java.util.LinkedHashSet<String> projectSymbols = new java.util.LinkedHashSet<>();
@@ -585,6 +1137,15 @@ public final class MainActivity extends Activity {
         diagnostic.setTextColor(0xFFFFB6A8);
         diagnostic.setVisibility(View.VISIBLE);
         diagnostic.setOnClickListener(null);
+        Matcher generatedMatcher = Pattern.compile("blocks_generated\\.c:(?:\\s*line\\s*)?(\\d+)").matcher(message);
+        if (project.isCBlocksEnabled() && generatedMatcher.find()) {
+            final int generatedLine;
+            try { generatedLine = Math.max(1, Integer.parseInt(generatedMatcher.group(1))); }
+            catch (NumberFormatException invalid) { return; }
+            diagnostic.setText(message + "\nToca para revisar el C generado, línea " + generatedLine + ".");
+            diagnostic.setOnClickListener(v -> showGeneratedC(generatedLine));
+            return;
+        }
         for (String filename : project.getCFiles().keySet()) {
             Matcher matcher = Pattern.compile(Pattern.quote(filename) + ":(?:\\s*line\\s*)?(\\d+)").matcher(message);
             if (!matcher.find()) continue;

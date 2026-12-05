@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 16;
+    private static final int FORMAT_VERSION = 17;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -21,6 +21,10 @@ public final class ProjectCodec {
         root.put("template", project.getTemplate().name());
         root.put("cSource", project.getCSource());
         root.put("cModeEnabled", project.isCModeEnabled());
+        root.put("cBlocksEnabled", project.isCBlocksEnabled());
+        List<Object> cBlocks = new ArrayList<>();
+        for (CBlockProgram.Block block : project.getCBlockProgram().getBlocks()) cBlocks.add(encodeCBlock(block));
+        root.put("cBlocks", cBlocks);
         Map<String, String> extraCFiles = new LinkedHashMap<>(project.getCFiles());
         extraCFiles.remove("main.c");
         root.put("cFiles", extraCFiles);
@@ -127,6 +131,11 @@ public final class ProjectCodec {
         GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""), template);
         project.setCSource(string(root.get("cSource"), ""));
         project.setCModeEnabled(bool(root.get("cModeEnabled"), false));
+        project.setCBlocksEnabled(bool(root.get("cBlocksEnabled"), false));
+        int[] decodedBlockCount = {0};
+        for (Object rawBlock : array(root.get("cBlocks"))) {
+            project.getCBlockProgram().getBlocks().add(decodeCBlock(rawBlock, 1, decodedBlockCount));
+        }
         if (root.get("cFiles") instanceof Map) {
             Map<String, Object> rawFiles = object(root.get("cFiles"), "archivos C");
             Map<String, String> files = new LinkedHashMap<>();
@@ -229,6 +238,30 @@ public final class ProjectCodec {
     }
 
     private static Map<String, Object> map() { return new LinkedHashMap<>(); }
+    private static Map<String, Object> encodeCBlock(CBlockProgram.Block block) {
+        Map<String, Object> json = map();
+        json.put("id", block.getId());
+        json.put("type", block.getType().name());
+        json.put("a", block.getA()); json.put("b", block.getB()); json.put("c", block.getC());
+        json.put("d", block.getD()); json.put("e", block.getE());
+        List<Object> children = new ArrayList<>();
+        for (CBlockProgram.Block child : block.getChildren()) children.add(encodeCBlock(child));
+        json.put("children", children);
+        return json;
+    }
+    private static CBlockProgram.Block decodeCBlock(Object value, int depth, int[] count) {
+        if (depth > CBlockProgram.MAX_DEPTH || ++count[0] > CBlockProgram.MAX_BLOCKS) {
+            throw new IllegalArgumentException("El programa visual supera los límites de bloques o anidación.");
+        }
+        Map<String, Object> json = object(value, "bloque C");
+        CBlockProgram.Type type = enumValue(CBlockProgram.Type.class, string(json.get("type"), "LOG"), CBlockProgram.Type.LOG);
+        CBlockProgram.Block block = new CBlockProgram.Block(string(json.get("id"), ""), type,
+                string(json.get("a"), ""), string(json.get("b"), ""), string(json.get("c"), ""),
+                string(json.get("d"), ""), string(json.get("e"), ""));
+        for (Object child : array(json.get("children"))) block.getChildren().add(decodeCBlock(child, depth + 1, count));
+        if (!type.container && !block.getChildren().isEmpty()) throw new IllegalArgumentException("Este bloque no admite bloques anidados.");
+        return block;
+    }
     @SuppressWarnings("unchecked")
     private static Map<String, Object> object(Object value, String label) {
         if (!(value instanceof Map)) throw new IllegalArgumentException("Formato inválido: falta " + label + ".");
