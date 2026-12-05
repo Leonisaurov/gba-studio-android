@@ -1,6 +1,7 @@
 package studio.gba.harness;
 
 import studio.gba.core.CBlockProgram;
+import studio.gba.core.CBlockFunctionSignature;
 import studio.gba.core.GameProject;
 import studio.gba.core.ProjectCodec;
 import studio.gba.core.GbaCProjectAssets;
@@ -9,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Arrays;
 
 /** Exercises visual C blocks, project persistence, C generation and optional target fixture export. */
 public final class CBlockHarness {
@@ -37,9 +39,30 @@ public final class CBlockHarness {
         project.getStartScene().setName("Escenario común");
         project.getStartScene().setBackgroundColor("#182848");
         project.addCFile("steps.h");
-        project.setCFile("steps.h", "int block_helper(void);\n");
+        project.setCFile("steps.h", "#include <gba.h>\nint block_helper(void);\n"
+                + "void block_configured(int amount, uint16_t color, const char *label, void *context, unsigned flags, char key);\n");
         project.addCFile("steps.c");
-        project.setCFile("steps.c", "#include \"steps.h\"\nint block_helper(void) { return 1; }\n");
+        project.setCFile("steps.c", "#include \"steps.h\"\nint block_helper(void) { return 1; }\n"
+                + "void block_configured(int amount, uint16_t color, const char *label, void *context, unsigned flags, char key) { (void)amount; (void)color; (void)label; (void)context; (void)flags; (void)key; }\n");
+
+        CBlockFunctionSignature signature = CBlockFunctionSignature.parse(
+                "block_configured(int amount, uint16_t color, const char *label, void *context, unsigned flags, char key)");
+        check(signature != null && signature.getParameters().size() == 6
+                        && signature.getParameters().get(2).getName().equals("label")
+                        && signature.getParameters().get(2).isTextPointer()
+                        && signature.getParameters().get(3).getName().equals("context")
+                        && signature.getParameters().get(4).getName().equals("flags")
+                        && signature.getParameters().get(4).getType().equals("unsigned")
+                        && signature.getParameters().get(5).getName().equals("key"),
+                "Las firmas deben exponer tipos y nombres de parámetros para el formulario visual.");
+        CBlockFunctionSignature complexSignature = CBlockFunctionSignature.parse(
+                "callback(int (*handler)(int, int), const uint8_t cells[8], ...)");
+        check(complexSignature != null && complexSignature.getParameters().size() == 3
+                        && complexSignature.getParameters().get(0).getName().equals("handler")
+                        && complexSignature.getParameters().get(0).suggestedValue().equals("NULL")
+                        && complexSignature.getParameters().get(1).getName().equals("cells")
+                        && complexSignature.getParameters().get(2).isVariadic(),
+                "Las firmas deben mantener parámetros function-pointer, arrays y argumentos variables.");
 
         CBlockProgram program = project.getCBlockProgram();
         add(program, CBlockProgram.Type.VARIABLE, "score", "0", "", "", "");
@@ -54,6 +77,10 @@ public final class CBlockHarness {
         condition.setValues("score", ">=", "1", "", "");
         condition.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"score\", score", "", "", ""));
         input.getChildren().add(condition);
+        CBlockProgram.Block configuredCall = new CBlockProgram.Block(CBlockProgram.Type.CALL);
+        configuredCall.setValues("block_configured", "", "", "", "");
+        configuredCall.setCallArguments(Arrays.asList("score + 1", "GBA_RGB(1, 2, 3)", "\"puntos, total\"", "NULL", "7", "'A'"));
+        input.getChildren().add(configuredCall);
         add(program, CBlockProgram.Type.TEXT, "50", "50", "Hola, C", "GBA_RGB(31,31,31)", "1");
         add(program, CBlockProgram.Type.REPEAT, "2", "", "", "", "").getChildren()
                 .add(new CBlockProgram.Block(CBlockProgram.Type.CALL));
@@ -65,17 +92,33 @@ public final class CBlockHarness {
         check(generated.contains("#include \"steps.h\"") && generated.contains("void game_main(void)")
                         && generated.contains("for (int gba_block_i") && generated.contains("!(previous_keys & GBA_KEY_A)")
                         && generated.contains("if (score >= 1)") && generated.contains("gba_debug_value(\"score\", score);")
+                        && generated.contains("block_configured(score + 1, GBA_RGB(1, 2, 3), \"puntos, total\", NULL, 7, 'A');")
                         && generated.contains("block_helper();")
                         && generated.contains("gba_text(50, 50, \"Hola, C\""),
                 "Los bloques deben generar un programa C completo con control, variables, repetición, dibujo y llamadas interproyecto.");
 
         ProjectCodec codec = new ProjectCodec();
         GameProject restored = codec.decode(codec.encode(project));
+        CBlockProgram.Block restoredCall = restored.getCBlockProgram().find(configuredCall.getId());
         check(restored.isCBlocksEnabled() && restored.getCBlockProgram().getBlocks().size() == 5
+                        && restoredCall != null && restoredCall.getCallArguments().equals(configuredCall.getCallArguments())
                         && restored.getCFilesForBuild().get("blocks_generated.c").equals(generated),
                 "El modo visual, los bloques anidados, los recursos y sus expresiones deben conservarse al reabrir el proyecto.");
         check(restored.getCFiles().containsKey("steps.h") && restored.getCFiles().containsKey("steps.c"),
                 "Los módulos C se conservan como parte del mismo proyecto interoperable.");
+
+        GameProject legacy = GameProject.blank("Bloques previos");
+        CBlockProgram.Block legacyCall = add(legacy.getCBlockProgram(), CBlockProgram.Type.CALL,
+                "legacy_action", "',', GBA_RGB(1, 2, 3)", "", "", "");
+        legacy.setCBlocksEnabled(true);
+        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":18", "\"formatVersion\":17")
+                .replace(",\"arguments\":[]", "");
+        GameProject restoredLegacy = codec.decode(legacyJson);
+        CBlockProgram.Block restoredLegacyCall = restoredLegacy.getCBlockProgram().find(legacyCall.getId());
+        check(restoredLegacyCall != null && restoredLegacyCall.getCallArguments().isEmpty()
+                        && restoredLegacy.getCFilesForBuild().get("blocks_generated.c")
+                        .contains("legacy_action(',', GBA_RGB(1, 2, 3));"),
+                "Los proyectos v17 deben conservar las llamadas C con argumentos almacenados como texto.");
 
         CBlockProgram.Block variable = new CBlockProgram.Block(CBlockProgram.Type.VARIABLE);
         variable.setValues("score; bad", "0", "", "", "");

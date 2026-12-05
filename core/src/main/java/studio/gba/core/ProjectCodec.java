@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 17;
+    private static final int FORMAT_VERSION = 18;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -244,6 +244,7 @@ public final class ProjectCodec {
         json.put("type", block.getType().name());
         json.put("a", block.getA()); json.put("b", block.getB()); json.put("c", block.getC());
         json.put("d", block.getD()); json.put("e", block.getE());
+        json.put("arguments", new ArrayList<>(block.getCallArguments()));
         List<Object> children = new ArrayList<>();
         for (CBlockProgram.Block child : block.getChildren()) children.add(encodeCBlock(child));
         json.put("children", children);
@@ -258,6 +259,12 @@ public final class ProjectCodec {
         CBlockProgram.Block block = new CBlockProgram.Block(string(json.get("id"), ""), type,
                 string(json.get("a"), ""), string(json.get("b"), ""), string(json.get("c"), ""),
                 string(json.get("d"), ""), string(json.get("e"), ""));
+        List<String> callArguments = new ArrayList<>();
+        for (Object argument : array(json.get("arguments"))) {
+            if (!(argument instanceof String)) throw new IllegalArgumentException("Argumento de llamada C inválido.");
+            callArguments.add((String) argument);
+        }
+        block.setCallArguments(callArguments);
         for (Object child : array(json.get("children"))) block.getChildren().add(decodeCBlock(child, depth + 1, count));
         if (!type.container && !block.getChildren().isEmpty()) throw new IllegalArgumentException("Este bloque no admite bloques anidados.");
         return block;

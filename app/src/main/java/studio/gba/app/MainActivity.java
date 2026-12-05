@@ -36,6 +36,7 @@ import studio.gba.core.GameProject;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameTile;
 import studio.gba.core.CBlockProgram;
+import studio.gba.core.CBlockFunctionSignature;
 import studio.gba.core.CBlockCompiler;
 import studio.gba.core.GbaRomExporter;
 import studio.gba.core.ProjectCodec;
@@ -647,7 +648,7 @@ public final class MainActivity extends Activity {
             case ON_BUTTON_PRESSED: block.setValues("A", "", "", "", ""); break;
             case IF_COMPARE: block.setValues("0", "==", "0", "", ""); break;
             case REPEAT: block.setValues("4", "", "", "", ""); break;
-            case CALL: block.setValues("mi_funcion", "", "", "", ""); break;
+            case CALL: block.setValues("gba_wait_vblank", "", "", "", ""); break;
             case LOG: block.setValues("Estado del juego", "", "", "", ""); break;
         }
     }
@@ -800,7 +801,10 @@ public final class MainActivity extends Activity {
             case ON_BUTTON_PRESSED: return "cuando cambia de suelto a pulsado: " + a;
             case IF_COMPARE: return a + " " + b + " " + c;
             case REPEAT: return b.isEmpty() ? a + " veces" : a + " · " + b;
-            case CALL: return a + "(" + b + ")";
+            case CALL: {
+                String callArgs = block.getCallArguments().isEmpty() ? b : String.join(", ", block.getCallArguments());
+                return a + "(" + callArgs + ")";
+            }
             default: return a + " " + d + " " + e;
         }
     }
@@ -856,6 +860,10 @@ public final class MainActivity extends Activity {
     }
 
     private void editCBlock(CBlockProgram.Block block) {
+        if (block.getType() == CBlockProgram.Type.CALL) {
+            editCBlockCall(block);
+            return;
+        }
         LinearLayout form = column();
         form.setPadding(dp(12), dp(5), dp(12), dp(3));
         EditText[] fields = new EditText[5];
@@ -901,31 +909,10 @@ public final class MainActivity extends Activity {
                 fields[slot] = input;
                 form.addView(text(labels[i], 10, MUTED, true), spaced(0, 0, 0, 2));
                 form.addView(input, spaced(0, 0, 0, 6));
-                if (block.getType() == CBlockProgram.Type.CALL && slot == 0) {
-                    List<String> signatures = availableCBlockFunctions();
-                    List<String> options = new ArrayList<>();
-                    options.add("Funciones del SDK y del proyecto…");
-                    options.addAll(signatures);
-                    Spinner functionPicker = new Spinner(this);
-                    ArrayAdapter<String> functionAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, options);
-                    functionPicker.setAdapter(functionAdapter);
-                    int selectedFunction = options.indexOf(signatureForFunction(signatures, current[0]));
-                    if (selectedFunction > 0) functionPicker.setSelection(selectedFunction);
-                    functionPicker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-                        @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                            if (position <= 0 || position >= options.size()) return;
-                            String signature = options.get(position);
-                            int open = signature.indexOf('(');
-                            fields[0].setText(open > 0 ? signature.substring(0, open) : signature);
-                        }
-                        @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
-                    });
-                    form.addView(functionPicker, spaced(0, 0, 0, 7));
-                }
             }
         }
         new AlertDialog.Builder(this).setTitle(block.getType().label)
-                .setMessage("Los campos aceptan números o expresiones C breves, por ejemplo 120, score + 1 o GBA_RGB(31, 8, 4). Las llamadas admiten texto entre comillas y hasta cuatro argumentos.")
+                .setMessage("Los campos aceptan valores o expresiones C breves, por ejemplo 120, score + 1 o GBA_RGB(31, 8, 4).")
                 .setView(form).setNegativeButton("Cancelar", null)
                 .setPositiveButton("Guardar", (dialog, which) -> {
                     String[] values = current.clone();
@@ -944,6 +931,194 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
+    private void editCBlockCall(CBlockProgram.Block block) {
+        LinearLayout form = column();
+        form.setPadding(dp(12), dp(5), dp(12), dp(3));
+        EditText function = editText(block.getA(), "Nombre de la función C");
+        function.setSingleLine(true);
+        form.addView(text("Función C", 10, MUTED, true), spaced(0, 0, 0, 2));
+        form.addView(function, spaced(0, 0, 0, 6));
+
+        List<String> rawSignatures = availableCBlockFunctions();
+        java.util.LinkedHashMap<String, CBlockFunctionSignature> byName = new java.util.LinkedHashMap<>();
+        List<String> options = new ArrayList<>();
+        options.add("Elegir función del SDK o del proyecto…");
+        for (String raw : rawSignatures) {
+            try {
+                CBlockFunctionSignature parsed = CBlockFunctionSignature.parse(raw);
+                if (parsed == null || parsed.getParameters().size() > CBlockProgram.MAX_CALL_ARGUMENTS) continue;
+                byName.put(parsed.getName(), parsed);
+                options.add(raw);
+            } catch (IllegalArgumentException ignored) { }
+        }
+        Spinner picker = new Spinner(this);
+        picker.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, options));
+        int selected = 0;
+        for (int i = 1; i < options.size(); i++) {
+            CBlockFunctionSignature candidate = CBlockFunctionSignature.parse(options.get(i));
+            if (candidate != null && candidate.getName().equals(block.getA())) { selected = i; break; }
+        }
+        picker.setSelection(selected);
+        form.addView(text("Catálogo · selecciona una firma y verás cada parámetro", 10, MUTED, true), spaced(0, 0, 0, 2));
+        form.addView(picker, spaced(0, 0, 0, 7));
+
+        LinearLayout argumentsPanel = column();
+        argumentsPanel.setPadding(dp(8), dp(7), dp(8), dp(3));
+        argumentsPanel.setBackground(drawable(0xFF191629, 1));
+        form.addView(argumentsPanel, spaced(0, 2, 0, 0));
+
+        List<String> initialArguments;
+        try {
+            initialArguments = block.getCallArguments().isEmpty()
+                    ? CBlockFunctionSignature.splitArguments(block.getB())
+                    : new ArrayList<>(block.getCallArguments());
+        } catch (IllegalArgumentException malformedLegacyArguments) {
+            initialArguments = new ArrayList<>();
+        }
+        final List<String> savedArguments = new ArrayList<>(initialArguments);
+        final Map<String, List<String>> argumentsByFunction = new LinkedHashMap<>();
+        if (!block.getA().isEmpty()) argumentsByFunction.put(block.getA(), new ArrayList<>(initialArguments));
+        final List<EditText> argumentInputs = new ArrayList<>();
+        final List<Boolean> optionalInputs = new ArrayList<>();
+        final CBlockFunctionSignature[] displayedSignature = {findCBlockSignature(byName, block.getA())};
+        final String[] displayedFunction = {block.getA()};
+        final boolean[] rendering = {false};
+        final int[] fixedArgumentCount = {0};
+
+        Runnable[] renderArguments = new Runnable[1];
+        renderArguments[0] = () -> {
+            if (rendering[0]) return;
+            rendering[0] = true;
+            argumentInputs.clear(); optionalInputs.clear(); argumentsPanel.removeAllViews();
+            CBlockFunctionSignature signature = displayedSignature[0];
+            if (signature == null) {
+                fixedArgumentCount[0] = 0;
+                argumentsPanel.addView(text("Argumentos C (separados por coma)", 10, MUTED, true));
+                EditText raw = editText(String.join(", ", savedArguments), "Ej.: x, GBA_RGB(31, 8, 4), \"texto\"");
+                raw.setSingleLine(true);
+                argumentsPanel.addView(raw, spaced(0, 3, 0, 6));
+                argumentInputs.add(raw); optionalInputs.add(false);
+                argumentsPanel.setTag("manual");
+                rendering[0] = false;
+                return;
+            }
+
+            List<CBlockFunctionSignature.Parameter> parameters = signature.getParameters();
+            fixedArgumentCount[0] = 0;
+            boolean variadic = false;
+            for (CBlockFunctionSignature.Parameter parameter : parameters) {
+                if (parameter.isVariadic()) { variadic = true; continue; }
+                int index = fixedArgumentCount[0]++;
+                String initial = index < savedArguments.size() ? savedArguments.get(index) : parameter.suggestedValue();
+                addCBlockArgumentField(argumentsPanel, argumentInputs, optionalInputs, parameter.label(index + 1), initial, false);
+            }
+            if (fixedArgumentCount[0] == 0 && !variadic) {
+                argumentsPanel.addView(text("Esta función no requiere parámetros.", 10, MUTED, false), spaced(0, 0, 0, 5));
+            }
+            if (variadic) {
+                int optionalCount = Math.max(1, savedArguments.size() - fixedArgumentCount[0]);
+                optionalCount = Math.min(optionalCount, CBlockProgram.MAX_CALL_ARGUMENTS - fixedArgumentCount[0]);
+                for (int index = 0; index < optionalCount; index++) {
+                    String initial = fixedArgumentCount[0] + index < savedArguments.size()
+                            ? savedArguments.get(fixedArgumentCount[0] + index) : "";
+                    addCBlockArgumentField(argumentsPanel, argumentInputs, optionalInputs,
+                            "Argumento variable opcional " + (index + 1), initial, true);
+                }
+                TextView addArgument = actionButton("＋ argumento opcional", false);
+                addArgument.setOnClickListener(v -> {
+                    if (argumentInputs.size() >= CBlockProgram.MAX_CALL_ARGUMENTS) {
+                        Toast.makeText(this, "Una llamada admite hasta 16 argumentos.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    addCBlockArgumentField(argumentsPanel, argumentInputs, optionalInputs,
+                            "Argumento variable opcional " + (argumentInputs.size() - fixedArgumentCount[0] + 1), "", true);
+                });
+                argumentsPanel.addView(addArgument, spaced(0, 0, 0, 6));
+            }
+            argumentsPanel.setTag("typed");
+            rendering[0] = false;
+        };
+        renderArguments[0].run();
+        picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                if (position <= 0 || position >= options.size()) return;
+                String raw = options.get(position);
+                CBlockFunctionSignature selectedSignature = CBlockFunctionSignature.parse(raw);
+                if (selectedSignature == null) return;
+                if (displayedFunction[0].equals(selectedSignature.getName())) {
+                    savedArguments.clear();
+                    for (int i = 0; i < argumentInputs.size(); i++) savedArguments.add(argumentInputs.get(i).getText().toString().trim());
+                } else {
+                    if (!displayedFunction[0].isEmpty()) {
+                        List<String> currentValues = new ArrayList<>();
+                        for (int i = 0; i < argumentInputs.size(); i++) currentValues.add(argumentInputs.get(i).getText().toString().trim());
+                        argumentsByFunction.put(displayedFunction[0], currentValues);
+                    }
+                    savedArguments.clear();
+                    List<String> remembered = argumentsByFunction.get(selectedSignature.getName());
+                    if (remembered != null) savedArguments.addAll(remembered);
+                }
+                displayedFunction[0] = selectedSignature.getName();
+                displayedSignature[0] = selectedSignature;
+                function.setText(selectedSignature.getName());
+                renderArguments[0].run();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle("Llamar función C")
+                .setMessage("Elige una función del SDK o de tus archivos C. Cada entrada muestra el tipo y nombre de su parámetro; acepta valores, variables y expresiones C.")
+                .setView(scroll).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar", (dialog, which) -> {
+                    String functionName = function.getText().toString().trim();
+                    if (functionName.isEmpty()) {
+                        Toast.makeText(this, "Indica una función C.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    List<String> values = new ArrayList<>();
+                    if ("manual".equals(argumentsPanel.getTag())) {
+                        try {
+                            values.addAll(CBlockFunctionSignature.splitArguments(argumentInputs.get(0).getText().toString()));
+                        } catch (IllegalArgumentException invalid) {
+                            Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                    } else {
+                        for (int i = 0; i < argumentInputs.size(); i++) {
+                            String value = argumentInputs.get(i).getText().toString().trim();
+                            if (!optionalInputs.get(i) || !value.isEmpty()) values.add(value);
+                        }
+                    }
+                    if (values.size() > CBlockProgram.MAX_CALL_ARGUMENTS) {
+                        Toast.makeText(this, "Una llamada admite hasta 16 argumentos.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    StringBuilder legacy = new StringBuilder();
+                    for (int i = 0; i < values.size(); i++) {
+                        if (i > 0) legacy.append(", ");
+                        legacy.append(values.get(i));
+                    }
+                    block.setValues(functionName, legacy.toString(), "", "", "");
+                    block.setCallArguments(values);
+                    persistProject(); renderCBlockWorkspace();
+                }).show();
+    }
+
+    private void addCBlockArgumentField(LinearLayout panel, List<EditText> inputs,
+                                        List<Boolean> optional, String label, String value, boolean isOptional) {
+        panel.addView(text(label, 10, MUTED, true), spaced(0, 2, 0, 1));
+        EditText input = editText(value, "Expresión C breve");
+        input.setSingleLine(true);
+        panel.addView(input, spaced(0, 0, 0, 4));
+        inputs.add(input); optional.add(isOptional);
+    }
+
+    private CBlockFunctionSignature findCBlockSignature(Map<String, CBlockFunctionSignature> signatures, String name) {
+        return signatures.get(name);
+    }
+
     private String[] blockFieldLabels(CBlockProgram.Type type) {
         switch (type) {
             case VARIABLE: return new String[]{"Nombre C", "Valor inicial"};
@@ -959,7 +1134,6 @@ public final class MainActivity extends Activity {
             case ON_BUTTON_PRESSED: return new String[]{"Botón · evento de pulsación única"};
             case IF_COMPARE: return new String[]{"Izquierda", "Comparación", "Derecha"};
             case REPEAT: return new String[]{"Veces"};
-            case CALL: return new String[]{"Nombre de función C/SDK", "Argumentos separados por coma (máx. 4)"};
             case LOG: return new String[]{"Mensaje"};
             default: return new String[0];
         }
@@ -974,7 +1148,6 @@ public final class MainActivity extends Activity {
             case RECT: case LINE: case TEXT: return new int[]{0, 1, 2, 3, 4};
             case IF_BUTTON: return new int[]{0};
             case IF_COMPARE: return new int[]{0, 1, 2};
-            case CALL: return new int[]{0, 1};
             default: return new int[0];
         }
     }
@@ -996,15 +1169,6 @@ public final class MainActivity extends Activity {
             functions.putAll(CCompletionEngine.extractFunctionSignatures(studio.gba.core.GbaCProjectAssets.generate(project).header));
         } catch (RuntimeException ignored) { }
         return new ArrayList<>(functions.values());
-    }
-
-    private String signatureForFunction(List<String> signatures, String function) {
-        if (function == null) return "";
-        for (String signature : signatures) {
-            int open = signature.indexOf('(');
-            if (open > 0 && signature.substring(0, open).equals(function)) return signature;
-        }
-        return "";
     }
 
     private void showGeneratedC() {

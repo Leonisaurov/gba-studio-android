@@ -9,6 +9,7 @@ import java.util.UUID;
 public final class CBlockProgram {
     public static final int MAX_BLOCKS = 512;
     public static final int MAX_DEPTH = 24;
+    public static final int MAX_CALL_ARGUMENTS = 16;
 
     public enum Type {
         ON_START("Al iniciar el juego", true),
@@ -41,6 +42,7 @@ public final class CBlockProgram {
         private String c;
         private String d;
         private String e;
+        private final List<String> callArguments = new ArrayList<>();
         private final List<Block> children = new ArrayList<>();
 
         public Block(Type type) { this(UUID.randomUUID().toString(), type, "", "", "", "", ""); }
@@ -58,6 +60,15 @@ public final class CBlockProgram {
         public String getC() { return c; }
         public String getD() { return d; }
         public String getE() { return e; }
+        public List<String> getCallArguments() { return Collections.unmodifiableList(callArguments); }
+        public void setCallArguments(List<String> arguments) {
+            List<String> copy = arguments == null ? Collections.emptyList() : new ArrayList<>(arguments);
+            if (copy.size() > MAX_CALL_ARGUMENTS) {
+                throw new IllegalArgumentException("Una llamada visual admite hasta " + MAX_CALL_ARGUMENTS + " argumentos.");
+            }
+            callArguments.clear();
+            for (String argument : copy) callArguments.add(value(argument));
+        }
         public void setValues(String a, String b, String c, String d, String e) {
             this.a = value(a); this.b = value(b); this.c = value(c); this.d = value(d); this.e = value(e);
         }

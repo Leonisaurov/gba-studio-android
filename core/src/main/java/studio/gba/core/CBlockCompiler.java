@@ -177,12 +177,14 @@ public final class CBlockCompiler {
                 }
                 case CALL:
                     out.append(pad).append(identifier(a, "función C")).append('(');
-                    if (!b.trim().isEmpty()) {
-                        String[] args = splitArguments(b);
-                        for (int i = 0; i < args.length; i++) {
-                            if (i > 0) out.append(", ");
-                            out.append(expression(args[i]));
-                        }
+                    List<String> arguments = block.getCallArguments().isEmpty()
+                            ? java.util.Arrays.asList(splitArguments(b)) : block.getCallArguments();
+                    if (arguments.size() > CBlockProgram.MAX_CALL_ARGUMENTS) {
+                        throw new IllegalArgumentException("Una llamada visual admite hasta " + CBlockProgram.MAX_CALL_ARGUMENTS + " argumentos.");
+                    }
+                    for (int i = 0; i < arguments.size(); i++) {
+                        if (i > 0) out.append(", ");
+                        out.append(expression(arguments.get(i)));
                     }
                     out.append(");\n"); break;
                 case LOG: out.append(pad).append("gba_debug_log(").append(cString(a)).append(");\n"); break;
@@ -192,24 +194,10 @@ public final class CBlockCompiler {
     }
 
     private static String[] splitArguments(String value) {
-        List<String> result = new ArrayList<>();
-        int start = 0, nesting = 0;
-        boolean inString = false, escaped = false;
-        for (int i = 0; i < value.length(); i++) {
-            char ch = value.charAt(i);
-            if (inString) {
-                if (escaped) escaped = false;
-                else if (ch == '\\') escaped = true;
-                else if (ch == '"') inString = false;
-            } else if (ch == '"') inString = true;
-            else if (ch == '(') nesting++;
-            else if (ch == ')') nesting--;
-            else if (ch == ',' && nesting == 0) { result.add(value.substring(start, i).trim()); start = i + 1; }
-            if (nesting < 0) throw new IllegalArgumentException("Paréntesis desbalanceados en los argumentos de la función.");
+        List<String> result = new ArrayList<>(CBlockFunctionSignature.splitArguments(value));
+        if (result.size() > CBlockProgram.MAX_CALL_ARGUMENTS) {
+            throw new IllegalArgumentException("Una llamada visual admite hasta " + CBlockProgram.MAX_CALL_ARGUMENTS + " argumentos.");
         }
-        if (nesting != 0 || inString || escaped) throw new IllegalArgumentException("Comillas o paréntesis desbalanceados en los argumentos de la función.");
-        result.add(value.substring(start).trim());
-        if (result.size() > 4) throw new IllegalArgumentException("El bloque de función admite hasta cuatro argumentos.");
         for (String item : result) expression(item);
         return result.toArray(new String[0]);
     }
@@ -220,17 +208,27 @@ public final class CBlockCompiler {
             throw new IllegalArgumentException("Usa una expresión C breve: números, variables, operadores o funciones.");
         }
         int nesting = 0;
-        boolean inString = false, escaped = false;
+        char quote = 0;
+        boolean escaped = false;
+        int characterCount = 0;
         for (int i = 0; i < source.length(); i++) {
             char ch = source.charAt(i);
-            if (inString) {
+            if (quote != 0) {
                 if (ch == '\n' || ch == '\r') throw new IllegalArgumentException("Una cadena de C no puede cruzar líneas.");
                 if (escaped) {
-                    if ("\\\"nrt0".indexOf(ch) < 0) throw new IllegalArgumentException("La cadena contiene una secuencia de escape no admitida.");
+                    String escapes = quote == '\'' ? "\\\"'nrt0" : "\\\"nrt0";
+                    if (escapes.indexOf(ch) < 0) throw new IllegalArgumentException("La cadena contiene una secuencia de escape no admitida.");
                     escaped = false;
+                    if (quote == '\'') characterCount++;
                 } else if (ch == '\\') escaped = true;
-                else if (ch == '"') inString = false;
-            } else if (ch == '"') inString = true;
+                else if (ch == quote) {
+                    if (quote == '\'' && characterCount != 1) throw new IllegalArgumentException("Una constante char debe contener un carácter.");
+                    quote = 0;
+                } else if (quote == '\'') characterCount++;
+            } else if (ch == '"' || ch == '\'') {
+                quote = ch;
+                characterCount = 0;
+            }
             else {
                 if (!(Character.isLetterOrDigit(ch) || ch == '_' || Character.isWhitespace(ch)
                         || "()+-*/%&|^~!<>=?,.".indexOf(ch) >= 0)) {
@@ -244,7 +242,7 @@ public final class CBlockCompiler {
                 if (ch == ')' && --nesting < 0) throw new IllegalArgumentException("Paréntesis desbalanceados en la expresión.");
             }
         }
-        if (nesting != 0 || inString || escaped) throw new IllegalArgumentException("Comillas o paréntesis desbalanceados en la expresión.");
+        if (nesting != 0 || quote != 0 || escaped) throw new IllegalArgumentException("Comillas o paréntesis desbalanceados en la expresión.");
         return source;
     }
 
