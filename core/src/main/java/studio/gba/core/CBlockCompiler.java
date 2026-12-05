@@ -26,8 +26,14 @@ public final class CBlockCompiler {
             throw new IllegalArgumentException("El programa supera los 512 bloques permitidos.");
         }
         java.util.LinkedHashMap<String, FunctionDefinition> functions = collectFunctions(program.getBlocks());
+        java.util.LinkedHashMap<String, Integer> arrays = collectArrays(program.getBlocks(), 1);
         Set<String> variables = new HashSet<>();
         collectVariables(program.getBlocks(), variables, 1);
+        for (String array : arrays.keySet()) {
+            if (variables.contains(array) || functions.containsKey(array)) {
+                throw new IllegalArgumentException("El nombre '" + array + "' ya se usa como variable o función.");
+            }
+        }
         StringBuilder out = new StringBuilder("#include <gba.h>\n#include <gba_project_assets.h>\n#include <stdlib.h>\n\n");
         for (String filename : project.getCFiles().keySet()) {
             if (filename.toLowerCase(java.util.Locale.ROOT).endsWith(".h")) {
@@ -35,6 +41,10 @@ public final class CBlockCompiler {
             }
         }
         if (project.getCFiles().keySet().stream().anyMatch(name -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".h"))) out.append('\n');
+        for (java.util.Map.Entry<String, Integer> array : arrays.entrySet()) {
+            out.append("static int ").append(array.getKey()).append('[').append(array.getValue()).append("];\n");
+        }
+        if (!arrays.isEmpty()) out.append('\n');
         for (BlockVariable variable : collectVariableInitializers(program.getBlocks())) {
             out.append("static int ").append(variable.name).append(" = ").append(expression(variable.initial)).append(";\n");
         }
@@ -47,7 +57,7 @@ public final class CBlockCompiler {
             Set<String> functionVariables = new HashSet<>(variables);
             functionVariables.addAll(function.parameterNames);
             out.append(function.declaration()).append(" {\n");
-            emitList(out, function.block.getChildren(), project, functionVariables, functions,
+            emitList(out, function.block.getChildren(), project, functionVariables, functions, arrays,
                     function.returnType, 1, 1, new int[]{0});
             if (!function.returnType.equals("void")) out.append("    return 0;\n");
             out.append("}\n\n");
@@ -57,7 +67,7 @@ public final class CBlockCompiler {
                 .append("    keys = gba_keys();\n");
         for (CBlockProgram.Block block : program.getBlocks()) {
             if (block.getType() == CBlockProgram.Type.ON_START) {
-                emitList(out, block.getChildren(), project, variables, functions, null, 1, 1, new int[]{0});
+                emitList(out, block.getChildren(), project, variables, functions, arrays, null, 1, 1, new int[]{0});
             }
         }
         out.append("    for (;;) {\n")
@@ -68,7 +78,7 @@ public final class CBlockCompiler {
         int[] loopCounter = {0};
         for (CBlockProgram.Block block : program.getBlocks()) {
             if (block.getType() != CBlockProgram.Type.ON_START && block.getType() != CBlockProgram.Type.FUNCTION) {
-                emitList(out, Collections.singletonList(block), project, variables, functions, null, 2, 1, loopCounter);
+                emitList(out, Collections.singletonList(block), project, variables, functions, arrays, null, 2, 1, loopCounter);
             }
         }
         out.append("    }\n}\n");
@@ -78,6 +88,38 @@ public final class CBlockCompiler {
     private static final class BlockVariable {
         final String name, initial;
         BlockVariable(String name, String initial) { this.name = name; this.initial = initial; }
+    }
+
+    private static java.util.LinkedHashMap<String, Integer> collectArrays(List<CBlockProgram.Block> nodes, int depth) {
+        if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
+        java.util.LinkedHashMap<String, Integer> result = new java.util.LinkedHashMap<>();
+        collectArrays(nodes, result, depth);
+        if (result.values().stream().mapToInt(Integer::intValue).sum() > 8192) {
+            throw new IllegalArgumentException("Los arrays visuales superan los 8192 enteros reservados para este programa.");
+        }
+        return result;
+    }
+
+    private static void collectArrays(List<CBlockProgram.Block> nodes, java.util.Map<String, Integer> result, int depth) {
+        if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
+        for (CBlockProgram.Block block : nodes) {
+            if (block.getType() == CBlockProgram.Type.ARRAY) {
+                String name = identifier(block.getA(), "nombre del array");
+                String rawLength = block.getB().trim();
+                int length;
+                try { length = Integer.parseInt(rawLength); }
+                catch (NumberFormatException invalid) {
+                    throw new IllegalArgumentException("La longitud del array '" + name + "' debe ser un entero entre 1 y 4096.");
+                }
+                if (length < 1 || length > 4096) {
+                    throw new IllegalArgumentException("La longitud del array '" + name + "' debe estar entre 1 y 4096.");
+                }
+                if (result.putIfAbsent(name, length) != null) {
+                    throw new IllegalArgumentException("El array '" + name + "' está declarado más de una vez.");
+                }
+            }
+            collectArrays(block.getChildren(), result, depth + 1);
+        }
     }
 
     private static final class FunctionDefinition {
@@ -183,13 +225,14 @@ public final class CBlockCompiler {
 
     private static void emitList(StringBuilder out, List<CBlockProgram.Block> blocks, GameProject project,
                                  Set<String> variables, java.util.Map<String, FunctionDefinition> functions,
-                                 String returnType, int indent, int depth, int[] loopCounter) {
+                                 java.util.Map<String, Integer> arrays, String returnType,
+                                 int indent, int depth, int[] loopCounter) {
         if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
         for (CBlockProgram.Block block : blocks) {
             String pad = "    ".repeat(indent);
             String a = block.getA(), b = block.getB(), c = block.getC(), d = block.getD(), e = block.getE();
             switch (block.getType()) {
-                case VARIABLE: break;
+                case VARIABLE: case ARRAY: break;
                 case ON_START: throw new IllegalArgumentException("El bloque Al iniciar debe estar en el nivel principal.");
                 case FUNCTION: throw new IllegalArgumentException("Las funciones reutilizables deben estar en el nivel principal.");
                 case CLEAR: out.append(pad).append("gba_clear(").append(expression(a.isEmpty() ? "GBA_RGB(0, 0, 0)" : a)).append(");\n"); break;
@@ -221,17 +264,49 @@ public final class CBlockCompiler {
                             .append(expression(or(b, "0"))).append(";\n");
                     break;
                 }
+                case ARRAY_SET: {
+                    String array = identifier(a, "array de destino");
+                    Integer length = arrays.get(array);
+                    if (length == null) throw new IllegalArgumentException("Declara primero el array '" + array + "'.");
+                    String index = nextTemporary("gba_array_index_", loopCounter, variables, arrays, functions);
+                    out.append(pad).append("{ int ").append(index).append(" = ").append(expression(or(b, "0"))).append("; if (")
+                            .append(index).append(" >= 0 && ").append(index).append(" < ").append(length).append(") ")
+                            .append(array).append('[').append(index).append("] = ").append(expression(or(c, "0"))).append("; }\n");
+                    break;
+                }
+                case ARRAY_GET: {
+                    String destination = identifier(a, "variable de destino");
+                    String array = identifier(b, "array de origen");
+                    Integer length = arrays.get(array);
+                    if (!variables.contains(destination)) throw new IllegalArgumentException("Declara primero la variable '" + destination + "'.");
+                    if (length == null) throw new IllegalArgumentException("Declara primero el array '" + array + "'.");
+                    String index = nextTemporary("gba_array_index_", loopCounter, variables, arrays, functions);
+                    out.append(pad).append("{ int ").append(index).append(" = ").append(expression(or(c, "0"))).append("; ")
+                            .append(destination).append(" = 0; if (").append(index).append(" >= 0 && ").append(index)
+                            .append(" < ").append(length).append(") ").append(destination).append(" = ")
+                            .append(array).append('[').append(index).append("]; }\n");
+                    break;
+                }
+                case ARRAY_LENGTH: {
+                    String destination = identifier(a, "variable de destino");
+                    String array = identifier(b, "array de origen");
+                    Integer length = arrays.get(array);
+                    if (!variables.contains(destination)) throw new IllegalArgumentException("Declara primero la variable '" + destination + "'.");
+                    if (length == null) throw new IllegalArgumentException("Declara primero el array '" + array + "'.");
+                    out.append(pad).append(destination).append(" = ").append(length).append(";\n");
+                    break;
+                }
                 case IF_BUTTON: {
                     if (!isButton(a)) throw new IllegalArgumentException("El botón debe ser A, B, SELECT, START, dirección, R o L.");
                     out.append(pad).append("if (keys & GBA_KEY_").append(a).append(") {\n");
-                    emitList(out, block.getChildren(), project, variables, functions, returnType, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
                 case ON_BUTTON_PRESSED: {
                     if (!isButton(a)) throw new IllegalArgumentException("El botón debe ser A, B, SELECT, START, dirección, R o L.");
                     out.append(pad).append("if ((keys & GBA_KEY_").append(a).append(") && !(previous_keys & GBA_KEY_").append(a).append(")) {\n");
-                    emitList(out, block.getChildren(), project, variables, functions, returnType, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
@@ -242,15 +317,38 @@ public final class CBlockCompiler {
                     }
                     out.append(pad).append("if (").append(expression(or(a, "0"))).append(' ').append(operator).append(' ')
                             .append(expression(or(c, "0"))).append(") {\n");
-                    emitList(out, block.getChildren(), project, variables, functions, returnType, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
                 case REPEAT: {
-                    String loop = "gba_block_i" + loopCounter[0]++;
+                    String loop = nextTemporary("gba_block_i_", loopCounter, variables, arrays, functions);
                     out.append(pad).append("for (int ").append(loop).append(" = 0; ").append(loop).append(" < ")
                             .append(expression(or(a, "1"))).append("; ++").append(loop).append(") {\n");
-                    emitList(out, block.getChildren(), project, variables, functions, returnType, indent + 1, depth + 1, loopCounter);
+                    Set<String> loopVariables = new HashSet<>(variables);
+                    loopVariables.add(loop);
+                    emitList(out, block.getChildren(), project, loopVariables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
+                    out.append(pad).append("}\n");
+                    break;
+                }
+                case FOR: {
+                    String index = identifier(a, "variable de índice");
+                    if (variables.contains(index) || arrays.containsKey(index) || functions.containsKey(index)) {
+                        throw new IllegalArgumentException("El índice '" + index + "' debe tener un nombre nuevo en este ámbito.");
+                    }
+                    Set<String> loopVariables = new HashSet<>(variables);
+                    loopVariables.add(index);
+                    String step = nextTemporary("gba_for_step_", loopCounter, loopVariables, arrays, functions);
+                    loopVariables.add(step);
+                    String limit = nextTemporary("gba_for_limit_", loopCounter, loopVariables, arrays, functions);
+                    loopVariables.add(limit);
+                    out.append(pad).append("for (int ").append(index).append(" = ").append(expression(or(b, "0")))
+                            .append(", ").append(step).append(" = ").append(expression(or(d, "1")))
+                            .append(", ").append(limit).append(" = ").append(expression(or(c, "0"))).append("; ")
+                            .append(step).append(" != 0 && (").append(step).append(" > 0 ? ").append(index).append(" < ")
+                            .append(limit).append(" : ").append(index).append(" > ")
+                            .append(limit).append("); ").append(index).append(" += ").append(step).append(") {\n");
+                    emitList(out, block.getChildren(), project, loopVariables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
@@ -289,6 +387,15 @@ public final class CBlockCompiler {
                 default: throw new IllegalArgumentException("Tipo de bloque no reconocido.");
             }
         }
+    }
+
+    private static String nextTemporary(String prefix, int[] counter, Set<String> variables,
+                                        java.util.Map<String, Integer> arrays,
+                                        java.util.Map<String, FunctionDefinition> functions) {
+        String candidate;
+        do { candidate = prefix + counter[0]++; }
+        while (variables.contains(candidate) || arrays.containsKey(candidate) || functions.containsKey(candidate));
+        return candidate;
     }
 
     private static void emitFunctionCall(StringBuilder out, String pad, String functionName,

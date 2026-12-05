@@ -117,6 +117,12 @@ public final class CBlockHarness {
                 .add(new CBlockProgram.Block(CBlockProgram.Type.CALL));
         program.getBlocks().get(program.getBlocks().size() - 1).getChildren().get(0)
                 .setValues("block_helper", "", "", "", "");
+        startup.getChildren().add(block(CBlockProgram.Type.ARRAY, "values", "4", "", "", ""));
+        startup.getChildren().add(block(CBlockProgram.Type.ARRAY_SET, "values", "2", "5", "", ""));
+        startup.getChildren().add(block(CBlockProgram.Type.ARRAY_GET, "score", "values", "2", "", ""));
+        CBlockProgram.Block forLoop = block(CBlockProgram.Type.FOR, "index", "0", "3", "1", "");
+        forLoop.getChildren().add(block(CBlockProgram.Type.ADD, "score", "index", "", "", ""));
+        startup.getChildren().add(forLoop);
 
         project.setCBlocksEnabled(true);
         String generated = project.getCFilesForBuild().get("blocks_generated.c");
@@ -128,6 +134,10 @@ public final class CBlockHarness {
                         && generated.contains("return score;")
                         && generated.contains("block_configured(score + 1, GBA_RGB(1, 2, 3), \"puntos, total\", NULL, 7, 'A');")
                         && generated.contains("block_helper();")
+                        && generated.contains("static int values[4];")
+                        && generated.contains("values[gba_array_index_")
+                        && generated.contains("for (int index = 0, gba_for_step_")
+                        && generated.contains("index < gba_for_limit_")
                         && generated.contains("gba_text(50, 50, \"Hola, C\""),
                 "Los bloques deben generar un programa C completo con control, variables, repetición, dibujo y llamadas interproyecto.");
 
@@ -148,7 +158,11 @@ public final class CBlockHarness {
         CBlockProgram.Block legacyCall = add(legacy.getCBlockProgram(), CBlockProgram.Type.CALL,
                 "legacy_action", "',', GBA_RGB(1, 2, 3)", "", "", "");
         legacy.setCBlocksEnabled(true);
-        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":19", "\"formatVersion\":18")
+        GameProject restoredV19 = codec.decode(codec.encode(legacy).replace("\"formatVersion\":20", "\"formatVersion\":19"));
+        check(restoredV19.isCBlocksEnabled()
+                        && restoredV19.getCFilesForBuild().get("blocks_generated.c").contains("legacy_action(',', GBA_RGB(1, 2, 3));"),
+                "Los proyectos v19 deben seguir abriendo al añadir nuevos tipos de bloques visuales.");
+        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":20", "\"formatVersion\":18")
                 .replace(",\"arguments\":[]", "").replace(",\"functionParameters\":[]", "");
         GameProject restoredLegacy = codec.decode(legacyJson);
         CBlockProgram.Block restoredLegacyCall = restoredLegacy.getCBlockProgram().find(legacyCall.getId());
@@ -177,6 +191,14 @@ public final class CBlockHarness {
             add(program, CBlockProgram.Type.VARIABLE, "fs_state", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "task_ok", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "window_ok", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "array_initial", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "array_value", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "array_length", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "array_sum", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "array_down", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "array_invalid", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "array_ok", "0", "", "", "");
+            add(program, CBlockProgram.Type.ARRAY, "samples", "4", "", "", "");
             CBlockProgram.Block increment = add(program, CBlockProgram.Type.FUNCTION, "increment_score", "int", "", "", "");
             increment.setFunctionParameters(Arrays.asList(new CBlockProgram.FunctionParameter("amount", "int")));
             increment.getChildren().add(block(CBlockProgram.Type.ADD, "score", "amount", "", "", ""));
@@ -184,6 +206,33 @@ public final class CBlockHarness {
             CBlockProgram.Block start = add(program, CBlockProgram.Type.ON_START, "", "", "", "", "");
             CBlockProgram.Block windowTest = block(CBlockProgram.Type.CALL_RESULT, "window_ok", "block_window_test", "", "", "");
             windowTest.setCallArguments(java.util.Collections.emptyList()); start.getChildren().add(windowTest);
+            start.getChildren().add(block(CBlockProgram.Type.ARRAY_SET, "samples", "1", "42", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.ARRAY_GET, "array_initial", "samples", "1", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.ARRAY_LENGTH, "array_length", "samples", "", "", ""));
+            CBlockProgram.Block ascending = block(CBlockProgram.Type.FOR, "index", "0", "4", "1", "");
+            ascending.getChildren().add(block(CBlockProgram.Type.ARRAY_SET, "samples", "index", "index * 2", "", ""));
+            ascending.getChildren().add(block(CBlockProgram.Type.ARRAY_GET, "array_value", "samples", "index", "", ""));
+            ascending.getChildren().add(block(CBlockProgram.Type.ADD, "array_sum", "array_value", "", "", ""));
+            start.getChildren().add(ascending);
+            start.getChildren().add(block(CBlockProgram.Type.ARRAY_GET, "array_invalid", "samples", "99", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.ARRAY_SET, "samples", "99", "123", "", ""));
+            CBlockProgram.Block descending = block(CBlockProgram.Type.FOR, "reverse_index", "3", "-1", "-1", "");
+            descending.getChildren().add(block(CBlockProgram.Type.ADD, "array_down", "reverse_index", "", "", ""));
+            start.getChildren().add(descending);
+            start.getChildren().add(block(CBlockProgram.Type.ARRAY_GET, "array_value", "samples", "3", "", ""));
+            CBlockProgram.Block arrayConditions = block(CBlockProgram.Type.IF_COMPARE, "array_initial", "==", "42", "", "");
+            CBlockProgram.Block arrayLengthCondition = block(CBlockProgram.Type.IF_COMPARE, "array_length", "==", "4", "", "");
+            CBlockProgram.Block arraySumCondition = block(CBlockProgram.Type.IF_COMPARE, "array_sum", "==", "12", "", "");
+            CBlockProgram.Block arrayDownCondition = block(CBlockProgram.Type.IF_COMPARE, "array_down", "==", "6", "", "");
+            CBlockProgram.Block arrayBoundsCondition = block(CBlockProgram.Type.IF_COMPARE, "array_invalid", "==", "0", "", "");
+            CBlockProgram.Block arrayValueCondition = block(CBlockProgram.Type.IF_COMPARE, "array_value", "==", "6", "", "");
+            arrayValueCondition.getChildren().add(block(CBlockProgram.Type.SET, "array_ok", "1", "", "", ""));
+            arrayBoundsCondition.getChildren().add(arrayValueCondition);
+            arrayDownCondition.getChildren().add(arrayBoundsCondition);
+            arraySumCondition.getChildren().add(arrayDownCondition);
+            arrayLengthCondition.getChildren().add(arraySumCondition);
+            arrayConditions.getChildren().add(arrayLengthCondition);
+            start.getChildren().add(arrayConditions);
             start.getChildren().add(block(CBlockProgram.Type.CLEAR, "GBA_RGB(1, 2, 3)", "", "", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.DRAW_SCENE, project.getStartScene().getId(), "", "", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.RECT, "10", "10", "8", "6", "GBA_RGB(31, 0, 0)"));
@@ -199,6 +248,7 @@ public final class CBlockHarness {
             start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"fs\", fs_state", "", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"tasks\", task_ok", "", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"windows\", window_ok", "", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"arrays\", array_ok", "", "", ""));
             CBlockProgram.Block button = add(program, CBlockProgram.Type.ON_BUTTON_PRESSED, "A", "", "", "", "");
             CBlockProgram.Block result = block(CBlockProgram.Type.CALL_RESULT, "score", "increment_score", "1", "", "");
             result.setCallArguments(Arrays.asList("1")); button.getChildren().add(result);

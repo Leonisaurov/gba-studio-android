@@ -662,6 +662,11 @@ public final class MainActivity extends Activity {
             case ON_BUTTON_PRESSED: block.setValues("A", "", "", "", ""); break;
             case IF_COMPARE: block.setValues("0", "==", "0", "", ""); break;
             case REPEAT: block.setValues("4", "", "", "", ""); break;
+            case ARRAY: block.setValues("items", "16", "", "", ""); break;
+            case ARRAY_SET: block.setValues("items", "index", "value", "", ""); break;
+            case ARRAY_GET: block.setValues("value", "items", "index", "", ""); break;
+            case ARRAY_LENGTH: block.setValues("length", "items", "", "", ""); break;
+            case FOR: block.setValues("index", "0", "10", "1", ""); break;
             case CALL: block.setValues("gba_wait_vblank", "", "", "", ""); break;
             case CALL_RESULT: block.setValues("score", "gba_keys", "", "", ""); break;
             case RETURN: block.setValues("0", "", "", "", ""); break;
@@ -805,6 +810,10 @@ public final class MainActivity extends Activity {
         String a = block.getA(), b = block.getB(), c = block.getC(), d = block.getD(), e = block.getE();
         switch (block.getType()) {
             case VARIABLE: return a + " = " + b;
+            case ARRAY: return a + "[" + b + "]";
+            case ARRAY_SET: return a + "[" + b + "] ← " + c;
+            case ARRAY_GET: return a + " ← " + b + "[" + c + "]";
+            case ARRAY_LENGTH: return a + " ← longitud(" + b + ")";
             case CLEAR: case DRAW_SCENE: case LOG: return block.getType() == CBlockProgram.Type.DRAW_SCENE
                     ? sceneName(a) : block.getType() == CBlockProgram.Type.LOG ? '"' + a + '"' : a;
             case PIXEL: return "(" + a + ", " + b + ") · " + c;
@@ -827,6 +836,7 @@ public final class MainActivity extends Activity {
             case ON_BUTTON_PRESSED: return "cuando cambia de suelto a pulsado: " + a;
             case IF_COMPARE: return a + " " + b + " " + c;
             case REPEAT: return b.isEmpty() ? a + " veces" : a + " · " + b;
+            case FOR: return a + " = " + b + " → " + c + " · paso " + d;
             case CALL: {
                 String callArgs = block.getCallArguments().isEmpty() ? b : String.join(", ", block.getCallArguments());
                 return a + "(" + callArgs + ")";
@@ -1267,6 +1277,10 @@ public final class MainActivity extends Activity {
     private String[] blockFieldLabels(CBlockProgram.Type type) {
         switch (type) {
             case VARIABLE: return new String[]{"Nombre C", "Valor inicial"};
+            case ARRAY: return new String[]{"Nombre C", "Elementos (1–4096)"};
+            case ARRAY_SET: return new String[]{"Array declarado", "Índice", "Valor entero"};
+            case ARRAY_GET: return new String[]{"Variable de destino", "Array declarado", "Índice"};
+            case ARRAY_LENGTH: return new String[]{"Variable de destino", "Array declarado"};
             case CLEAR: return new String[]{"Color (GBA_RGB 0–31)"};
             case DRAW_SCENE: return new String[]{"Escena del proyecto"};
             case PIXEL: return new String[]{"X", "Y", "Color"};
@@ -1279,6 +1293,7 @@ public final class MainActivity extends Activity {
             case ON_BUTTON_PRESSED: return new String[]{"Botón · evento de pulsación única"};
             case IF_COMPARE: return new String[]{"Izquierda", "Comparación", "Derecha"};
             case REPEAT: return new String[]{"Veces"};
+            case FOR: return new String[]{"Variable de índice nueva", "Inicio", "Límite exclusivo", "Paso (+/-)"};
             case RETURN: return new String[]{"Valor o expresión C · vacío para void"};
             case LOG: return new String[]{"Mensaje"};
             default: return new String[0];
@@ -1287,9 +1302,12 @@ public final class MainActivity extends Activity {
 
     private int[] blockFieldSlots(CBlockProgram.Type type) {
         switch (type) {
-            case VARIABLE: return new int[]{0, 1};
+            case VARIABLE: case ARRAY: return new int[]{0, 1};
             case ON_START: return new int[0];
             case CLEAR: case DRAW_SCENE: case REPEAT: case LOG: case RETURN: return new int[]{0};
+            case ARRAY_SET: case ARRAY_GET: return new int[]{0, 1, 2};
+            case ARRAY_LENGTH: return new int[]{0, 1};
+            case FOR: return new int[]{0, 1, 2, 3};
             case PIXEL: case SET: case ADD: return new int[]{0, 1, 2};
             case RECT: case LINE: case TEXT: return new int[]{0, 1, 2, 3, 4};
             case IF_BUTTON: return new int[]{0};
@@ -1505,7 +1523,7 @@ public final class MainActivity extends Activity {
                 + "gba_text(x,y,text,color,scale) · GBA_RGB(r,g,b)\n\n"
                 + "Controles: gba_keys() y las constantes GBA_KEY_A/B, SELECT, START, RIGHT, LEFT, UP, DOWN, R y L.\n"
                 + "Usa gba_wait_vblank() una vez por cuadro o gba_delay(frames).\n\n"
-                + "Incluye malloc/calloc/realloc/free con heap de bloques coalescentes de 63 KiB y métricas gba_heap_free()/gba_heap_largest_free(), funciones básicas de string.h, rand/srand y trazas gba_debug_log()/gba_debug_value(). gba_fs_mount() abre una unidad de archivos SRAM con hasta 32 rutas y 4080 bytes de datos/metadatos; reserva un slot SRAM solo para ese volumen y no lo compartas con gba_save_* mientras esté montado. gba_fs_format() borra el slot elegido. Las escrituras y borrados se guardan con checksum y copia alterna. Ocho tareas cooperativas por cuadro permiten pausar y reanudar callbacks; Bloques C llama gba_tasks_update() automáticamente. Son callbacks, no hilos. El compositor administra cuatro ventanas con foco, apilado, minimizar/restaurar, movimiento, tamaño y callbacks dibujados en orden. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". gba_project_assets.h ofrece gba_draw_project_scene(indice), tiles, escenas, sprites y ciclos; gba_draw_project_tile()/gba_draw_project_sprite() también dibujan recursos sueltos. Usa Pausar, Cuadro y Seguir en mGBA para inspeccionar el avance. Algún archivo .c define game_main(). Solo enteros o punto fijo: sin FPU ni sistema operativo de escritorio.";
+                + "Incluye malloc/calloc/realloc/free con heap de bloques coalescentes de 63 KiB y métricas gba_heap_free()/gba_heap_largest_free(), funciones básicas de string.h, rand/srand y trazas gba_debug_log()/gba_debug_value(). gba_fs_mount() abre una unidad de archivos SRAM con hasta 32 rutas y 4080 bytes de datos/metadatos; reserva un slot SRAM solo para ese volumen y no lo compartas con gba_save_* mientras esté montado. gba_fs_format() borra el slot elegido. Las escrituras y borrados se guardan con checksum y copia alterna. Ocho tareas cooperativas por cuadro permiten pausar y reanudar callbacks; Bloques C llama gba_tasks_update() automáticamente. Son callbacks, no hilos. El compositor administra cuatro ventanas con foco, apilado, minimizar/restaurar, movimiento, tamaño y callbacks dibujados en orden. Bloques C también declara arrays enteros estáticos, protege accesos por índice y ofrece bucles for con paso positivo o negativo. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". gba_project_assets.h ofrece gba_draw_project_scene(indice), tiles, escenas, sprites y ciclos; gba_draw_project_tile()/gba_draw_project_sprite() también dibujan recursos sueltos. Usa Pausar, Cuadro y Seguir en mGBA para inspeccionar el avance. Algún archivo .c define game_main(). Solo enteros o punto fijo: sin FPU ni sistema operativo de escritorio.";
         new AlertDialog.Builder(this).setTitle("Ayuda del SDK GBA")
                 .setMessage(help).setPositiveButton("Cerrar", null).show();
     }
@@ -2921,7 +2939,7 @@ public final class MainActivity extends Activity {
         });
         romCard.addView(romExport);
         romCard.addView(text(project.isCModeEnabled()
-                ? "El código C define por completo esta ROM de 4 MiB. El editor integra TinyCC para ARM7TDMI y el SDK documentado en gba-sdk/README.md; el C generado se verifica en mGBA antes de publicarlo."
+                ? "El código C define por completo esta ROM de 4 MiB. El editor integra TinyCC para ARM7TDMI y el SDK documentado en gba-sdk/README.md; Bloques C incluye arrays enteros con límites seguros y bucles for ascendentes o descendentes. El C generado se verifica en mGBA antes de publicarlo."
                 : "La ROM compila sprites, tiles, colisiones, física de plataformas, menús de elección, eventos condicionales, comparaciones numéricas, tablas enlazadas, guardado SRAM, inventario, equipo, combates de hasta ocho unidades, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
