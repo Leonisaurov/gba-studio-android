@@ -10,9 +10,11 @@ public final class CBlockProgram {
     public static final int MAX_BLOCKS = 512;
     public static final int MAX_DEPTH = 24;
     public static final int MAX_CALL_ARGUMENTS = 16;
+    public static final int MAX_FUNCTION_PARAMETERS = 12;
 
     public enum Type {
         ON_START("Al iniciar el juego", true),
+        FUNCTION("Función reutilizable", true),
         VARIABLE("Variable entera", false),
         CLEAR("Limpiar pantalla", false),
         DRAW_SCENE("Dibujar escena del proyecto", false),
@@ -27,6 +29,8 @@ public final class CBlockProgram {
         IF_COMPARE("Si se cumple comparación", true),
         REPEAT("Repetir N veces", true),
         CALL("Llamar función C/SDK", false),
+        CALL_RESULT("Guardar resultado de función", false),
+        RETURN("Devolver valor", false),
         LOG("Enviar mensaje a consola", false);
 
         public final String label;
@@ -43,6 +47,7 @@ public final class CBlockProgram {
         private String d;
         private String e;
         private final List<String> callArguments = new ArrayList<>();
+        private final List<FunctionParameter> functionParameters = new ArrayList<>();
         private final List<Block> children = new ArrayList<>();
 
         public Block(Type type) { this(UUID.randomUUID().toString(), type, "", "", "", "", ""); }
@@ -69,10 +74,32 @@ public final class CBlockProgram {
             callArguments.clear();
             for (String argument : copy) callArguments.add(value(argument));
         }
+        public List<FunctionParameter> getFunctionParameters() { return Collections.unmodifiableList(functionParameters); }
+        public void setFunctionParameters(List<FunctionParameter> parameters) {
+            List<FunctionParameter> copy = parameters == null ? Collections.emptyList() : new ArrayList<>(parameters);
+            if (copy.size() > MAX_FUNCTION_PARAMETERS) {
+                throw new IllegalArgumentException("Una función visual admite hasta " + MAX_FUNCTION_PARAMETERS + " parámetros.");
+            }
+            functionParameters.clear();
+            functionParameters.addAll(copy);
+        }
         public void setValues(String a, String b, String c, String d, String e) {
             this.a = value(a); this.b = value(b); this.c = value(c); this.d = value(d); this.e = value(e);
         }
         public List<Block> getChildren() { return children; }
+    }
+
+    public static final class FunctionParameter {
+        private final String name;
+        private final String type;
+
+        public FunctionParameter(String name, String type) {
+            this.name = name == null ? "" : name;
+            this.type = type == null ? "int" : type;
+        }
+
+        public String getName() { return name; }
+        public String getType() { return type; }
     }
 
     private final List<Block> blocks = new ArrayList<>();

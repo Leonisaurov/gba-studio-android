@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 18;
+    private static final int FORMAT_VERSION = 19;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
@@ -245,6 +245,14 @@ public final class ProjectCodec {
         json.put("a", block.getA()); json.put("b", block.getB()); json.put("c", block.getC());
         json.put("d", block.getD()); json.put("e", block.getE());
         json.put("arguments", new ArrayList<>(block.getCallArguments()));
+        List<Object> functionParameters = new ArrayList<>();
+        for (CBlockProgram.FunctionParameter parameter : block.getFunctionParameters()) {
+            Map<String, Object> encoded = map();
+            encoded.put("name", parameter.getName());
+            encoded.put("type", parameter.getType());
+            functionParameters.add(encoded);
+        }
+        json.put("functionParameters", functionParameters);
         List<Object> children = new ArrayList<>();
         for (CBlockProgram.Block child : block.getChildren()) children.add(encodeCBlock(child));
         json.put("children", children);
@@ -265,6 +273,13 @@ public final class ProjectCodec {
             callArguments.add((String) argument);
         }
         block.setCallArguments(callArguments);
+        List<CBlockProgram.FunctionParameter> parameters = new ArrayList<>();
+        for (Object rawParameter : array(json.get("functionParameters"))) {
+            Map<String, Object> parameter = object(rawParameter, "parámetro de función");
+            parameters.add(new CBlockProgram.FunctionParameter(
+                    string(parameter.get("name"), ""), string(parameter.get("type"), "int")));
+        }
+        block.setFunctionParameters(parameters);
         for (Object child : array(json.get("children"))) block.getChildren().add(decodeCBlock(child, depth + 1, count));
         if (!type.container && !block.getChildren().isEmpty()) throw new IllegalArgumentException("Este bloque no admite bloques anidados.");
         return block;

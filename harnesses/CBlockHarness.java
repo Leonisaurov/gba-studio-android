@@ -66,13 +66,18 @@ public final class CBlockHarness {
 
         CBlockProgram program = project.getCBlockProgram();
         add(program, CBlockProgram.Type.VARIABLE, "score", "0", "", "", "");
+        CBlockProgram.Block reusable = add(program, CBlockProgram.Type.FUNCTION, "increment_score", "int", "", "", "");
+        reusable.setFunctionParameters(Arrays.asList(new CBlockProgram.FunctionParameter("amount", "int")));
+        reusable.getChildren().add(block(CBlockProgram.Type.ADD, "score", "amount", "", "", ""));
+        reusable.getChildren().add(block(CBlockProgram.Type.RETURN, "score", "", "", "", ""));
         CBlockProgram.Block startup = add(program, CBlockProgram.Type.ON_START, "", "", "", "", "");
         startup.getChildren().add(block(CBlockProgram.Type.CLEAR, "GBA_RGB(1, 2, 3)", "", "", "", ""));
         startup.getChildren().add(block(CBlockProgram.Type.DRAW_SCENE, project.getStartScene().getId(), "", "", "", ""));
         startup.getChildren().add(block(CBlockProgram.Type.RECT, "10", "10", "8", "6", "GBA_RGB(31, 0, 0)"));
         CBlockProgram.Block input = add(program, CBlockProgram.Type.ON_BUTTON_PRESSED, "A", "", "", "", "");
-        input.getChildren().add(new CBlockProgram.Block(CBlockProgram.Type.ADD));
-        input.getChildren().get(0).setValues("score", "1", "", "", "");
+        CBlockProgram.Block resultCall = block(CBlockProgram.Type.CALL_RESULT, "score", "increment_score", "1", "", "");
+        resultCall.setCallArguments(Arrays.asList("1"));
+        input.getChildren().add(resultCall);
         CBlockProgram.Block condition = new CBlockProgram.Block(CBlockProgram.Type.IF_COMPARE);
         condition.setValues("score", ">=", "1", "", "");
         condition.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"score\", score", "", "", ""));
@@ -92,6 +97,9 @@ public final class CBlockHarness {
         check(generated.contains("#include \"steps.h\"") && generated.contains("void game_main(void)")
                         && generated.contains("for (int gba_block_i") && generated.contains("!(previous_keys & GBA_KEY_A)")
                         && generated.contains("if (score >= 1)") && generated.contains("gba_debug_value(\"score\", score);")
+                        && generated.contains("int increment_score(int amount) {")
+                        && generated.contains("score = increment_score(1);")
+                        && generated.contains("return score;")
                         && generated.contains("block_configured(score + 1, GBA_RGB(1, 2, 3), \"puntos, total\", NULL, 7, 'A');")
                         && generated.contains("block_helper();")
                         && generated.contains("gba_text(50, 50, \"Hola, C\""),
@@ -100,8 +108,11 @@ public final class CBlockHarness {
         ProjectCodec codec = new ProjectCodec();
         GameProject restored = codec.decode(codec.encode(project));
         CBlockProgram.Block restoredCall = restored.getCBlockProgram().find(configuredCall.getId());
-        check(restored.isCBlocksEnabled() && restored.getCBlockProgram().getBlocks().size() == 5
+        CBlockProgram.Block restoredFunction = restored.getCBlockProgram().find(reusable.getId());
+        check(restored.isCBlocksEnabled() && restored.getCBlockProgram().getBlocks().size() == 6
                         && restoredCall != null && restoredCall.getCallArguments().equals(configuredCall.getCallArguments())
+                        && restoredFunction != null && restoredFunction.getFunctionParameters().size() == 1
+                        && restoredFunction.getFunctionParameters().get(0).getName().equals("amount")
                         && restored.getCFilesForBuild().get("blocks_generated.c").equals(generated),
                 "El modo visual, los bloques anidados, los recursos y sus expresiones deben conservarse al reabrir el proyecto.");
         check(restored.getCFiles().containsKey("steps.h") && restored.getCFiles().containsKey("steps.c"),
@@ -111,14 +122,14 @@ public final class CBlockHarness {
         CBlockProgram.Block legacyCall = add(legacy.getCBlockProgram(), CBlockProgram.Type.CALL,
                 "legacy_action", "',', GBA_RGB(1, 2, 3)", "", "", "");
         legacy.setCBlocksEnabled(true);
-        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":18", "\"formatVersion\":17")
-                .replace(",\"arguments\":[]", "");
+        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":19", "\"formatVersion\":18")
+                .replace(",\"arguments\":[]", "").replace(",\"functionParameters\":[]", "");
         GameProject restoredLegacy = codec.decode(legacyJson);
         CBlockProgram.Block restoredLegacyCall = restoredLegacy.getCBlockProgram().find(legacyCall.getId());
         check(restoredLegacyCall != null && restoredLegacyCall.getCallArguments().isEmpty()
                         && restoredLegacy.getCFilesForBuild().get("blocks_generated.c")
                         .contains("legacy_action(',', GBA_RGB(1, 2, 3));"),
-                "Los proyectos v17 deben conservar las llamadas C con argumentos almacenados como texto.");
+                "Los proyectos v18 deben conservar las llamadas C con argumentos almacenados como texto.");
 
         CBlockProgram.Block variable = new CBlockProgram.Block(CBlockProgram.Type.VARIABLE);
         variable.setValues("score; bad", "0", "", "", "");
@@ -133,21 +144,35 @@ public final class CBlockHarness {
             Files.createDirectories(output);
             project.getCBlockProgram().clear();
             add(program, CBlockProgram.Type.VARIABLE, "score", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "selected", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "clicked", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "sound_enabled", "0", "", "", "");
+            CBlockProgram.Block increment = add(program, CBlockProgram.Type.FUNCTION, "increment_score", "int", "", "", "");
+            increment.setFunctionParameters(Arrays.asList(new CBlockProgram.FunctionParameter("amount", "int")));
+            increment.getChildren().add(block(CBlockProgram.Type.ADD, "score", "amount", "", "", ""));
+            increment.getChildren().add(block(CBlockProgram.Type.RETURN, "score", "", "", "", ""));
             CBlockProgram.Block start = add(program, CBlockProgram.Type.ON_START, "", "", "", "", "");
             start.getChildren().add(block(CBlockProgram.Type.CLEAR, "GBA_RGB(1, 2, 3)", "", "", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.DRAW_SCENE, project.getStartScene().getId(), "", "", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.RECT, "10", "10", "8", "6", "GBA_RGB(31, 0, 0)"));
+            CBlockProgram.Block window = block(CBlockProgram.Type.CALL, "gba_ui_window", "128, 4, 100, 80, \"TOOLS\"", "", "", "");
+            window.setCallArguments(Arrays.asList("128", "4", "100", "80", "\"TOOLS\"")); start.getChildren().add(window);
             CBlockProgram.Block button = add(program, CBlockProgram.Type.ON_BUTTON_PRESSED, "A", "", "", "", "");
-            button.getChildren().add(new CBlockProgram.Block(CBlockProgram.Type.ADD));
-            button.getChildren().get(0).setValues("score", "1", "", "", "");
-            CBlockProgram.Block compare = new CBlockProgram.Block(CBlockProgram.Type.IF_COMPARE);
-            compare.setValues("score", ">=", "1", "", "");
-            compare.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"score\", score", "", "", ""));
-            button.getChildren().add(compare);
-            add(program, CBlockProgram.Type.TEXT, "50", "50", "Hola, C", "GBA_RGB(31,31,31)", "1");
-            CBlockProgram.Block repeat = add(program, CBlockProgram.Type.REPEAT, "2", "", "", "", "");
-            repeat.getChildren().add(new CBlockProgram.Block(CBlockProgram.Type.CALL));
-            repeat.getChildren().get(0).setValues("block_helper", "", "", "", "");
+            CBlockProgram.Block result = block(CBlockProgram.Type.CALL_RESULT, "score", "increment_score", "1", "", "");
+            result.setCallArguments(Arrays.asList("1")); button.getChildren().add(result);
+            button.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"score\", score", "", "", ""));
+            add(program, CBlockProgram.Type.CALL, "gba_ui_begin_frame", "", "", "", "");
+            CBlockProgram.Block navigate = block(CBlockProgram.Type.CALL_RESULT, "selected", "gba_ui_navigate", "selected, 3", "", "");
+            navigate.setCallArguments(Arrays.asList("selected", "3")); program.getBlocks().add(navigate);
+            CBlockProgram.Block buttonUi = block(CBlockProgram.Type.CALL_RESULT, "clicked", "gba_ui_button", "132, 24, 72, 16, \"TEST\", 1", "", "");
+            buttonUi.setCallArguments(Arrays.asList("132", "24", "72", "16", "\"TEST\"", "1")); program.getBlocks().add(buttonUi);
+            CBlockProgram.Block checkboxUi = block(CBlockProgram.Type.CALL_RESULT, "sound_enabled", "gba_ui_checkbox", "132, 48, \"SOUND\", sound_enabled, 1", "", "");
+            checkboxUi.setCallArguments(Arrays.asList("132", "48", "\"SOUND\"", "sound_enabled", "1")); program.getBlocks().add(checkboxUi);
+            CBlockProgram.Block progressUi = block(CBlockProgram.Type.CALL, "gba_ui_progress_bar", "132, 68, 72, 10, 50, 100", "", "", "");
+            progressUi.setCallArguments(Arrays.asList("132", "68", "72", "10", "50", "100")); program.getBlocks().add(progressUi);
+            add(program, CBlockProgram.Type.CALL, "gba_debug_value", "\"clicked\", clicked", "", "", "");
+            add(program, CBlockProgram.Type.CALL, "gba_debug_value", "\"selection\", selected", "", "", "");
+            add(program, CBlockProgram.Type.CALL, "gba_debug_value", "\"sound\", sound_enabled", "", "", "");
             project.setCBlocksEnabled(true);
             Map<String, String> files = project.getCFilesForBuild();
             Files.writeString(output.resolve("blocks_generated.c"), files.get("blocks_generated.c"), StandardCharsets.UTF_8);

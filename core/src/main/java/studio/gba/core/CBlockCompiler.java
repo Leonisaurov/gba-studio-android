@@ -15,6 +15,9 @@ public final class CBlockCompiler {
             "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register",
             "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
             "union", "unsigned", "void", "volatile", "while", "_Bool", "keys", "previous_keys", "game_main"));
+    private static final Set<String> FUNCTION_TYPES = new HashSet<>(Arrays.asList(
+            "void", "int", "unsigned", "unsigned int", "long", "unsigned long", "uint8_t", "uint16_t", "uint32_t",
+            "int8_t", "int16_t", "int32_t", "bool", "char", "size_t", "const char*", "char*", "void*", "int*", "uint16_t*"));
 
     public String compile(GameProject project) {
         if (project == null) throw new IllegalArgumentException("Falta el proyecto para generar C.");
@@ -22,6 +25,7 @@ public final class CBlockCompiler {
         if (count(program.getBlocks(), 1) > CBlockProgram.MAX_BLOCKS) {
             throw new IllegalArgumentException("El programa supera los 512 bloques permitidos.");
         }
+        java.util.LinkedHashMap<String, FunctionDefinition> functions = collectFunctions(program.getBlocks());
         Set<String> variables = new HashSet<>();
         collectVariables(program.getBlocks(), variables, 1);
         StringBuilder out = new StringBuilder("#include <gba.h>\n#include <gba_project_assets.h>\n\n");
@@ -34,14 +38,26 @@ public final class CBlockCompiler {
         for (BlockVariable variable : collectVariableInitializers(program.getBlocks())) {
             out.append("static int ").append(variable.name).append(" = ").append(expression(variable.initial)).append(";\n");
         }
-        if (!variables.isEmpty()) out.append('\n');
+        out.append("static uint16_t previous_keys;\nstatic uint16_t keys;\n\n");
+        for (FunctionDefinition function : functions.values()) {
+            out.append(function.declaration()).append(";\n");
+        }
+        if (!functions.isEmpty()) out.append('\n');
+        for (FunctionDefinition function : functions.values()) {
+            Set<String> functionVariables = new HashSet<>(variables);
+            functionVariables.addAll(function.parameterNames);
+            out.append(function.declaration()).append(" {\n");
+            emitList(out, function.block.getChildren(), project, functionVariables, functions,
+                    function.returnType, 1, 1, new int[]{0});
+            if (!function.returnType.equals("void")) out.append("    return 0;\n");
+            out.append("}\n\n");
+        }
         out.append("void game_main(void) {\n")
                 .append("    gba_clear(GBA_RGB(0, 0, 0));\n")
-                .append("    uint16_t previous_keys = 0;\n")
-                .append("    uint16_t keys = gba_keys();\n");
+                .append("    keys = gba_keys();\n");
         for (CBlockProgram.Block block : program.getBlocks()) {
             if (block.getType() == CBlockProgram.Type.ON_START) {
-                emitList(out, block.getChildren(), project, variables, 1, 1, new int[]{0});
+                emitList(out, block.getChildren(), project, variables, functions, null, 1, 1, new int[]{0});
             }
         }
         out.append("    for (;;) {\n")
@@ -50,8 +66,8 @@ public final class CBlockCompiler {
                 .append("        keys = gba_keys();\n");
         int[] loopCounter = {0};
         for (CBlockProgram.Block block : program.getBlocks()) {
-            if (block.getType() != CBlockProgram.Type.ON_START) {
-                emitList(out, Collections.singletonList(block), project, variables, 2, 1, loopCounter);
+            if (block.getType() != CBlockProgram.Type.ON_START && block.getType() != CBlockProgram.Type.FUNCTION) {
+                emitList(out, Collections.singletonList(block), project, variables, functions, null, 2, 1, loopCounter);
             }
         }
         out.append("    }\n}\n");
@@ -61,6 +77,66 @@ public final class CBlockCompiler {
     private static final class BlockVariable {
         final String name, initial;
         BlockVariable(String name, String initial) { this.name = name; this.initial = initial; }
+    }
+
+    private static final class FunctionDefinition {
+        final CBlockProgram.Block block;
+        final String name;
+        final String returnType;
+        final List<CBlockProgram.FunctionParameter> parameters;
+        final Set<String> parameterNames = new HashSet<>();
+
+        FunctionDefinition(CBlockProgram.Block block) {
+            this.block = block;
+            this.name = identifier(block.getA(), "nombre de función reutilizable");
+            this.returnType = functionType(block.getB(), true);
+            this.parameters = block.getFunctionParameters();
+            if (parameters.size() > CBlockProgram.MAX_FUNCTION_PARAMETERS) {
+                throw new IllegalArgumentException("La función " + name + " supera los " + CBlockProgram.MAX_FUNCTION_PARAMETERS + " parámetros.");
+            }
+            for (CBlockProgram.FunctionParameter parameter : parameters) {
+                String parameterName = identifier(parameter.getName(), "parámetro de función");
+                String parameterType = functionType(parameter.getType(), false);
+                if (!parameterNames.add(parameterName)) {
+                    throw new IllegalArgumentException("El parámetro '" + parameterName + "' se repite en " + name + ".");
+                }
+                if (parameterType.equals("void")) throw new IllegalArgumentException("Un parámetro de función no puede tener tipo void.");
+            }
+        }
+
+        String declaration() {
+            StringBuilder result = new StringBuilder(returnType).append(' ').append(name).append('(');
+            if (parameters.isEmpty()) result.append("void");
+            for (int i = 0; i < parameters.size(); i++) {
+                if (i > 0) result.append(", ");
+                CBlockProgram.FunctionParameter parameter = parameters.get(i);
+                result.append(functionType(parameter.getType(), false)).append(' ')
+                        .append(identifier(parameter.getName(), "parámetro de función"));
+            }
+            return result.append(')').toString();
+        }
+    }
+
+    private static java.util.LinkedHashMap<String, FunctionDefinition> collectFunctions(List<CBlockProgram.Block> nodes) {
+        java.util.LinkedHashMap<String, FunctionDefinition> result = new java.util.LinkedHashMap<>();
+        for (CBlockProgram.Block block : nodes) {
+            if (block.getType() == CBlockProgram.Type.FUNCTION) {
+                FunctionDefinition function = new FunctionDefinition(block);
+                if (result.put(function.name, function) != null) {
+                    throw new IllegalArgumentException("La función reutilizable '" + function.name + "' está definida más de una vez.");
+                }
+            }
+        }
+        return result;
+    }
+
+    private static String functionType(String value, boolean allowVoid) {
+        String type = value == null || value.trim().isEmpty() ? (allowVoid ? "void" : "int")
+                : value.trim().replaceAll("\\s*\\*\\s*", "*");
+        if (!FUNCTION_TYPES.contains(type) || (!allowVoid && type.equals("void"))) {
+            throw new IllegalArgumentException("Tipo C no admitido en función reutilizable: " + type + ".");
+        }
+        return type;
     }
 
     private static List<BlockVariable> collectVariableInitializers(List<CBlockProgram.Block> nodes) {
@@ -105,7 +181,8 @@ public final class CBlockCompiler {
     }
 
     private static void emitList(StringBuilder out, List<CBlockProgram.Block> blocks, GameProject project,
-                                 Set<String> variables, int indent, int depth, int[] loopCounter) {
+                                 Set<String> variables, java.util.Map<String, FunctionDefinition> functions,
+                                 String returnType, int indent, int depth, int[] loopCounter) {
         if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
         for (CBlockProgram.Block block : blocks) {
             String pad = "    ".repeat(indent);
@@ -113,6 +190,7 @@ public final class CBlockCompiler {
             switch (block.getType()) {
                 case VARIABLE: break;
                 case ON_START: throw new IllegalArgumentException("El bloque Al iniciar debe estar en el nivel principal.");
+                case FUNCTION: throw new IllegalArgumentException("Las funciones reutilizables deben estar en el nivel principal.");
                 case CLEAR: out.append(pad).append("gba_clear(").append(expression(a.isEmpty() ? "GBA_RGB(0, 0, 0)" : a)).append(");\n"); break;
                 case DRAW_SCENE: {
                     int index = sceneIndex(project, a);
@@ -145,14 +223,14 @@ public final class CBlockCompiler {
                 case IF_BUTTON: {
                     if (!isButton(a)) throw new IllegalArgumentException("El botón debe ser A, B, SELECT, START, dirección, R o L.");
                     out.append(pad).append("if (keys & GBA_KEY_").append(a).append(") {\n");
-                    emitList(out, block.getChildren(), project, variables, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
                 case ON_BUTTON_PRESSED: {
                     if (!isButton(a)) throw new IllegalArgumentException("El botón debe ser A, B, SELECT, START, dirección, R o L.");
                     out.append(pad).append("if ((keys & GBA_KEY_").append(a).append(") && !(previous_keys & GBA_KEY_").append(a).append(")) {\n");
-                    emitList(out, block.getChildren(), project, variables, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
@@ -163,7 +241,7 @@ public final class CBlockCompiler {
                     }
                     out.append(pad).append("if (").append(expression(or(a, "0"))).append(' ').append(operator).append(' ')
                             .append(expression(or(c, "0"))).append(") {\n");
-                    emitList(out, block.getChildren(), project, variables, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
@@ -171,26 +249,65 @@ public final class CBlockCompiler {
                     String loop = "gba_block_i" + loopCounter[0]++;
                     out.append(pad).append("for (int ").append(loop).append(" = 0; ").append(loop).append(" < ")
                             .append(expression(or(a, "1"))).append("; ++").append(loop).append(") {\n");
-                    emitList(out, block.getChildren(), project, variables, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
-                case CALL:
-                    out.append(pad).append(identifier(a, "función C")).append('(');
+                case CALL: {
+                    String functionName = identifier(a, "función C");
                     List<String> arguments = block.getCallArguments().isEmpty()
                             ? java.util.Arrays.asList(splitArguments(b)) : block.getCallArguments();
-                    if (arguments.size() > CBlockProgram.MAX_CALL_ARGUMENTS) {
-                        throw new IllegalArgumentException("Una llamada visual admite hasta " + CBlockProgram.MAX_CALL_ARGUMENTS + " argumentos.");
+                    emitFunctionCall(out, pad, functionName, arguments, functions, false);
+                    break;
+                }
+                case CALL_RESULT: {
+                    String destination = identifier(a, "variable de resultado");
+                    if (!variables.contains(destination)) throw new IllegalArgumentException("Declara primero la variable '" + destination + "'.");
+                    String functionName = identifier(b, "función C");
+                    List<String> arguments = block.getCallArguments().isEmpty()
+                            ? java.util.Arrays.asList(splitArguments(c)) : block.getCallArguments();
+                    FunctionDefinition definition = functions.get(functionName);
+                    if (definition != null && definition.returnType.equals("void")) {
+                        throw new IllegalArgumentException("La función '" + functionName + "' no devuelve un valor.");
                     }
-                    for (int i = 0; i < arguments.size(); i++) {
-                        if (i > 0) out.append(", ");
-                        out.append(expression(arguments.get(i)));
+                    out.append(pad).append(destination).append(" = ");
+                    emitFunctionCall(out, "", functionName, arguments, functions, true);
+                    out.append(";\n");
+                    break;
+                }
+                case RETURN:
+                    if (returnType == null) throw new IllegalArgumentException("El bloque Devolver valor solo puede estar dentro de una función reutilizable.");
+                    if (returnType.equals("void")) {
+                        if (!a.trim().isEmpty()) throw new IllegalArgumentException("Una función void no puede devolver un valor.");
+                        out.append(pad).append("return;\n");
+                    } else {
+                        out.append(pad).append("return ").append(expression(or(a, "0"))).append(";\n");
                     }
-                    out.append(");\n"); break;
+                    break;
                 case LOG: out.append(pad).append("gba_debug_log(").append(cString(a)).append(");\n"); break;
                 default: throw new IllegalArgumentException("Tipo de bloque no reconocido.");
             }
         }
+    }
+
+    private static void emitFunctionCall(StringBuilder out, String pad, String functionName,
+                                         List<String> arguments, java.util.Map<String, FunctionDefinition> functions,
+                                         boolean expressionContext) {
+        if (arguments.size() > CBlockProgram.MAX_CALL_ARGUMENTS) {
+            throw new IllegalArgumentException("Una llamada visual admite hasta " + CBlockProgram.MAX_CALL_ARGUMENTS + " argumentos.");
+        }
+        FunctionDefinition definition = functions.get(functionName);
+        if (definition != null && arguments.size() != definition.parameters.size()) {
+            throw new IllegalArgumentException("La función '" + functionName + "' espera " + definition.parameters.size()
+                    + " argumentos y recibió " + arguments.size() + ".");
+        }
+        out.append(pad).append(functionName).append('(');
+        for (int i = 0; i < arguments.size(); i++) {
+            if (i > 0) out.append(", ");
+            out.append(expression(arguments.get(i)));
+        }
+        out.append(')');
+        if (!expressionContext) out.append(";\n");
     }
 
     private static String[] splitArguments(String value) {

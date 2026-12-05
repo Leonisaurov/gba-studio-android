@@ -26,6 +26,35 @@ void game_main(void) {
 - `gba_keys()` returns a bit mask: `GBA_KEY_A`, `GBA_KEY_B`, `GBA_KEY_SELECT`, `GBA_KEY_START`, `GBA_KEY_RIGHT`, `GBA_KEY_LEFT`, `GBA_KEY_UP`, `GBA_KEY_DOWN`, `GBA_KEY_R`, and `GBA_KEY_L`.
 - `gba_wait_vblank()` waits for the next VBlank; `gba_delay(frames)` waits for a number of frames.
 
+## Menus and application interfaces
+
+The SDK includes small, genre-neutral controls for pause screens, launchers, editors, status panels and game menus. Call `gba_ui_begin_frame()` once per frame, after `gba_wait_vblank()`. The pressed-key function reports newly pressed buttons for that frame; `gba_ui_navigate()` wraps an index through a list. Keep the selected index in a project variable so it persists between frames.
+
+```c
+static int sound_enabled = 1;
+static int load_progress = 40;
+static int selected;
+
+void game_main(void) {
+    for (;;) {
+        gba_wait_vblank();
+        gba_ui_begin_frame();
+        selected = gba_ui_navigate(selected, 3);
+        gba_ui_window(12, 12, 216, 136, "SYSTEM MENU");
+        if (gba_ui_button(20, 34, 96, 18, "START", selected == 0)) {
+            /* Start an application or a new game. */
+        }
+        if (gba_ui_checkbox(20, 62, "SOUND", sound_enabled, selected == 1))
+            sound_enabled = !sound_enabled;
+        gba_ui_progress_bar(20, 92, 160, 10, load_progress, 100);
+    }
+}
+```
+
+`gba_ui_current_keys()` returns held buttons and `gba_ui_pressed_keys()` returns rising edges. `gba_ui_button()` returns true on A only while focused. `gba_ui_checkbox()` returns its toggled value, so assign the result back to the state variable. `gba_ui_window()` draws a lightweight frame, title and divider; the scene behind it remains visible. Labels use `gba_ui_label()`, and `gba_ui_separator()` draws a horizontal rule. Keep panels modest in Mode 3 and avoid repainting large pixel areas every frame.
+
+`gba_clear()` and `gba_rect()` use DMA3 for synchronous fills by default. If an application needs DMA3, call `gba_set_dma3_fill_enabled(false)` before custom DMA work; the SDK then uses CPU fills. Re-enable it after the transfer if desired. DMA0–DMA2 remain available to the application.
+
 ## Project artwork
 
 Each C build generates `gba_project_assets.h` from the current project. Include it with `#include <gba_project_assets.h>` to use the atlas tiles, object sprites, scene maps, and initial object placements already drawn in the editor. The header defines count macros, named index macros, and packed source arrays. Each object's base, directional, and walk-frame drawings are exposed separately; identical drawings with the same accent color share ROM data. The exporter supports up to 8,192 sprite poses across the project.

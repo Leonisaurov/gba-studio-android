@@ -5,9 +5,17 @@
 #define GBA_REG_DISPCNT (*(volatile uint16_t*)0x04000000u)
 #define GBA_REG_VCOUNT (*(volatile uint16_t*)0x04000006u)
 #define GBA_REG_KEYINPUT (*(volatile uint16_t*)0x04000130u)
+#define GBA_REG_DMA3_SOURCE (*(volatile uint32_t*)0x040000D4u)
+#define GBA_REG_DMA3_DESTINATION (*(volatile uint32_t*)0x040000D8u)
+#define GBA_REG_DMA3_COUNT (*(volatile uint16_t*)0x040000DCu)
+#define GBA_REG_DMA3_CONTROL (*(volatile uint16_t*)0x040000DEu)
 #define GBA_VRAM ((volatile uint16_t*)0x06000000u)
 #define GBA_ROM_DATA ((volatile uint32_t*)0x083C0000u)
 #define GBA_EWRAM_DATA ((volatile uint32_t*)0x02000000u)
+
+static uint32_t gba_clear_fill;
+static uint16_t gba_rect_dma_fill;
+static bool gba_dma3_fill_enabled = true;
 
 void gba_wait_vblank(void) {
     while (GBA_REG_VCOUNT >= 160) { }
@@ -32,26 +40,53 @@ void gba_camera_follow(int* camera_x, int* camera_y, int target_x, int target_y,
 }
 
 void gba_clear(uint16_t color) {
-    volatile uint32_t* framebuffer = (volatile uint32_t*)GBA_VRAM;
-    uint32_t fill = (uint32_t)color | ((uint32_t)color << 16);
     unsigned i;
-    for (i = 0; i < (GBA_WIDTH * GBA_HEIGHT) / 2; ++i) framebuffer[i] = fill;
+    if (!gba_dma3_fill_enabled) {
+        volatile uint32_t* framebuffer = (volatile uint32_t*)GBA_VRAM;
+        uint32_t fill = (uint32_t)color | ((uint32_t)color << 16);
+        for (i = 0; i < (GBA_WIDTH * GBA_HEIGHT) / 2; ++i) framebuffer[i] = fill;
+        return;
+    }
+    gba_clear_fill = (uint32_t)color | ((uint32_t)color << 16);
+    GBA_REG_DMA3_CONTROL = 0;
+    GBA_REG_DMA3_SOURCE = (uint32_t)(uintptr_t)&gba_clear_fill;
+    GBA_REG_DMA3_DESTINATION = (uint32_t)(uintptr_t)GBA_VRAM;
+    GBA_REG_DMA3_COUNT = (uint16_t)((GBA_WIDTH * GBA_HEIGHT) / 2);
+    GBA_REG_DMA3_CONTROL = 0x8500u;
 }
+
+void gba_set_dma3_fill_enabled(bool enabled) { gba_dma3_fill_enabled = enabled; }
 
 void gba_pixel(int x, int y, uint16_t color) {
     if ((unsigned)x < GBA_WIDTH && (unsigned)y < GBA_HEIGHT) GBA_VRAM[y * GBA_WIDTH + x] = color;
 }
 
 void gba_rect(int x, int y, int width, int height, uint16_t color) {
-    int row, column, left, top, right, bottom;
-    if (width <= 0 || height <= 0) return;
+    int row, left, top, right, bottom;
+    int64_t right_edge, bottom_edge;
+    if (width <= 0 || height <= 0 || x >= GBA_WIDTH || y >= GBA_HEIGHT) return;
+    right_edge = (int64_t)x + width;
+    bottom_edge = (int64_t)y + height;
     left = x < 0 ? 0 : x;
     top = y < 0 ? 0 : y;
-    right = x + width > GBA_WIDTH ? GBA_WIDTH : x + width;
-    bottom = y + height > GBA_HEIGHT ? GBA_HEIGHT : y + height;
+    right = right_edge > GBA_WIDTH ? GBA_WIDTH : (int)right_edge;
+    bottom = bottom_edge > GBA_HEIGHT ? GBA_HEIGHT : (int)bottom_edge;
     if (right <= left || bottom <= top) return;
-    for (row = top; row < bottom; ++row)
-        for (column = left; column < right; ++column) GBA_VRAM[row * GBA_WIDTH + column] = color;
+    for (row = top; row < bottom; ++row) {
+        volatile uint16_t* pixel = GBA_VRAM + row * GBA_WIDTH + left;
+        int count = right - left;
+        if (gba_dma3_fill_enabled) {
+            gba_rect_dma_fill = color;
+            GBA_REG_DMA3_CONTROL = 0;
+            GBA_REG_DMA3_SOURCE = (uint32_t)(uintptr_t)&gba_rect_dma_fill;
+            GBA_REG_DMA3_DESTINATION = (uint32_t)(uintptr_t)pixel;
+            GBA_REG_DMA3_COUNT = (uint16_t)count;
+            GBA_REG_DMA3_CONTROL = 0x8100u;
+        } else {
+            int column;
+            for (column = 0; column < count; ++column) pixel[column] = color;
+        }
+    }
 }
 
 void gba_line(int x0, int y0, int x1, int y1, uint16_t color) {
@@ -130,6 +165,91 @@ void gba_text(int x, int y, const char* text, uint16_t color, unsigned scale) {
         else if (ch == '!') { gba_rect(cursor + 2 * (int)scale, y, scale, 5 * (int)scale, color); gba_rect(cursor + 2 * (int)scale, y + 6 * (int)scale, scale, scale, color); }
         cursor += 6 * (int)scale;
     }
+}
+
+/* Small, input-aware UI primitives for games, launchers, menus and other apps. */
+static uint16_t ui_current_keys;
+static uint16_t ui_previous_keys;
+static uint16_t ui_pressed_keys;
+
+void gba_ui_begin_frame(void) {
+    ui_previous_keys = ui_current_keys;
+    ui_current_keys = gba_keys();
+    ui_pressed_keys = (uint16_t)(ui_current_keys & (uint16_t)~ui_previous_keys);
+}
+
+uint16_t gba_ui_current_keys(void) { return ui_current_keys; }
+uint16_t gba_ui_pressed_keys(void) { return ui_pressed_keys; }
+
+int gba_ui_navigate(int selected, int item_count) {
+    if (item_count <= 0) return -1;
+    if (selected < 0 || selected >= item_count) selected = 0;
+    if (ui_pressed_keys & GBA_KEY_UP) selected = selected == 0 ? item_count - 1 : selected - 1;
+    else if (ui_pressed_keys & GBA_KEY_DOWN) selected = selected + 1 == item_count ? 0 : selected + 1;
+    return selected;
+}
+
+int gba_ui_window(int x, int y, int width, int height, const char* title) {
+    const uint16_t outer = GBA_RGB(3, 5, 11);
+    if (width < 12 || height < 14 || x < 0 || y < 0 || x >= GBA_WIDTH || y >= GBA_HEIGHT
+            || width > GBA_WIDTH - x || height > GBA_HEIGHT - y) return 0;
+    gba_rect(x, y, width, 1, outer);
+    gba_rect(x, y + height - 1, width, 1, outer);
+    gba_rect(x + 1, y + 11, width - 2, 1, GBA_RGB(11, 23, 29));
+    if (title) gba_text(x + 5, y + 3, title, GBA_RGB(26, 31, 25), 1);
+    return 1;
+}
+
+void gba_ui_label(int x, int y, const char* text, uint16_t color, unsigned scale) {
+    if (text) gba_text(x, y, text, color, scale);
+}
+
+int gba_ui_button(int x, int y, int width, int height, const char* label, int focused) {
+    uint16_t edge = focused ? GBA_RGB(21, 31, 19) : GBA_RGB(11, 15, 22);
+    int text_x, text_y;
+    if (width < 8 || height < 8 || x < 0 || y < 0 || x >= GBA_WIDTH || y >= GBA_HEIGHT
+            || width > GBA_WIDTH - x || height > GBA_HEIGHT - y) return 0;
+    gba_rect(x, y, width, 1, edge);
+    gba_rect(x, y + height - 1, width, 1, edge);
+    if (label) {
+        text_x = x + 4;
+        text_y = y + (height - 7) / 2;
+        gba_text(text_x, text_y, label, focused ? GBA_RGB(31, 31, 23) : GBA_RGB(24, 27, 24), 1);
+    }
+    if (!focused) return 0;
+    return (ui_pressed_keys & GBA_KEY_A) ? 1 : 0;
+}
+
+int gba_ui_checkbox(int x, int y, const char* label, int checked, int focused) {
+    const uint16_t edge = focused ? GBA_RGB(21, 31, 19) : GBA_RGB(12, 16, 23);
+    if (x < 0 || y < 0 || x > GBA_WIDTH - 9 || y > GBA_HEIGHT - 9) return checked != 0;
+    gba_rect(x, y, 9, 1, edge);
+    gba_rect(x, y + 8, 9, 1, edge);
+    gba_rect(x, y + 1, 1, 7, edge);
+    gba_rect(x + 8, y + 1, 1, 7, edge);
+    if (checked) {
+        gba_line(x + 2, y + 4, x + 4, y + 6, GBA_RGB(31, 31, 23));
+        gba_line(x + 4, y + 6, x + 7, y + 2, GBA_RGB(31, 31, 23));
+    }
+    if (label) gba_text(x + 13, y + 1, label, focused ? GBA_RGB(31, 31, 23) : GBA_RGB(23, 25, 22), 1);
+    return checked != 0 ^ (focused && (ui_pressed_keys & GBA_KEY_A) != 0);
+}
+
+void gba_ui_separator(int x, int y, int width) {
+    if (width > 0) gba_line(x, y, x + width - 1, y, GBA_RGB(11, 15, 22));
+}
+
+void gba_ui_progress_bar(int x, int y, int width, int height, int value, int maximum) {
+    int inner_width, fill_width;
+    if (width < 4 || height < 4 || x < 0 || y < 0 || x >= GBA_WIDTH || y >= GBA_HEIGHT
+            || width > GBA_WIDTH - x || height > GBA_HEIGHT - y) return;
+    gba_rect(x, y, width, height, GBA_RGB(12, 16, 23));
+    gba_rect(x + 1, y + 1, width - 2, height - 2, GBA_RGB(3, 6, 12));
+    inner_width = width - 4;
+    if (maximum <= 0 || value <= 0) fill_width = 0;
+    else if (value >= maximum) fill_width = inner_width;
+    else fill_width = (int)(((int64_t)value * inner_width) / maximum);
+    if (fill_width > 0) gba_rect(x + 2, y + 2, fill_width, height - 4, GBA_RGB(12, 27, 18));
 }
 
 void gba_blit(int x, int y, int width, int height, const uint16_t* pixels) {

@@ -524,6 +524,12 @@ public final class MainActivity extends Activity {
         CBlockDrag(CBlockProgram.Type type, String blockId) { this.type = type; this.blockId = blockId; }
     }
 
+    private static final class CBlockParameterEditor {
+        final EditText name;
+        final Spinner type;
+        CBlockParameterEditor(EditText name, Spinner type) { this.name = name; this.type = type; }
+    }
+
     private void buildCBlockSection(LinearLayout body, CheckBox enabled) {
         LinearLayout intro = card();
         intro.addView(text("Programa C con bloques", 16, WHITE, true));
@@ -617,8 +623,8 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "El programa admite hasta 512 bloques.", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (type == CBlockProgram.Type.ON_START && cBlockDropTargetId != null) {
-            Toast.makeText(this, "«Al iniciar» debe ir en el programa principal.", Toast.LENGTH_SHORT).show();
+        if ((type == CBlockProgram.Type.ON_START || type == CBlockProgram.Type.FUNCTION) && cBlockDropTargetId != null) {
+            Toast.makeText(this, "«Al iniciar» y «Función reutilizable» deben ir en el programa principal.", Toast.LENGTH_SHORT).show();
             return;
         }
         CBlockProgram.Block block = new CBlockProgram.Block(type);
@@ -635,6 +641,14 @@ public final class MainActivity extends Activity {
         String scene = project.getStartScene() == null ? "" : project.getStartScene().getId();
         switch (block.getType()) {
             case ON_START: block.setValues("", "", "", "", ""); break;
+            case FUNCTION: {
+                int index = 1;
+                for (CBlockProgram.Block existing : project.getCBlockProgram().getBlocks()) {
+                    if (existing.getType() == CBlockProgram.Type.FUNCTION) index++;
+                }
+                block.setValues("custom_function_" + index, "void", "", "", "");
+                break;
+            }
             case VARIABLE: block.setValues("score", "0", "", "", ""); break;
             case CLEAR: block.setValues("GBA_RGB(0, 0, 0)", "", "", "", ""); break;
             case DRAW_SCENE: block.setValues(scene, "", "", "", ""); break;
@@ -649,6 +663,8 @@ public final class MainActivity extends Activity {
             case IF_COMPARE: block.setValues("0", "==", "0", "", ""); break;
             case REPEAT: block.setValues("4", "", "", "", ""); break;
             case CALL: block.setValues("gba_wait_vblank", "", "", "", ""); break;
+            case CALL_RESULT: block.setValues("score", "gba_keys", "", "", ""); break;
+            case RETURN: block.setValues("0", "", "", "", ""); break;
             case LOG: block.setValues("Estado del juego", "", "", "", ""); break;
         }
     }
@@ -740,7 +756,8 @@ public final class MainActivity extends Activity {
             nested.setOnDragListener((view, event) -> handleCBlockDrop(event, block.getId(), null));
             nested.setOnClickListener(v -> { cBlockDropTargetId = block.getId(); renderCBlockWorkspace(); });
             if (block.getChildren().isEmpty()) {
-                TextView placeholder = text("Suelta bloques dentro de esta condición/repetición", 9, MUTED, false);
+                TextView placeholder = text(block.getType() == CBlockProgram.Type.FUNCTION
+                        ? "Suelta aquí los bloques del cuerpo de la función" : "Suelta bloques dentro de este contenedor", 9, MUTED, false);
                 placeholder.setGravity(Gravity.CENTER);
                 nested.addView(placeholder, new LinearLayout.LayoutParams(-1, dp(38)));
             } else {
@@ -771,8 +788,8 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "Elige un bloque contenedor que no esté dentro del bloque que vas a mover.", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (moving.getType() == CBlockProgram.Type.ON_START) {
-            Toast.makeText(this, "«Al iniciar» debe quedarse en el programa principal.", Toast.LENGTH_SHORT).show();
+        if (moving.getType() == CBlockProgram.Type.ON_START || moving.getType() == CBlockProgram.Type.FUNCTION) {
+            Toast.makeText(this, "«Al iniciar» y «Función reutilizable» deben quedarse en el programa principal.", Toast.LENGTH_SHORT).show();
             return;
         }
         if (moving.getId().equals(targetId)) return;
@@ -797,6 +814,15 @@ public final class MainActivity extends Activity {
             case SET: return a + " ← " + b;
             case ADD: return a + " + " + b;
             case ON_START: return "al comienzo, una sola vez";
+            case FUNCTION: {
+                StringBuilder signature = new StringBuilder(b).append(' ').append(a).append('(');
+                for (int i = 0; i < block.getFunctionParameters().size(); i++) {
+                    if (i > 0) signature.append(", ");
+                    CBlockProgram.FunctionParameter parameter = block.getFunctionParameters().get(i);
+                    signature.append(parameter.getType()).append(' ').append(parameter.getName());
+                }
+                return signature.append(')').toString();
+            }
             case IF_BUTTON: return "botón " + a + " está pulsado";
             case ON_BUTTON_PRESSED: return "cuando cambia de suelto a pulsado: " + a;
             case IF_COMPARE: return a + " " + b + " " + c;
@@ -805,6 +831,11 @@ public final class MainActivity extends Activity {
                 String callArgs = block.getCallArguments().isEmpty() ? b : String.join(", ", block.getCallArguments());
                 return a + "(" + callArgs + ")";
             }
+            case CALL_RESULT: {
+                String callArgs = block.getCallArguments().isEmpty() ? c : String.join(", ", block.getCallArguments());
+                return a + " ← " + b + "(" + callArgs + ")";
+            }
+            case RETURN: return "return " + a;
             default: return a + " " + d + " " + e;
         }
     }
@@ -829,8 +860,9 @@ public final class MainActivity extends Activity {
                 if (payload.blockId != null && moving == null) return false;
                 CBlockProgram.Block owner = ownerId == null ? null : program.find(ownerId);
                 if (ownerId != null && (owner == null || !owner.getType().container)) return false;
-                if ((payload.type == CBlockProgram.Type.ON_START || (moving != null && moving.getType() == CBlockProgram.Type.ON_START)) && owner != null) {
-                    Toast.makeText(this, "«Al iniciar» debe ir en el programa principal.", Toast.LENGTH_SHORT).show();
+                if ((payload.type == CBlockProgram.Type.ON_START || payload.type == CBlockProgram.Type.FUNCTION
+                        || (moving != null && (moving.getType() == CBlockProgram.Type.ON_START || moving.getType() == CBlockProgram.Type.FUNCTION))) && owner != null) {
+                    Toast.makeText(this, "«Al iniciar» y «Función reutilizable» deben ir en el programa principal.", Toast.LENGTH_SHORT).show();
                     return false;
                 }
                 if (moving != null && owner != null && containsCBlock(moving, ownerId)) return false;
@@ -860,8 +892,12 @@ public final class MainActivity extends Activity {
     }
 
     private void editCBlock(CBlockProgram.Block block) {
-        if (block.getType() == CBlockProgram.Type.CALL) {
-            editCBlockCall(block);
+        if (block.getType() == CBlockProgram.Type.FUNCTION) {
+            editCBlockFunction(block);
+            return;
+        }
+        if (block.getType() == CBlockProgram.Type.CALL || block.getType() == CBlockProgram.Type.CALL_RESULT) {
+            editCBlockCall(block, block.getType() == CBlockProgram.Type.CALL_RESULT);
             return;
         }
         LinearLayout form = column();
@@ -931,10 +967,118 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
-    private void editCBlockCall(CBlockProgram.Block block) {
+    private void editCBlockFunction(CBlockProgram.Block block) {
         LinearLayout form = column();
         form.setPadding(dp(12), dp(5), dp(12), dp(3));
-        EditText function = editText(block.getA(), "Nombre de la función C");
+        EditText name = editText(block.getA(), "calculate_score");
+        name.setSingleLine(true);
+        form.addView(text("Nombre C", 10, MUTED, true), spaced(0, 0, 0, 2));
+        form.addView(name, spaced(0, 0, 0, 7));
+
+        String[] returnTypes = {"void", "int", "unsigned", "unsigned int", "uint8_t", "uint16_t", "uint32_t",
+                "int8_t", "int16_t", "int32_t", "long", "unsigned long", "bool", "char", "size_t",
+                "const char*", "char*", "void*", "int*", "uint16_t*"};
+        Spinner returnType = new Spinner(this);
+        returnType.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, returnTypes));
+        returnType.setSelection(Math.max(0, java.util.Arrays.asList(returnTypes).indexOf(block.getB())));
+        form.addView(text("Tipo que devuelve", 10, MUTED, true), spaced(0, 0, 0, 2));
+        form.addView(returnType, spaced(0, 0, 0, 7));
+        form.addView(text("Los parámetros pasan datos a esta función. Usa el bloque «Devolver valor» dentro del cuerpo para regresar un resultado.", 10, MUTED, false), spaced(0, 0, 0, 6));
+
+        LinearLayout parameterPanel = column();
+        parameterPanel.setPadding(dp(8), dp(7), dp(8), dp(4));
+        parameterPanel.setBackground(drawable(0xFF191629, 1));
+        form.addView(parameterPanel, spaced(0, 0, 0, 6));
+        String[] parameterTypes = {"int", "unsigned", "unsigned int", "uint8_t", "uint16_t", "uint32_t",
+                "int8_t", "int16_t", "int32_t", "long", "unsigned long", "bool", "char", "size_t",
+                "const char*", "char*", "void*", "int*", "uint16_t*"};
+        List<CBlockParameterEditor> parameters = new ArrayList<>();
+        for (CBlockProgram.FunctionParameter parameter : block.getFunctionParameters()) {
+            EditText input = editText(parameter.getName(), "parameter_" + (parameters.size() + 1));
+            input.setSingleLine(true);
+            Spinner type = new Spinner(this);
+            type.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, parameterTypes));
+            type.setSelection(Math.max(0, java.util.Arrays.asList(parameterTypes).indexOf(parameter.getType())));
+            parameters.add(new CBlockParameterEditor(input, type));
+        }
+        Runnable[] renderParameters = new Runnable[1];
+        renderParameters[0] = () -> {
+            parameterPanel.removeAllViews();
+            parameterPanel.addView(text(parameters.isEmpty() ? "Sin parámetros" : "Parámetros · " + parameters.size() + "/" + CBlockProgram.MAX_FUNCTION_PARAMETERS,
+                    10, ACCENT, true), spaced(0, 0, 0, 4));
+            for (int i = 0; i < parameters.size(); i++) {
+                final int index = i;
+                CBlockParameterEditor parameter = parameters.get(i);
+                LinearLayout row = row();
+                if (parameter.type.getParent() instanceof ViewGroup) ((ViewGroup) parameter.type.getParent()).removeView(parameter.type);
+                if (parameter.name.getParent() instanceof ViewGroup) ((ViewGroup) parameter.name.getParent()).removeView(parameter.name);
+                row.addView(parameter.type, new LinearLayout.LayoutParams(dp(114), dp(42)));
+                LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, dp(42), 1);
+                nameParams.leftMargin = dp(4);
+                row.addView(parameter.name, nameParams);
+                TextView remove = actionButton("×", false);
+                remove.setOnClickListener(v -> { parameters.remove(index); renderParameters[0].run(); });
+                LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(dp(38), dp(42));
+                removeParams.leftMargin = dp(4);
+                row.addView(remove, removeParams);
+                parameterPanel.addView(row, spaced(0, 0, 0, 4));
+            }
+        };
+        renderParameters[0].run();
+        TextView addParameter = actionButton("＋ Añadir parámetro", false);
+        addParameter.setOnClickListener(v -> {
+            if (parameters.size() >= CBlockProgram.MAX_FUNCTION_PARAMETERS) {
+                Toast.makeText(this, "Una función visual admite hasta 12 parámetros.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            EditText input = editText("parameter_" + (parameters.size() + 1), "Nombre del parámetro");
+            input.setSingleLine(true);
+            Spinner type = new Spinner(this);
+            type.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, parameterTypes));
+            parameters.add(new CBlockParameterEditor(input, type));
+            renderParameters[0].run();
+        });
+        form.addView(addParameter, spaced(0, 0, 0, 2));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Función reutilizable")
+                .setMessage("La función queda disponible en el catálogo de llamadas y se compila junto con tu programa.")
+                .setView(scroll).setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String functionName = name.getText().toString().trim();
+            if (!functionName.matches("[A-Za-z_][A-Za-z0-9_]{0,31}")) {
+                Toast.makeText(this, "Usa un identificador C válido para la función.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            List<CBlockProgram.FunctionParameter> saved = new ArrayList<>();
+            java.util.HashSet<String> parameterNames = new java.util.HashSet<>();
+            for (CBlockParameterEditor parameter : parameters) {
+                String parameterName = parameter.name.getText().toString().trim();
+                if (!parameterName.matches("[A-Za-z_][A-Za-z0-9_]{0,31}") || !parameterNames.add(parameterName)) {
+                    Toast.makeText(this, "Cada parámetro necesita un nombre C válido y único.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                saved.add(new CBlockProgram.FunctionParameter(parameterName, String.valueOf(parameter.type.getSelectedItem())));
+            }
+            block.setValues(functionName, String.valueOf(returnType.getSelectedItem()), "", "", "");
+            block.setFunctionParameters(saved);
+            persistProject(); renderCBlockWorkspace(); dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
+    private void editCBlockCall(CBlockProgram.Block block, boolean result) {
+        LinearLayout form = column();
+        form.setPadding(dp(12), dp(5), dp(12), dp(3));
+        EditText destination = result ? editText(block.getA(), "Variable de destino") : null;
+        if (result) {
+            destination.setSingleLine(true);
+            form.addView(text("Guardar el resultado en una variable declarada", 10, MUTED, true), spaced(0, 0, 0, 2));
+            form.addView(destination, spaced(0, 0, 0, 6));
+        }
+        String initialFunction = result ? block.getB() : block.getA();
+        String initialTextArguments = result ? block.getC() : block.getB();
+        EditText function = editText(initialFunction, "Nombre de la función C");
         function.setSingleLine(true);
         form.addView(text("Función C", 10, MUTED, true), spaced(0, 0, 0, 2));
         form.addView(function, spaced(0, 0, 0, 6));
@@ -956,7 +1100,7 @@ public final class MainActivity extends Activity {
         int selected = 0;
         for (int i = 1; i < options.size(); i++) {
             CBlockFunctionSignature candidate = CBlockFunctionSignature.parse(options.get(i));
-            if (candidate != null && candidate.getName().equals(block.getA())) { selected = i; break; }
+            if (candidate != null && candidate.getName().equals(initialFunction)) { selected = i; break; }
         }
         picker.setSelection(selected);
         form.addView(text("Catálogo · selecciona una firma y verás cada parámetro", 10, MUTED, true), spaced(0, 0, 0, 2));
@@ -970,18 +1114,18 @@ public final class MainActivity extends Activity {
         List<String> initialArguments;
         try {
             initialArguments = block.getCallArguments().isEmpty()
-                    ? CBlockFunctionSignature.splitArguments(block.getB())
+                    ? CBlockFunctionSignature.splitArguments(initialTextArguments)
                     : new ArrayList<>(block.getCallArguments());
         } catch (IllegalArgumentException malformedLegacyArguments) {
             initialArguments = new ArrayList<>();
         }
         final List<String> savedArguments = new ArrayList<>(initialArguments);
         final Map<String, List<String>> argumentsByFunction = new LinkedHashMap<>();
-        if (!block.getA().isEmpty()) argumentsByFunction.put(block.getA(), new ArrayList<>(initialArguments));
+        if (!initialFunction.isEmpty()) argumentsByFunction.put(initialFunction, new ArrayList<>(initialArguments));
         final List<EditText> argumentInputs = new ArrayList<>();
         final List<Boolean> optionalInputs = new ArrayList<>();
-        final CBlockFunctionSignature[] displayedSignature = {findCBlockSignature(byName, block.getA())};
-        final String[] displayedFunction = {block.getA()};
+        final CBlockFunctionSignature[] displayedSignature = {findCBlockSignature(byName, initialFunction)};
+        final String[] displayedFunction = {initialFunction};
         final boolean[] rendering = {false};
         final int[] fixedArgumentCount = {0};
 
@@ -1100,7 +1244,8 @@ public final class MainActivity extends Activity {
                         if (i > 0) legacy.append(", ");
                         legacy.append(values.get(i));
                     }
-                    block.setValues(functionName, legacy.toString(), "", "", "");
+                    if (result) block.setValues(destination.getText().toString().trim(), functionName, legacy.toString(), "", "");
+                    else block.setValues(functionName, legacy.toString(), "", "", "");
                     block.setCallArguments(values);
                     persistProject(); renderCBlockWorkspace();
                 }).show();
@@ -1134,6 +1279,7 @@ public final class MainActivity extends Activity {
             case ON_BUTTON_PRESSED: return new String[]{"Botón · evento de pulsación única"};
             case IF_COMPARE: return new String[]{"Izquierda", "Comparación", "Derecha"};
             case REPEAT: return new String[]{"Veces"};
+            case RETURN: return new String[]{"Valor o expresión C · vacío para void"};
             case LOG: return new String[]{"Mensaje"};
             default: return new String[0];
         }
@@ -1143,7 +1289,7 @@ public final class MainActivity extends Activity {
         switch (type) {
             case VARIABLE: return new int[]{0, 1};
             case ON_START: return new int[0];
-            case CLEAR: case DRAW_SCENE: case REPEAT: case LOG: return new int[]{0};
+            case CLEAR: case DRAW_SCENE: case REPEAT: case LOG: case RETURN: return new int[]{0};
             case PIXEL: case SET: case ADD: return new int[]{0, 1, 2};
             case RECT: case LINE: case TEXT: return new int[]{0, 1, 2, 3, 4};
             case IF_BUTTON: return new int[]{0};
@@ -1168,6 +1314,17 @@ public final class MainActivity extends Activity {
         try {
             functions.putAll(CCompletionEngine.extractFunctionSignatures(studio.gba.core.GbaCProjectAssets.generate(project).header));
         } catch (RuntimeException ignored) { }
+        for (CBlockProgram.Block block : project.getCBlockProgram().getBlocks()) {
+            if (block.getType() != CBlockProgram.Type.FUNCTION || block.getA().trim().isEmpty()) continue;
+            StringBuilder signature = new StringBuilder(block.getA()).append('(');
+            if (block.getFunctionParameters().isEmpty()) signature.append("void");
+            for (int i = 0; i < block.getFunctionParameters().size(); i++) {
+                if (i > 0) signature.append(", ");
+                CBlockProgram.FunctionParameter parameter = block.getFunctionParameters().get(i);
+                signature.append(parameter.getType()).append(' ').append(parameter.getName());
+            }
+            functions.put(block.getA(), signature.append(')').toString());
+        }
         return new ArrayList<>(functions.values());
     }
 

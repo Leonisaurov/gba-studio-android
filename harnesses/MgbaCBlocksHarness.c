@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <mgba/core/core.h>
+#include <mgba/core/log.h>
 #include <mgba/gba/core.h>
 #include <mgba-util/vfs.h>
 
@@ -9,16 +10,40 @@
 #define DEBUG_SEQUENCE 0x0203FBFCu
 #define DEBUG_SLOTS 0x0203FC00u
 
+static void discard_mgba_log(struct mLogger* logger, int category, enum mLogLevel level,
+        const char* format, va_list args) {
+    (void)logger; (void)category; (void)level; (void)format; (void)args;
+}
+
+static int has_debug_value(struct mCore* core, uint32_t sequence, const char* expected) {
+    uint32_t count = sequence < 15u ? sequence : 15u;
+    for (uint32_t offset = 0; offset < count; ++offset) {
+        uint32_t current = sequence - offset;
+        uint32_t slot = DEBUG_SLOTS + (current % 15u) * 64u;
+        char message[60] = {0};
+        for (unsigned i = 0; i < sizeof(message) - 1; ++i) {
+            message[i] = (char)core->busRead8(core, slot + 4u + i);
+            if (!message[i]) break;
+        }
+        if (strcmp(message, expected) == 0) return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) { fprintf(stderr, "Uso: MgbaCBlocksHarness bloques.gba\n"); return 2; }
     struct mCore* core = GBACoreCreate();
     if (!core) return 1;
+    static struct mLogger quietLogger = {discard_mgba_log, NULL};
     core->opts.useBios = false;
     core->opts.skipBios = true;
     core->opts.audioBuffers = 2048;
+    core->opts.logLevel = 0;
     mCoreInitConfig(core, "gba-studio-c-blocks-test");
     mCoreConfigLoadDefaults(&core->config, &core->opts);
+    mCoreConfigSetIntValue(&core->config, "logLevel", 0);
     if (!core->init(core)) return 1;
+    mLogSetDefaultLogger(&quietLogger);
     mCoreLoadForeignConfig(core, &core->config);
     uint32_t pixels[WIDTH * HEIGHT] = {0};
     core->setVideoBuffer(core, (color_t*) pixels, WIDTH);
@@ -30,28 +55,51 @@ int main(int argc, char** argv) {
     core->reset(core);
     for (int i = 0; i < 60; ++i) core->runFrame(core);
     uint32_t background = pixels[0];
-    if (pixels[12 * WIDTH + 12] == background) {
-        unsigned changed = 0; unsigned first = 0;
-        for (unsigned i = 0; i < WIDTH * HEIGHT; ++i) if (pixels[i] != background) { if (!changed) first = i; changed++; }
-        int32_t pc = -1; core->readRegister(core, "pc", &pc);
-        fprintf(stderr, "El bloque de rectángulo no dibujó en la pantalla de mGBA (bg=%08x pixel=%08x changed=%u first=%u pc=%08x mode=%04x).\n",
-                background, pixels[12 * WIDTH + 12], changed, first, (unsigned)pc, core->busRead16(core, 0x04000000));
+    uint16_t rectanglePixel = core->busRead16(core, 0x06000000u + (12u * WIDTH + 12u) * 2u);
+    if (rectanglePixel != 31u) {
+        fprintf(stderr, "El SDK no escribió el rectángulo de prueba en VRAM (color=%04x).\n", rectanglePixel);
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    if (!core->busRead16(core, 0x06000000u + (4u * WIDTH + 128u) * 2u)
+            || !core->busRead16(core, 0x06000000u + (24u * WIDTH + 132u) * 2u)) {
+        fprintf(stderr, "El SDK no dibujó la ventana y el botón del menú C en mGBA.\n");
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    if (core->busRead16(core, 0x06000000u + (70u * WIDTH + 134u) * 2u) != (12u | (27u << 5) | (18u << 10))) {
+        fprintf(stderr, "La barra de progreso no dibujó su valor en mGBA.\n");
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
     core->setKeys(core, 1u << 0);
     for (int i = 0; i < 3; ++i) core->runFrame(core);
     uint32_t sequence = core->busRead32(core, DEBUG_SEQUENCE);
-    uint32_t slot = DEBUG_SLOTS + (sequence % 15u) * 64u;
-    char debug[60] = {0};
-    for (unsigned i = 0; i < sizeof(debug) - 1; ++i) {
-        debug[i] = (char) core->busRead8(core, slot + 4u + i);
-        if (!debug[i]) break;
+    if (!has_debug_value(core, sequence, "score=1") || !has_debug_value(core, sequence, "clicked=1")
+            || !has_debug_value(core, sequence, "sound=1")) {
+        for (uint32_t offset = 0; offset < sequence && offset < 15u; ++offset) {
+            uint32_t current = sequence - offset;
+            uint32_t slot = DEBUG_SLOTS + (current % 15u) * 64u;
+            char message[60] = {0};
+            for (unsigned i = 0; i < sizeof(message) - 1; ++i) {
+                message[i] = (char)core->busRead8(core, slot + 4u + i);
+                if (!message[i]) break;
+            }
+            fprintf(stderr, "  trace %u: %s\n", current, message);
+        }
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
-    if (!sequence || strcmp(debug, "score=1") != 0) {
-        fprintf(stderr, "La condición/bloque de entrada no llegó al SDK C: sequence=%u mensaje=%s\n", sequence, debug);
+    if (core->busRead16(core, 0x06000000u + (54u * WIDTH + 136u) * 2u) != (31u | (31u << 5) | (23u << 10))) {
+        fprintf(stderr, "La casilla de verificación no cambió al pulsar A en mGBA.\n");
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    core->setKeys(core, 0);
+    for (int i = 0; i < 2; ++i) core->runFrame(core);
+    core->setKeys(core, 1u << 7);
+    for (int i = 0; i < 3; ++i) core->runFrame(core);
+    sequence = core->busRead32(core, DEBUG_SEQUENCE);
+    if (!has_debug_value(core, sequence, "selection=1")) {
+        fprintf(stderr, "La navegación vertical del SDK no movió la selección en mGBA: sequence=%u\n", sequence);
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
     mCoreConfigDeinit(&core->config); core->deinit(core);
-    printf("MgbaCBlocksHarness: OK background=%08x debug=%s\n", background, debug);
+    printf("MgbaCBlocksHarness: OK background=%08x funciones C y controles UI ejecutados\n", background);
     return 0;
 }
