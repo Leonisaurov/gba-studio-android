@@ -62,10 +62,10 @@ int main(int argc, char** argv) {
         sequence = core->busRead32(core, DEBUG_SEQUENCE);
         if (has_debug_value(core, sequence, "heap=1") && has_debug_value(core, sequence, "fs=1")
                 && has_debug_value(core, sequence, "tasks=1") && has_debug_value(core, sequence, "windows=1")
-                && has_debug_value(core, sequence, "arrays=1")) break;
+                && has_debug_value(core, sequence, "arrays=1") && has_debug_value(core, sequence, "structs=1")) break;
     }
     if (warmupFrames == 60) {
-        fprintf(stderr, "El arnés no pudo iniciar el heap, el volumen SRAM, las tareas, las ventanas o los arrays: sequence=%u\n", sequence);
+        fprintf(stderr, "El arnés no pudo iniciar el heap, el volumen SRAM, las tareas, las ventanas, arrays o estructuras: sequence=%u\n", sequence);
         for (uint32_t offset = 0; offset < sequence && offset < 15u; ++offset) {
             uint32_t current = sequence - offset;
             uint32_t slot = DEBUG_SLOTS + (current % 15u) * 64u;
@@ -131,13 +131,13 @@ int main(int argc, char** argv) {
         sequence = core->busRead32(core, DEBUG_SEQUENCE);
         if (has_debug_value(core, sequence, "heap=1") && has_debug_value(core, sequence, "fs=2")
                 && has_debug_value(core, sequence, "tasks=1") && has_debug_value(core, sequence, "windows=1")
-                && has_debug_value(core, sequence, "arrays=1")) break;
+                && has_debug_value(core, sequence, "arrays=1") && has_debug_value(core, sequence, "structs=1")) break;
     }
     if (warmupFrames == 60) {
         fprintf(stderr, "El heap o los archivos SRAM no se recuperaron tras reiniciar la aplicación: sequence=%u\n", sequence);
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
     mCoreConfigDeinit(&core->config); core->deinit(core);
-    printf("MgbaCBlocksHarness: OK background=%08x funciones C, arrays con límites, for ascendente/descendente, tareas, heap, VFS SRAM, ventanas y controles UI ejecutados\n", background);
+    printf("MgbaCBlocksHarness: OK background=%08x funciones C, arrays, estructuras, for ascendente/descendente, tareas, heap, VFS SRAM, ventanas y controles UI ejecutados\n", background);
     return 0;
 }

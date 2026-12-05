@@ -120,6 +120,13 @@ public final class CBlockHarness {
         startup.getChildren().add(block(CBlockProgram.Type.ARRAY, "values", "4", "", "", ""));
         startup.getChildren().add(block(CBlockProgram.Type.ARRAY_SET, "values", "2", "5", "", ""));
         startup.getChildren().add(block(CBlockProgram.Type.ARRAY_GET, "score", "values", "2", "", ""));
+        CBlockProgram.Block vector = block(CBlockProgram.Type.STRUCT, "Vector", "", "", "", "");
+        vector.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int", "x", "", "", ""));
+        vector.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int16_t", "y", "", "", ""));
+        startup.getChildren().add(vector);
+        startup.getChildren().add(block(CBlockProgram.Type.STRUCT_VARIABLE, "position", "Vector", "", "", ""));
+        startup.getChildren().add(block(CBlockProgram.Type.STRUCT_SET, "position", "x", "12", "", ""));
+        startup.getChildren().add(block(CBlockProgram.Type.STRUCT_GET, "score", "position", "x", "", ""));
         CBlockProgram.Block forLoop = block(CBlockProgram.Type.FOR, "index", "0", "3", "1", "");
         forLoop.getChildren().add(block(CBlockProgram.Type.ADD, "score", "index", "", "", ""));
         startup.getChildren().add(forLoop);
@@ -136,6 +143,11 @@ public final class CBlockHarness {
                         && generated.contains("block_helper();")
                         && generated.contains("static int values[4];")
                         && generated.contains("values[gba_array_index_")
+                        && generated.contains("struct Vector {")
+                        && generated.contains("int16_t y;")
+                        && generated.contains("static struct Vector position;")
+                        && generated.contains("position.x = 12;")
+                        && generated.contains("score = (int)position.x;")
                         && generated.contains("for (int index = 0, gba_for_step_")
                         && generated.contains("index < gba_for_limit_")
                         && generated.contains("gba_text(50, 50, \"Hola, C\""),
@@ -153,6 +165,23 @@ public final class CBlockHarness {
                 "El modo visual, los bloques anidados, los recursos y sus expresiones deben conservarse al reabrir el proyecto.");
         check(restored.getCFiles().containsKey("steps.h") && restored.getCFiles().containsKey("steps.c"),
                 "Los módulos C se conservan como parte del mismo proyecto interoperable.");
+
+        GameProject arrayVersion20 = GameProject.blank("Array v20");
+        arrayVersion20.getCBlockProgram().getBlocks().add(block(CBlockProgram.Type.ARRAY, "inventory", "8", "", "", ""));
+        arrayVersion20.setCBlocksEnabled(true);
+        GameProject restoredV20Arrays = codec.decode(codec.encode(arrayVersion20).replace("\"formatVersion\":21", "\"formatVersion\":20"));
+        check(restoredV20Arrays.getCFilesForBuild().get("blocks_generated.c").contains("static int inventory[8];"),
+                "Los proyectos v20 con arrays deben seguir abriendo al añadir estructuras en v21.");
+        GameProject duplicateFields = GameProject.blank("Campo repetido");
+        CBlockProgram.Block duplicateType = block(CBlockProgram.Type.STRUCT, "Item", "", "", "", "");
+        duplicateType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int", "value", "", "", ""));
+        duplicateType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "uint8_t", "value", "", "", ""));
+        duplicateFields.getCBlockProgram().getBlocks().add(duplicateType);
+        duplicateFields.setCBlocksEnabled(true);
+        boolean rejectsDuplicateFields = false;
+        try { duplicateFields.getCFilesForBuild(); }
+        catch (IllegalArgumentException expected) { rejectsDuplicateFields = true; }
+        check(rejectsDuplicateFields, "Una estructura visual debe rechazar campos repetidos antes de generar C.");
 
         GameProject legacy = GameProject.blank("Bloques previos");
         CBlockProgram.Block legacyCall = add(legacy.getCBlockProgram(), CBlockProgram.Type.CALL,
@@ -198,7 +227,13 @@ public final class CBlockHarness {
             add(program, CBlockProgram.Type.VARIABLE, "array_down", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "array_invalid", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "array_ok", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "struct_health", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "struct_lives", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "struct_ok", "0", "", "", "");
             add(program, CBlockProgram.Type.ARRAY, "samples", "4", "", "", "");
+            CBlockProgram.Block stateType = add(program, CBlockProgram.Type.STRUCT, "PlayerState", "", "", "", "");
+            stateType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int16_t", "health", "", "", ""));
+            stateType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "uint8_t", "lives", "", "", ""));
             CBlockProgram.Block increment = add(program, CBlockProgram.Type.FUNCTION, "increment_score", "int", "", "", "");
             increment.setFunctionParameters(Arrays.asList(new CBlockProgram.FunctionParameter("amount", "int")));
             increment.getChildren().add(block(CBlockProgram.Type.ADD, "score", "amount", "", "", ""));
@@ -206,6 +241,15 @@ public final class CBlockHarness {
             CBlockProgram.Block start = add(program, CBlockProgram.Type.ON_START, "", "", "", "", "");
             CBlockProgram.Block windowTest = block(CBlockProgram.Type.CALL_RESULT, "window_ok", "block_window_test", "", "", "");
             windowTest.setCallArguments(java.util.Collections.emptyList()); start.getChildren().add(windowTest);
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_VARIABLE, "player_state", "PlayerState", "", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_SET, "player_state", "health", "80", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_SET, "player_state", "lives", "3", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_GET, "struct_health", "player_state", "health", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_GET, "struct_lives", "player_state", "lives", "", ""));
+            CBlockProgram.Block healthCondition = block(CBlockProgram.Type.IF_COMPARE, "struct_health", "==", "80", "", "");
+            CBlockProgram.Block livesCondition = block(CBlockProgram.Type.IF_COMPARE, "struct_lives", "==", "3", "", "");
+            livesCondition.getChildren().add(block(CBlockProgram.Type.SET, "struct_ok", "1", "", "", ""));
+            healthCondition.getChildren().add(livesCondition); start.getChildren().add(healthCondition);
             start.getChildren().add(block(CBlockProgram.Type.ARRAY_SET, "samples", "1", "42", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.ARRAY_GET, "array_initial", "samples", "1", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.ARRAY_LENGTH, "array_length", "samples", "", "", ""));
@@ -249,6 +293,7 @@ public final class CBlockHarness {
             start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"tasks\", task_ok", "", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"windows\", window_ok", "", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"arrays\", array_ok", "", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"structs\", struct_ok", "", "", ""));
             CBlockProgram.Block button = add(program, CBlockProgram.Type.ON_BUTTON_PRESSED, "A", "", "", "", "");
             CBlockProgram.Block result = block(CBlockProgram.Type.CALL_RESULT, "score", "increment_score", "1", "", "");
             result.setCallArguments(Arrays.asList("1")); button.getChildren().add(result);

@@ -2,7 +2,7 @@
 
 ## Módulos
 
-`core` es Java estándar y no depende de Android. `GameProject` contiene escenas, objetos, eventos, tablas de datos, archivos C y el grafo visual C. `ProjectCodec` guarda el formato JSON v20 `.gba-project` y sigue abriendo versiones anteriores. `ProjectValidator` revisa los límites del proyecto.
+`core` es Java estándar y no depende de Android. `GameProject` contiene escenas, objetos, eventos, tablas de datos, archivos C y el grafo visual C. `ProjectCodec` guarda el formato JSON v21 `.gba-project` y sigue abriendo versiones anteriores. `ProjectValidator` revisa los límites del proyecto.
 
 `GbaRomExporter` escribe el encabezado GBA, inserta el runtime ARM7TDMI generado desde `core/src/main/gba/engine.c` y serializa hasta 64 escenas. El runtime dibuja el mapa de tiles, mueve el primer héroe con la cruceta, bloquea el paso en tiles sólidos/plataformas, muestra diálogos, ejecuta eventos de botón e interacción y cambia de escena. Las 128 entidades activas se alojan en EWRAM para conservar libre la pila pequeña de IWRAM. Los objetos y tiles llevan píxeles 8×8 4bpp con transparencia.
 
@@ -23,6 +23,8 @@ En 0.37.0 el heap del SDK C pasa de bump allocation a una lista de bloques aline
 En 0.38.0 el SDK añade un administrador de hasta cuatro ventanas con IDs no reutilizados mientras están activas, foco y orden z, ocultación/restauración, cierre, movimiento y redimensionado limitados a 240×160. `gba_window_render()` toma una instantánea del árbol y dibuja de abajo arriba: limpia una sola pantalla Mode 3 y después pinta marcos y callbacks, sin framebuffer extra. Los callbacks reciben su rectángulo de contenido y foco; el código de dibujo debe respetar esos límites porque la GBA no tiene un recorte por ventana. `MgbaCBlocksHarness` ejecuta solapamiento, ciclo de foco, ocultación, restitución, redimensionado, límites y cierre en una ROM C.
 
 En 0.39.0 `CBlockProgram` añade arrays `int` estáticos (1–4.096 elementos por array, 8.192 elementos acumulados) y bloques para leer, escribir y consultar su longitud. El compilador fija la longitud al generar C y comprueba cada índice antes de acceder; una lectura fuera de rango produce cero y una escritura no modifica memoria. El bloque `for` declara un índice local, evalúa inicio/paso/límite al entrar, usa límite exclusivo y permite dirección ascendente o descendente; paso cero salta el cuerpo. El formato de proyecto v20 guarda estos nuevos tipos y la decodificación conserva proyectos v19 y v18.
+
+En 0.40.0 los bloques C pueden definir tipos `struct` de hasta 32 campos numéricos (`int`, enteros de 8/16 bits, `unsigned` y `bool`), crear instancias, escribir campos y copiarlos a variables. Se permiten 64 tipos, 128 instancias y 32 KiB estimados para su almacenamiento estático. El compilador exige tipos y nombres válidos, rechaza campos duplicados y resuelve cada campo antes de emitir C. El JSON v21 conserva los nuevos bloques; la decodificación sigue aceptando v20/v19.
 
 `UpdateChecker` consulta los releases y tags públicos de GitHub. El workflow `android-release.yml` compila y publica un APK para cada tag `vMAJOR.MINOR.PATCH`; obtiene el submódulo de mGBA y compila el runtime GBA con NDK LLVM.
 

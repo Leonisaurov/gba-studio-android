@@ -27,11 +27,18 @@ public final class CBlockCompiler {
         }
         java.util.LinkedHashMap<String, FunctionDefinition> functions = collectFunctions(program.getBlocks());
         java.util.LinkedHashMap<String, Integer> arrays = collectArrays(program.getBlocks(), 1);
+        java.util.LinkedHashMap<String, StructDefinition> structures = collectStructures(program.getBlocks(), 1);
+        java.util.LinkedHashMap<String, String> structureVariables = collectStructureVariables(program.getBlocks(), structures, 1);
         Set<String> variables = new HashSet<>();
         collectVariables(program.getBlocks(), variables, 1);
         for (String array : arrays.keySet()) {
             if (variables.contains(array) || functions.containsKey(array)) {
                 throw new IllegalArgumentException("El nombre '" + array + "' ya se usa como variable o función.");
+            }
+        }
+        for (String instance : structureVariables.keySet()) {
+            if (variables.contains(instance) || arrays.containsKey(instance) || functions.containsKey(instance)) {
+                throw new IllegalArgumentException("El nombre '" + instance + "' ya se usa como variable, array o función.");
             }
         }
         StringBuilder out = new StringBuilder("#include <gba.h>\n#include <gba_project_assets.h>\n#include <stdlib.h>\n\n");
@@ -41,6 +48,18 @@ public final class CBlockCompiler {
             }
         }
         if (project.getCFiles().keySet().stream().anyMatch(name -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".h"))) out.append('\n');
+        for (StructDefinition structure : structures.values()) {
+            out.append("struct ").append(structure.name).append(" {\n");
+            for (java.util.Map.Entry<String, String> field : structure.fields.entrySet()) {
+                out.append("    ").append(field.getValue()).append(' ').append(field.getKey()).append(";\n");
+            }
+            out.append("};\n");
+        }
+        if (!structures.isEmpty()) out.append('\n');
+        for (java.util.Map.Entry<String, String> instance : structureVariables.entrySet()) {
+            out.append("static struct ").append(instance.getValue()).append(' ').append(instance.getKey()).append(";\n");
+        }
+        if (!structureVariables.isEmpty()) out.append('\n');
         for (java.util.Map.Entry<String, Integer> array : arrays.entrySet()) {
             out.append("static int ").append(array.getKey()).append('[').append(array.getValue()).append("];\n");
         }
@@ -57,7 +76,7 @@ public final class CBlockCompiler {
             Set<String> functionVariables = new HashSet<>(variables);
             functionVariables.addAll(function.parameterNames);
             out.append(function.declaration()).append(" {\n");
-            emitList(out, function.block.getChildren(), project, functionVariables, functions, arrays,
+            emitList(out, function.block.getChildren(), project, functionVariables, functions, arrays, structures, structureVariables,
                     function.returnType, 1, 1, new int[]{0});
             if (!function.returnType.equals("void")) out.append("    return 0;\n");
             out.append("}\n\n");
@@ -67,7 +86,8 @@ public final class CBlockCompiler {
                 .append("    keys = gba_keys();\n");
         for (CBlockProgram.Block block : program.getBlocks()) {
             if (block.getType() == CBlockProgram.Type.ON_START) {
-                emitList(out, block.getChildren(), project, variables, functions, arrays, null, 1, 1, new int[]{0});
+                emitList(out, block.getChildren(), project, variables, functions, arrays, structures, structureVariables,
+                        null, 1, 1, new int[]{0});
             }
         }
         out.append("    for (;;) {\n")
@@ -78,7 +98,8 @@ public final class CBlockCompiler {
         int[] loopCounter = {0};
         for (CBlockProgram.Block block : program.getBlocks()) {
             if (block.getType() != CBlockProgram.Type.ON_START && block.getType() != CBlockProgram.Type.FUNCTION) {
-                emitList(out, Collections.singletonList(block), project, variables, functions, arrays, null, 2, 1, loopCounter);
+                emitList(out, Collections.singletonList(block), project, variables, functions, arrays, structures,
+                        structureVariables, null, 2, 1, loopCounter);
             }
         }
         out.append("    }\n}\n");
@@ -88,6 +109,81 @@ public final class CBlockCompiler {
     private static final class BlockVariable {
         final String name, initial;
         BlockVariable(String name, String initial) { this.name = name; this.initial = initial; }
+    }
+
+    private static final class StructDefinition {
+        final String name;
+        final java.util.LinkedHashMap<String, String> fields = new java.util.LinkedHashMap<>();
+        StructDefinition(String name) { this.name = name; }
+    }
+
+    private static java.util.LinkedHashMap<String, StructDefinition> collectStructures(List<CBlockProgram.Block> nodes, int depth) {
+        if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
+        java.util.LinkedHashMap<String, StructDefinition> result = new java.util.LinkedHashMap<>();
+        collectStructures(nodes, result, depth);
+        if (result.size() > 64) throw new IllegalArgumentException("El programa supera las 64 estructuras visuales.");
+        return result;
+    }
+
+    private static void collectStructures(List<CBlockProgram.Block> nodes,
+                                          java.util.Map<String, StructDefinition> result, int depth) {
+        if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
+        for (CBlockProgram.Block block : nodes) {
+            if (block.getType() == CBlockProgram.Type.STRUCT) {
+                String name = identifier(block.getA(), "nombre de estructura");
+                StructDefinition structure = new StructDefinition(name);
+                if (result.putIfAbsent(name, structure) != null) {
+                    throw new IllegalArgumentException("La estructura '" + name + "' está definida más de una vez.");
+                }
+                for (CBlockProgram.Block field : block.getChildren()) {
+                    if (field.getType() != CBlockProgram.Type.STRUCT_FIELD || !field.getChildren().isEmpty()) {
+                        throw new IllegalArgumentException("Dentro de '" + name + "' solo se admiten bloques Campo de estructura.");
+                    }
+                    String type = field.getA().trim().isEmpty() ? "int" : field.getA().trim();
+                    if (!Arrays.asList("int", "unsigned", "unsigned int", "int8_t", "uint8_t", "int16_t", "uint16_t", "bool", "char").contains(type)) {
+                        throw new IllegalArgumentException("Tipo de campo no admitido en '" + name + "': " + type + ".");
+                    }
+                    String fieldName = identifier(field.getB(), "nombre de campo");
+                    if (structure.fields.putIfAbsent(fieldName, type) != null) {
+                        throw new IllegalArgumentException("El campo '" + fieldName + "' se repite en '" + name + "'.");
+                    }
+                    if (structure.fields.size() > 32) throw new IllegalArgumentException("La estructura '" + name + "' supera los 32 campos.");
+                }
+                if (structure.fields.isEmpty()) throw new IllegalArgumentException("La estructura '" + name + "' necesita al menos un campo.");
+            } else if (block.getType() == CBlockProgram.Type.STRUCT_FIELD) {
+                throw new IllegalArgumentException("El campo '" + block.getB() + "' debe estar dentro de una estructura.");
+            } else {
+                collectStructures(block.getChildren(), result, depth + 1);
+            }
+        }
+    }
+
+    private static java.util.LinkedHashMap<String, String> collectStructureVariables(List<CBlockProgram.Block> nodes,
+                                                                                      java.util.Map<String, StructDefinition> structures,
+                                                                                      int depth) {
+        if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
+        java.util.LinkedHashMap<String, String> result = new java.util.LinkedHashMap<>();
+        collectStructureVariables(nodes, structures, result, depth);
+        if (result.size() > 128) throw new IllegalArgumentException("El programa supera las 128 instancias de estructura.");
+        int estimatedBytes = 0;
+        for (String type : result.values()) estimatedBytes += structures.get(type).fields.size() * 4;
+        if (estimatedBytes > 32768) throw new IllegalArgumentException("Las instancias de estructura superan los 32 KiB de datos reservados.");
+        return result;
+    }
+
+    private static void collectStructureVariables(List<CBlockProgram.Block> nodes,
+                                                  java.util.Map<String, StructDefinition> structures,
+                                                  java.util.Map<String, String> result, int depth) {
+        if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
+        for (CBlockProgram.Block block : nodes) {
+            if (block.getType() == CBlockProgram.Type.STRUCT_VARIABLE) {
+                String name = identifier(block.getA(), "nombre de instancia");
+                String type = identifier(block.getB(), "tipo de instancia");
+                if (!structures.containsKey(type)) throw new IllegalArgumentException("Define primero la estructura '" + type + "'.");
+                if (result.putIfAbsent(name, type) != null) throw new IllegalArgumentException("La instancia '" + name + "' está declarada más de una vez.");
+            }
+            collectStructureVariables(block.getChildren(), structures, result, depth + 1);
+        }
     }
 
     private static java.util.LinkedHashMap<String, Integer> collectArrays(List<CBlockProgram.Block> nodes, int depth) {
@@ -225,14 +321,16 @@ public final class CBlockCompiler {
 
     private static void emitList(StringBuilder out, List<CBlockProgram.Block> blocks, GameProject project,
                                  Set<String> variables, java.util.Map<String, FunctionDefinition> functions,
-                                 java.util.Map<String, Integer> arrays, String returnType,
+                                 java.util.Map<String, Integer> arrays,
+                                 java.util.Map<String, StructDefinition> structures,
+                                 java.util.Map<String, String> structureVariables, String returnType,
                                  int indent, int depth, int[] loopCounter) {
         if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
         for (CBlockProgram.Block block : blocks) {
             String pad = "    ".repeat(indent);
             String a = block.getA(), b = block.getB(), c = block.getC(), d = block.getD(), e = block.getE();
             switch (block.getType()) {
-                case VARIABLE: case ARRAY: break;
+                case VARIABLE: case ARRAY: case STRUCT: case STRUCT_FIELD: case STRUCT_VARIABLE: break;
                 case ON_START: throw new IllegalArgumentException("El bloque Al iniciar debe estar en el nivel principal.");
                 case FUNCTION: throw new IllegalArgumentException("Las funciones reutilizables deben estar en el nivel principal.");
                 case CLEAR: out.append(pad).append("gba_clear(").append(expression(a.isEmpty() ? "GBA_RGB(0, 0, 0)" : a)).append(");\n"); break;
@@ -296,17 +394,42 @@ public final class CBlockCompiler {
                     out.append(pad).append(destination).append(" = ").append(length).append(";\n");
                     break;
                 }
+                case STRUCT_SET: {
+                    String instance = identifier(a, "instancia de estructura");
+                    String field = identifier(b, "campo de estructura");
+                    String type = structureVariables.get(instance);
+                    StructDefinition structure = type == null ? null : structures.get(type);
+                    if (structure == null) throw new IllegalArgumentException("Declara primero la instancia '" + instance + "'.");
+                    if (!structure.fields.containsKey(field)) throw new IllegalArgumentException("La estructura '" + type + "' no tiene el campo '" + field + "'.");
+                    out.append(pad).append(instance).append('.').append(field).append(" = ")
+                            .append(expression(or(c, "0"))).append(";\n");
+                    break;
+                }
+                case STRUCT_GET: {
+                    String destination = identifier(a, "variable de destino");
+                    String instance = identifier(b, "instancia de estructura");
+                    String field = identifier(c, "campo de estructura");
+                    String type = structureVariables.get(instance);
+                    StructDefinition structure = type == null ? null : structures.get(type);
+                    if (!variables.contains(destination)) throw new IllegalArgumentException("Declara primero la variable '" + destination + "'.");
+                    if (structure == null) throw new IllegalArgumentException("Declara primero la instancia '" + instance + "'.");
+                    if (!structure.fields.containsKey(field)) throw new IllegalArgumentException("La estructura '" + type + "' no tiene el campo '" + field + "'.");
+                    out.append(pad).append(destination).append(" = (int)").append(instance).append('.').append(field).append(";\n");
+                    break;
+                }
                 case IF_BUTTON: {
                     if (!isButton(a)) throw new IllegalArgumentException("El botón debe ser A, B, SELECT, START, dirección, R o L.");
                     out.append(pad).append("if (keys & GBA_KEY_").append(a).append(") {\n");
-                    emitList(out, block.getChildren(), project, variables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, arrays, structures,
+                            structureVariables, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
                 case ON_BUTTON_PRESSED: {
                     if (!isButton(a)) throw new IllegalArgumentException("El botón debe ser A, B, SELECT, START, dirección, R o L.");
                     out.append(pad).append("if ((keys & GBA_KEY_").append(a).append(") && !(previous_keys & GBA_KEY_").append(a).append(")) {\n");
-                    emitList(out, block.getChildren(), project, variables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, arrays, structures,
+                            structureVariables, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
@@ -317,7 +440,8 @@ public final class CBlockCompiler {
                     }
                     out.append(pad).append("if (").append(expression(or(a, "0"))).append(' ').append(operator).append(' ')
                             .append(expression(or(c, "0"))).append(") {\n");
-                    emitList(out, block.getChildren(), project, variables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, variables, functions, arrays, structures,
+                            structureVariables, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
@@ -327,7 +451,8 @@ public final class CBlockCompiler {
                             .append(expression(or(a, "1"))).append("; ++").append(loop).append(") {\n");
                     Set<String> loopVariables = new HashSet<>(variables);
                     loopVariables.add(loop);
-                    emitList(out, block.getChildren(), project, loopVariables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, loopVariables, functions, arrays, structures,
+                            structureVariables, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
@@ -348,7 +473,8 @@ public final class CBlockCompiler {
                             .append(step).append(" != 0 && (").append(step).append(" > 0 ? ").append(index).append(" < ")
                             .append(limit).append(" : ").append(index).append(" > ")
                             .append(limit).append("); ").append(index).append(" += ").append(step).append(") {\n");
-                    emitList(out, block.getChildren(), project, loopVariables, functions, arrays, returnType, indent + 1, depth + 1, loopCounter);
+                    emitList(out, block.getChildren(), project, loopVariables, functions, arrays, structures,
+                            structureVariables, returnType, indent + 1, depth + 1, loopCounter);
                     out.append(pad).append("}\n");
                     break;
                 }
