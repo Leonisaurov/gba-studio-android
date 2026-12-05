@@ -99,6 +99,16 @@ public final class ProjectHarness {
         expandedRestored.setMapSize(30, 20);
         check(expandedRestored.getTileAt(4, 12) == 2 && expandedRestored.getTileAt(29, 19) == 0,
                 "Al reducir el mundo, conserva la zona superpuesta y descarta el exterior.");
+        expanded.setMapSize(120, 80);
+        expanded.setTileAt(119, 79, 4);
+        GameScene maximumRestored = codec.decode(codec.encode(expandedProject)).getStartScene();
+        check(maximumRestored.getMapWidth() == 120 && maximumRestored.getMapHeight() == 80
+                        && maximumRestored.getTileAt(119, 79) == 4,
+                "El mundo máximo 120×80 y su última celda sobreviven al guardado del proyecto.");
+        boolean rejectsOversizedMap = false;
+        try { maximumRestored.setMapSize(121, 80); }
+        catch (IllegalArgumentException expected) { rejectsOversizedMap = true; }
+        check(rejectsOversizedMap, "El proyecto rechaza dimensiones fuera de la capacidad exportada.");
         GameScene scene = restored.getStartScene();
         check(scene != null && scene.getObjects().size() == 1, "El kit prepara un personaje editable.");
         GameObject restoredHero = scene.getObjects().get(0);

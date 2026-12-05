@@ -55,15 +55,17 @@ public final class CProjectAssetsHarness {
                         && empty.source.contains("void gba_draw_project_scene(unsigned scene_index)"),
                 "Un proyecto sin gráficos debe producir arrays válidos y contar cero recursos.");
 
-        project.getStartScene().setMapSize(60, 40);
-        project.getStartScene().setTileAt(56, 38, 1);
-        project.getStartScene().setTileAt(59, 39, 1);
+        project.getStartScene().setMapSize(120, 80);
+        project.getStartScene().setTileAt(110, 75, 1);
+        project.getStartScene().setTileAt(119, 79, 1);
         assets = GbaCProjectAssets.generate(project);
-        check(assets.header.contains("#define GBA_PROJECT_MAP_WIDTH 60u")
-                        && assets.header.contains("#define GBA_PROJECT_MAP_HEIGHT 40u")
+        check(assets.header.contains("#define GBA_PROJECT_MAP_WIDTH 120u")
+                        && assets.header.contains("#define GBA_PROJECT_MAP_HEIGHT 80u")
+                        && assets.header.contains("#define GBA_PROJECT_MAX_MAP_WIDTH 120u")
+                        && assets.header.contains("#define GBA_PROJECT_MAX_MAP_HEIGHT 80u")
                         && assets.header.contains("void gba_draw_project_scene_camera(unsigned scene_index, int camera_x, int camera_y);"),
                 "El SDK C expone las dimensiones reales y el renderer desplazable del mundo.");
-        check(assets.source.contains("{56,38,1}") && assets.source.contains("{59,39,1}")
+        check(assets.source.contains("{110,75,1}") && assets.source.contains("{119,79,1}")
                         && assets.source.contains("gba_project_scene_width")
                         && assets.source.contains("gba_project_scene_height")
                         && assets.source.contains("int max_x = (int)scene->mapWidth * 8 - GBA_WIDTH"),

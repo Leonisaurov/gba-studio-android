@@ -15,8 +15,8 @@
 #define MAX_WALK_FRAMES 2
 #define DIRECTION_ANIMATION_DIRECTIONS 3
 #define DIRECTION_ANIMATION_RECORD_SIZE (DIRECTION_ANIMATION_DIRECTIONS * MAX_WALK_FRAMES * 32)
-#define TILE_MAP_W 60
-#define TILE_MAP_H 40
+#define TILE_MAP_W 120
+#define TILE_MAP_H 80
 #define TILE_MAP_CELLS (TILE_MAP_W * TILE_MAP_H)
 #define GBA_ROM_GAME ((const struct GameData*) 0x08010000u)
 #define RUNTIME_OBJECT_MEMORY 0x02000000u
@@ -180,7 +180,12 @@ struct GameData {
 
 typedef char RomObjectLayoutMustBe216Bytes[(sizeof(struct RomObject) == 216) ? 1 : -1];
 typedef char SceneEventLayoutMustBe1040Bytes[(sizeof(struct SceneEvent) == 1040) ? 1 : -1];
-typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 63596) ? 1 : -1];
+typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 70796) ? 1 : -1];
+
+static const uint8_t* directionalAnimationData(const struct GameData* game) {
+    return (const uint8_t*) game + 8u + MAX_TILES * sizeof(struct TileData)
+            + (unsigned) game->sceneCount * sizeof(struct SceneData);
+}
 
 struct RuntimeValue {
     uint32_t keyHash;
@@ -317,7 +322,7 @@ static void drawObject(const struct GameData* game, const struct SceneObject* ob
         if (direction >= 0 && (object->directionWalkFrameMask & (1u << direction)) != 0) {
             unsigned frameOffset = (unsigned) object->directionAnimationIndex * DIRECTION_ANIMATION_RECORD_SIZE
                     + ((unsigned) direction * MAX_WALK_FRAMES + object->animationFrame - 1u) * 32u;
-            sprite = (const uint8_t*) (game + 1) + frameOffset;
+            sprite = directionalAnimationData(game) + frameOffset;
             flip = 0;
         } else if (!customDirection && object->animationFrame <= object->walkFrameCount) {
             sprite = object->walkFrames[object->animationFrame - 1u];

@@ -36,7 +36,6 @@ public final class GbaRomExporter {
     public static final int TILE_MAP_OFFSET = TRANSITIONS_OFFSET + MAX_TRANSITIONS * TRANSITION_SIZE;
     public static final int EVENTS_OFFSET = TILE_MAP_OFFSET + GameScene.MAX_TILE_MAP_CELLS;
     public static final int SCENES_OFFSET = 8 + MAX_TILES * TILE_DATA_SIZE;
-    private static final int GAME_DATA_SIZE = SCENES_OFFSET + MAX_SCENES * SCENE_STRIDE;
     private static final byte[] NINTENDO_LOGO = hex(
             "24 FF AE 51 69 9A A2 21 3D 84 82 0A 84 E4 09 AD " +
             "11 24 8B 98 C0 81 7F 21 A3 52 BE 19 93 09 CE 20 " +
@@ -165,8 +164,32 @@ public final class GbaRomExporter {
         int sum = 0;
         for (int i = 0xA0; i <= 0xBD; i++) sum = (sum + (rom[i] & 0xFF)) & 0xFF;
         if (sum != 0xE7) issues.add("La suma de comprobación del encabezado no coincide.");
-        if (rom.length < GAME_DATA_OFFSET + GAME_DATA_SIZE) issues.add("La ROM no reserva espacio para las escenas del juego.");
-        if (rom.length > GAME_DATA_OFFSET && (rom[GAME_DATA_OFFSET] & 0xFF) == 0) issues.add("No hay escenas serializadas en la ROM.");
+        if (rom.length < GAME_DATA_OFFSET + SCENES_OFFSET + 2) {
+            issues.add("La ROM no reserva espacio para el encabezado de escenas.");
+        } else {
+            int sceneCount = read16(rom, GAME_DATA_OFFSET);
+            if (sceneCount == 0 || sceneCount > MAX_SCENES) {
+                issues.add("La ROM no contiene entre 1 y 64 escenas válidas.");
+            } else {
+                long sceneDataEnd = (long) GAME_DATA_OFFSET + SCENES_OFFSET + (long) sceneCount * SCENE_STRIDE;
+                if (rom.length < sceneDataEnd) {
+                    issues.add("La ROM no reserva espacio para todas las escenas declaradas.");
+                } else {
+                    int animatedObjects = 0;
+                    for (int scene = 0; scene < sceneCount; scene++) {
+                        int sceneOffset = GAME_DATA_OFFSET + SCENES_OFFSET + scene * SCENE_STRIDE;
+                        int objectCount = Math.min(MAX_OBJECTS, read16(rom, sceneOffset + 2));
+                        for (int object = 0; object < objectCount; object++) {
+                            int flags = read16(rom, sceneOffset + SCENE_HEADER_SIZE + object * OBJECT_SIZE + 22);
+                            if ((flags & 0x0070) != 0) animatedObjects++;
+                        }
+                    }
+                    if (rom.length < sceneDataEnd + (long) animatedObjects * DIRECTION_ANIMATION_RECORD_SIZE) {
+                        issues.add("La ROM no reserva espacio para todos los fotogramas direccionales.");
+                    }
+                }
+            }
+        }
         return issues;
     }
 
@@ -296,7 +319,7 @@ public final class GbaRomExporter {
     }
 
     private static void writeDirectionalAnimations(byte[] rom, List<GameScene> scenes) {
-        int offset = GAME_DATA_OFFSET + GAME_DATA_SIZE;
+        int offset = GAME_DATA_OFFSET + SCENES_OFFSET + scenes.size() * SCENE_STRIDE;
         for (GameScene scene : scenes) {
             for (GameObject object : scene.getObjects()) {
                 if (!hasDirectionalAnimation(object)) continue;
@@ -309,7 +332,8 @@ public final class GbaRomExporter {
                     writeSprite(rom, offset, second);
                     offset += 32;
                 }
-                if (offset > GAME_DATA_OFFSET + GAME_DATA_SIZE + DIRECTION_ANIMATION_RECORD_SIZE * 256) {
+                if (offset > rom.length || offset > GAME_DATA_OFFSET + SCENES_OFFSET
+                        + scenes.size() * SCENE_STRIDE + DIRECTION_ANIMATION_RECORD_SIZE * 256) {
                     throw new IllegalArgumentException("Los ciclos direccionales superan el espacio reservado en la ROM.");
                 }
             }
@@ -321,7 +345,7 @@ public final class GbaRomExporter {
         for (GameScene scene : scenes) for (GameObject object : scene.getObjects()) {
             if (hasDirectionalAnimation(object)) animatedObjects++;
         }
-        long required = (long) GAME_DATA_OFFSET + GAME_DATA_SIZE
+        long required = (long) GAME_DATA_OFFSET + SCENES_OFFSET + (long) scenes.size() * SCENE_STRIDE
                 + (long) animatedObjects * DIRECTION_ANIMATION_RECORD_SIZE;
         int size = MIN_ROM_SIZE;
         while (size < required && size < 32 * 1024 * 1024) size <<= 1;
@@ -1015,6 +1039,10 @@ public final class GbaRomExporter {
         target[offset + 1] = (byte) (value >>> 8);
         target[offset + 2] = (byte) (value >>> 16);
         target[offset + 3] = (byte) (value >>> 24);
+    }
+
+    private static int read16(byte[] source, int offset) {
+        return (source[offset] & 0xFF) | ((source[offset + 1] & 0xFF) << 8);
     }
 
     private static int read32(byte[] source, int offset) {

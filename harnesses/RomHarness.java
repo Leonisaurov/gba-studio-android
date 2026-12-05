@@ -172,7 +172,7 @@ public final class RomHarness {
         int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET;
         int objectBase = sceneBase + GbaRomExporter.SCENE_HEADER_SIZE;
         int animationOffset = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET
-                + GbaRomExporter.MAX_SCENES * GbaRomExporter.SCENE_STRIDE;
+                + GbaRomExporter.SCENE_STRIDE;
         check((read16(rom, objectBase + 22) & (1 << 5)) != 0
                         && (rom[animationOffset + 64] & 0xFF) == 0x44
                         && (rom[animationOffset + 96] & 0xFF) == 0x55,
@@ -218,7 +218,7 @@ public final class RomHarness {
     private static byte[] largeMapRom(GbaRomExporter exporter) {
         GameProject project = GameProject.blank("Large Map Camera Test");
         GameScene scene = project.getStartScene();
-        scene.setMapSize(60, 40);
+        scene.setMapSize(120, 80);
         GameObject hero = GameObject.create(GameObject.Kind.HERO, 8, 72);
         hero.setSpeed(8);
         hero.setSpritePixels("1".repeat(64));
@@ -228,16 +228,18 @@ public final class RomHarness {
         landmark.setSpritePixels("C".repeat(64));
         landmark.setSolid(false);
         project.getTiles().add(landmark);
-        scene.setTileAt(56, 38, 1);
-        scene.setTileAt(59, 39, 1);
+        scene.setTileAt(110, 75, 1);
+        scene.setTileAt(119, 79, 1);
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de mundo grande debe pasar su autovalidación.");
         int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET;
         int mapBase = sceneBase + GbaRomExporter.TILE_MAP_OFFSET;
-        check(read16(rom, sceneBase + 8) == 60 && read16(rom, sceneBase + 10) == 40,
-                "El encabezado de escena exporta el tamaño real del mapa 60×40.");
-        check((rom[mapBase + 39 * GameScene.MAX_TILE_MAP_WIDTH + 59] & 0xFF) == 1,
+        check(read16(rom, sceneBase + 8) == 120 && read16(rom, sceneBase + 10) == 80,
+                "El encabezado de escena exporta el tamaño real del mapa 120×80.");
+        check((rom[mapBase + 79 * GameScene.MAX_TILE_MAP_WIDTH + 119] & 0xFF) == 1,
                 "La ROM coloca el tile de la esquina inferior derecha con stride máximo.");
+        check(rom.length == GbaRomExporter.MIN_ROM_SIZE,
+                "Un proyecto de una escena conserva una ROM mínima aunque su mapa use el tamaño máximo.");
         return rom;
     }
 

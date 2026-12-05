@@ -45,16 +45,16 @@ int main(int argc, char** argv) {
     runFrames(core, 8);
     uint32_t background = pixels[0];
     core->setKeys(core, 1u << 4); /* Right: cruzar el mundo más allá del primer viewport. */
-    runFrames(core, 450);
+    runFrames(core, 1200);
     core->setKeys(core, 1u << 7); /* Down: llevar la cámara al límite vertical. */
-    runFrames(core, 450);
+    runFrames(core, 1200);
     core->setKeys(core, 0);
     runFrames(core, 2);
 
     int heroX = (int16_t) core->busRead16(core, HERO_X);
     int heroY = (int16_t) core->busRead16(core, HERO_Y);
-    if (heroX != 464 || heroY != 304) {
-        fprintf(stderr, "El héroe no alcanzó los límites del mapa 60×40 (x=%d y=%d).\n", heroX, heroY);
+    if (heroX != 944 || heroY != 624) {
+        fprintf(stderr, "El héroe no alcanzó los límites del mapa 120×80 (x=%d y=%d).\n", heroX, heroY);
         closeCore(core);
         return 1;
     }
@@ -63,12 +63,12 @@ int main(int argc, char** argv) {
         closeCore(core);
         return 1;
     }
-    if (pixels[144 * WIDTH + 208] == background) {
-        fprintf(stderr, "El tile de referencia en el mundo no se desplazó a la vista de cámara esperada.\n");
+    if (pixels[120 * WIDTH + 160] == background) {
+        fprintf(stderr, "El tile no llegó a (160,120) tras limitar la cámara al mapa (x=%d y=%d).\n", heroX, heroY);
         closeCore(core);
         return 1;
     }
     closeCore(core);
-    puts("MgbaLargeMapHarness: OK — mundo 60×40, colisión de límites y cámara horizontal/vertical en mGBA.");
+    puts("MgbaLargeMapHarness: OK — mundo 120×80, colisión de límites y cámara horizontal/vertical en mGBA.");
     return 0;
 }

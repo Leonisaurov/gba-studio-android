@@ -939,12 +939,13 @@ public final class MainActivity extends Activity {
     }
 
     private void showMapSizePicker(GameScene scene) {
-        String[] sizes = {"30 × 20 · una pantalla", "40 × 30 · mundo mediano", "60 × 40 · mundo grande"};
+        String[] sizes = {"30 × 20 · una pantalla", "40 × 30 · mundo mediano", "60 × 40 · mundo grande",
+                "80 × 60 · mundo extenso", "120 × 80 · mundo máximo"};
         new AlertDialog.Builder(this).setTitle("Tamaño del mapa")
                 .setMessage("La cámara sigue al héroe durante el juego. Al reducir un mapa se conserva su esquina superior izquierda.")
                 .setItems(sizes, (dialog, which) -> {
-                    int width = which == 0 ? 30 : which == 1 ? 40 : 60;
-                    int height = which == 0 ? 20 : which == 1 ? 30 : 40;
+                    int width = which == 0 ? 30 : which == 1 ? 40 : which == 2 ? 60 : which == 3 ? 80 : 120;
+                    int height = which == 0 ? 20 : which == 1 ? 30 : which == 2 ? 40 : which == 3 ? 60 : 80;
                     scene.setMapSize(width, height);
                     for (GameObject object : scene.getObjects()) {
                         object.setX(Math.min(Math.max(0, scene.getMapPixelWidth() - object.getWidth()), object.getX()));
