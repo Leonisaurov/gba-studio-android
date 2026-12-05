@@ -1,22 +1,62 @@
 package studio.gba.core;
 
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
-/** Resolución determinista de combate por turnos para RPG de criaturas y otros juegos. */
+/** Resolución determinista de turnos, grupos, atributos y acciones. */
 public final class TurnBattleEngine {
+    public enum ActionKind { ATTACK, HEAL, DEFEND, WAIT }
+
+    /** Acción reutilizable. Los objetivos se eligen por regla: enemigo con menos vitalidad o aliado más herido. */
+    public static final class Action {
+        private final String name;
+        private final ActionKind kind;
+        private final String type;
+        private final int power;
+
+        public Action(String name, ActionKind kind, String type, int power) {
+            this.name = name == null || name.trim().isEmpty() ? defaultActionName(kind) : name.trim();
+            this.kind = kind == null ? ActionKind.ATTACK : kind;
+            this.type = type == null ? "" : type;
+            this.power = Math.max(0, power);
+        }
+        public static Action attack(String name, String type, int power) { return new Action(name, ActionKind.ATTACK, type, power); }
+        public static Action heal(String name, int amount) { return new Action(name, ActionKind.HEAL, "", amount); }
+        public static Action defend(String name) { return new Action(name, ActionKind.DEFEND, "", 0); }
+        public static Action waitAction() { return new Action("Esperar", ActionKind.WAIT, "", 0); }
+        public String getName() { return name; }
+        public ActionKind getKind() { return kind; }
+        public String getType() { return type; }
+        public int getPower() { return power; }
+    }
+
     public static final class Combatant {
         private final String name;
         private final String type;
+        private final String team;
         private final int maxHp;
         private final int attack;
         private final int defense;
         private final int speed;
         private int hp;
+        private boolean guarding;
 
         public Combatant(String name, String type, int hp, int attack, int defense, int speed) {
+            this(name, type, "Equipo", hp, attack, defense, speed);
+        }
+
+        public Combatant(String name, String type, String team, int hp, int attack, int defense, int speed) {
             this.name = name == null || name.isEmpty() ? "Luchador" : name;
             this.type = type == null ? "" : type;
+            this.team = team == null || team.trim().isEmpty() ? "Equipo" : team.trim();
             this.maxHp = Math.max(1, hp);
             this.hp = this.maxHp;
             this.attack = Math.max(1, attack);
@@ -25,6 +65,7 @@ public final class TurnBattleEngine {
         }
         public String getName() { return name; }
         public String getType() { return type; }
+        public String getTeam() { return team; }
         public int getMaxHp() { return maxHp; }
         public int getHp() { return hp; }
         public int getAttack() { return attack; }
@@ -32,6 +73,11 @@ public final class TurnBattleEngine {
         public int getSpeed() { return speed; }
         public boolean isFainted() { return hp <= 0; }
         private void damage(int amount) { hp = Math.max(0, hp - amount); }
+        private int heal(int amount) {
+            int before = hp;
+            hp = (int) Math.min(maxHp, (long) hp + Math.max(0, amount));
+            return hp - before;
+        }
     }
 
     public static final class Move {
@@ -54,7 +100,122 @@ public final class TurnBattleEngine {
         TurnResult(String log, String winner) { this.log = log; this.winner = winner; }
     }
 
+    public static final class RoundResult {
+        public final String log;
+        public final String winnerTeam;
+        public final int round;
+        RoundResult(String log, String winnerTeam, int round) { this.log = log; this.winnerTeam = winnerTeam; this.round = round; }
+    }
+
+    /** Combate genérico por equipos. Puede tener cualquier número de combatientes y acciones por turno. */
+    public final class BattleSession {
+        private final List<Combatant> combatants;
+        private int round;
+        private String winnerTeam;
+
+        public BattleSession(List<Combatant> combatants) {
+            if (combatants == null || combatants.size() < 2) throw new IllegalArgumentException("Se necesitan al menos dos combatientes.");
+            this.combatants = new ArrayList<>(combatants);
+            Set<String> teams = new LinkedHashSet<>();
+            for (Combatant combatant : this.combatants) {
+                if (combatant == null) throw new IllegalArgumentException("La lista no puede contener combatientes vacíos.");
+                teams.add(combatant.team.toLowerCase(Locale.ROOT));
+            }
+            if (teams.size() < 2) throw new IllegalArgumentException("El combate necesita al menos dos equipos.");
+        }
+
+        public List<Combatant> getCombatants() { return Collections.unmodifiableList(combatants); }
+        public int getRound() { return round; }
+        public String getWinnerTeam() { return winnerTeam; }
+        public boolean isFinished() { return winnerTeam != null; }
+
+        /** Ejecuta las acciones de quienes siguen en pie, en orden de velocidad. */
+        public RoundResult playRound(Map<Combatant, Action> selectedActions) {
+            if (isFinished()) return new RoundResult("El combate terminó.", winnerTeam, round);
+            ++round;
+            List<Combatant> order = new ArrayList<>(combatants);
+            order.sort(Comparator.comparingInt(Combatant::getSpeed).reversed());
+            StringBuilder log = new StringBuilder();
+            for (Combatant actor : order) {
+                if (actor.isFainted()) continue;
+                Action action = selectedActions == null ? null : selectedActions.get(actor);
+                if (action == null) action = Action.attack("Golpe", actor.type, Math.max(1, actor.attack));
+                resolve(actor, action, log);
+                winnerTeam = determineWinnerTeam();
+                if (winnerTeam != null) break;
+            }
+            if (winnerTeam == null && log.length() == 0) log.append("No hay acciones disponibles.");
+            return new RoundResult(log.toString(), winnerTeam, round);
+        }
+
+        private void resolve(Combatant actor, Action action, StringBuilder log) {
+            if (action.kind == ActionKind.ATTACK) {
+                Combatant target = weakestLiving(opponentsOf(actor));
+                if (target == null) return;
+                double factor = typeChart.getOrDefault(key(action.type, target.type),
+                        !action.type.isEmpty() && action.type.equalsIgnoreCase(target.type) ? 1.5 : 1.0);
+                int damage = Math.max(1, (int) Math.floor((Math.max(1, action.power) * (double) actor.attack
+                        / target.defense) * 0.5 * factor));
+                if (target.guarding) { damage = Math.max(1, (damage + 1) / 2); target.guarding = false; }
+                target.damage(damage);
+                appendLog(log, actor.name + " usa " + action.name + " contra " + target.name + " y causa " + damage + " de daño.");
+            } else if (action.kind == ActionKind.HEAL) {
+                Combatant target = mostInjured(livingTeam(actor));
+                if (target == null || target.hp == target.maxHp) {
+                    appendLog(log, actor.name + " intenta " + action.name + ", pero su equipo no necesita curación.");
+                    return;
+                }
+                int recovered = target.heal(Math.max(1, action.power));
+                appendLog(log, actor.name + " usa " + action.name + " en " + target.name + " y recupera " + recovered + " de vitalidad.");
+            } else if (action.kind == ActionKind.DEFEND) {
+                actor.guarding = true;
+                appendLog(log, actor.name + " usa " + action.name + " y reduce el próximo golpe a la mitad.");
+            } else {
+                appendLog(log, actor.name + " espera.");
+            }
+        }
+
+        private List<Combatant> opponentsOf(Combatant actor) {
+            List<Combatant> result = new ArrayList<>();
+            for (Combatant candidate : combatants) if (!candidate.isFainted() && !sameTeam(actor, candidate)) result.add(candidate);
+            return result;
+        }
+
+        private List<Combatant> livingTeam(Combatant actor) {
+            List<Combatant> result = new ArrayList<>();
+            for (Combatant candidate : combatants) if (!candidate.isFainted() && sameTeam(actor, candidate)) result.add(candidate);
+            return result;
+        }
+
+        private Combatant weakestLiving(List<Combatant> candidates) {
+            Combatant weakest = null;
+            for (Combatant candidate : candidates) if (weakest == null || candidate.hp < weakest.hp) weakest = candidate;
+            return weakest;
+        }
+
+        private Combatant mostInjured(List<Combatant> candidates) {
+            Combatant injured = null;
+            for (Combatant candidate : candidates) {
+                if (candidate.hp < candidate.maxHp && (injured == null
+                        || (candidate.maxHp - candidate.hp) > (injured.maxHp - injured.hp))) injured = candidate;
+            }
+            return injured;
+        }
+
+        private String determineWinnerTeam() {
+            String surviving = null;
+            for (Combatant candidate : combatants) {
+                if (candidate.isFainted()) continue;
+                if (surviving == null) surviving = candidate.team;
+                else if (!surviving.equalsIgnoreCase(candidate.team)) return null;
+            }
+            return surviving;
+        }
+    }
+
     private final Map<String, Double> typeChart = new HashMap<>();
+
+    public BattleSession createBattle(List<Combatant> combatants) { return new BattleSession(combatants); }
 
     public void setEffectiveness(String attackType, String defenderType, double multiplier) {
         if (attackType == null || defenderType == null || multiplier < 0) throw new IllegalArgumentException("Tipo y multiplicador deben ser válidos.");
@@ -90,5 +251,19 @@ public final class TurnBattleEngine {
         return null;
     }
 
-    private String key(String attackType, String defenseType) { return attackType.toLowerCase() + "|" + defenseType.toLowerCase(); }
+    private String key(String attackType, String defenseType) {
+        return attackType.toLowerCase(Locale.ROOT) + "|" + defenseType.toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean sameTeam(Combatant first, Combatant second) { return first.team.equalsIgnoreCase(second.team); }
+    private static String defaultActionName(ActionKind kind) {
+        if (kind == ActionKind.HEAL) return "Curar";
+        if (kind == ActionKind.DEFEND) return "Defender";
+        if (kind == ActionKind.WAIT) return "Esperar";
+        return "Golpe";
+    }
+    private static void appendLog(StringBuilder log, String line) {
+        if (log.length() > 0) log.append('\n');
+        log.append(line);
+    }
 }

@@ -19,11 +19,14 @@ import android.widget.CheckBox;
 import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import studio.gba.core.GameEvent;
+import studio.gba.core.BattleTableAdapter;
 import studio.gba.core.GameDataTable;
 import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
@@ -1508,16 +1511,17 @@ public final class MainActivity extends Activity {
         intro.addView(text("Crea tablas para criaturas, ataques, cartas, niveles, diálogos, inventario o cualquier sistema que necesite tu juego.", 12, MUTED, false));
         body.addView(intro, spaced(0, 0, 0, 12));
 
-        if (project.getTemplate() == GameProject.Template.CREATURE_RPG) {
-            LinearLayout battleCard = card();
-            battleCard.setBackground(drawable(0xFF211A39, 2));
-            battleCard.addView(text("COMBATE POR TURNOS", 13, ACCENT, true));
-            battleCard.addView(text("Agrega dos criaturas y al menos un movimiento para probar velocidad, daño y ventajas de tipo.", 11, MUTED, false), spaced(0, 4, 0, 9));
-            TextView battle = actionButton("⚔  Probar batalla", true);
-            battle.setOnClickListener(v -> simulateCreatureBattle());
-            battleCard.addView(battle);
-            body.addView(battleCard, spaced(0, 0, 0, 12));
-        }
+        LinearLayout battleCard = card();
+        battleCard.setBackground(drawable(0xFF211A39, 2));
+        battleCard.addView(text("SIMULADOR DE COMBATE", 13, ACCENT, true));
+        battleCard.addView(text("Configura equipos, atributos y acciones sin depender de tablas o nombres de campos de un género. Sirve para probar reglas; todavía no se exporta como perfil de combate a la ROM.", 11, MUTED, false), spaced(0, 4, 0, 9));
+        TextView battle = actionButton("⚔  Probar sistema por turnos", true);
+        battle.setOnClickListener(v -> promptGenericBattle());
+        battleCard.addView(battle);
+        TextView tableBattle = actionButton("Usar registros de una tabla", false);
+        tableBattle.setOnClickListener(v -> promptTableBattle());
+        battleCard.addView(tableBattle, spaced(0, 7, 0, 0));
+        body.addView(battleCard, spaced(0, 0, 0, 12));
 
         TextView createTable = actionButton("＋  Crear tabla personalizada", false);
         createTable.setOnClickListener(v -> createDataTable());
@@ -1711,75 +1715,234 @@ public final class MainActivity extends Activity {
         return summary.length() == 0 ? "Toca para editar sus datos" : summary.toString();
     }
 
-    private void simulateCreatureBattle() {
-        GameDataTable creatures = findTable("Criaturas");
-        if (creatures == null || creatures.getRecords().size() < 2) {
-            Toast.makeText(this, "Añade al menos dos criaturas.", Toast.LENGTH_SHORT).show();
+    private void promptGenericBattle() {
+        LinearLayout form = column();
+        EditText firstTeam = numericEditText("1", "Combatientes del equipo A · 1–4");
+        EditText secondTeam = numericEditText("1", "Combatientes del equipo B · 1–4");
+        form.addView(text("Tamaño de equipos", 14, WHITE, true), spaced(0, 0, 0, 7));
+        form.addView(firstTeam, spaced(0, 0, 0, 8));
+        form.addView(secondTeam);
+        new AlertDialog.Builder(this).setTitle("Nuevo combate de prueba")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Configurar", (dialog, which) -> configureGenericBattle(
+                        Math.max(1, Math.min(4, number(firstTeam.getText().toString(), 1))),
+                        Math.max(1, Math.min(4, number(secondTeam.getText().toString(), 1)))))
+                .show();
+    }
+
+    private void promptTableBattle() {
+        List<GameDataTable> candidates = new ArrayList<>();
+        for (GameDataTable table : project.getDataTables()) if (table.getRecords().size() >= 2) candidates.add(table);
+        if (candidates.isEmpty()) {
+            Toast.makeText(this, "Agrega al menos dos filas a una tabla para usarla como participantes.", Toast.LENGTH_LONG).show();
             return;
         }
-        GameDataTable.Record firstRecord = creatures.getRecords().get(0);
-        GameDataTable.Record secondRecord = creatures.getRecords().get(1);
-        GameDataTable moves = findTable("Movimientos");
-        TurnBattleEngine.Move firstMove = moveFor(creatures, firstRecord, moves, "Movimiento 1");
-        TurnBattleEngine.Move secondMove = moveFor(creatures, secondRecord, moves, "Movimiento 1");
-        TurnBattleEngine engine = new TurnBattleEngine();
-        GameDataTable chart = findTable("Efectividad");
-        if (chart != null) {
-            for (GameDataTable.Record record : chart.getRecords()) {
-                try { engine.setEffectiveness(record.get("Ataque"), record.get("Defensa"), Double.parseDouble(record.get("Multiplicador"))); }
-                catch (RuntimeException ignored) { /* Una fila incompleta queda fuera de la tabla de tipos. */ }
-            }
+        Spinner tables = new Spinner(this);
+        List<String> labels = new ArrayList<>();
+        for (GameDataTable table : candidates) labels.add(table.getName() + " · " + table.getRecords().size() + " filas");
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        tables.setAdapter(adapter);
+        LinearLayout form = column();
+        form.addView(text("Elige cualquier tabla con dos o más registros.", 12, MUTED, false), spaced(0, 0, 0, 8));
+        form.addView(tables);
+        new AlertDialog.Builder(this).setTitle("Datos de combate")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Asignar campos", (dialog, which) -> configureTableBattle(candidates.get(tables.getSelectedItemPosition())))
+                .show();
+    }
+
+    private void configureTableBattle(GameDataTable table) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout form = column();
+        form.setPadding(dp(16), dp(4), dp(16), dp(12));
+        scroll.addView(form);
+        form.addView(text(table.getName() + " · " + table.getRecords().size() + " registros", 14, WHITE, true), spaced(0, 0, 0, 3));
+        form.addView(text("Asigna tus columnas. Si no eliges Equipo, las filas se dividen en dos grupos por orden.", 11, MUTED, false), spaced(0, 0, 0, 7));
+        List<String> fields = new ArrayList<>();
+        fields.add("(Sin campo)");
+        fields.addAll(table.getFields());
+        int defaultNameField = findFieldIndex(table, "nombre", "name", "actor", "personaje");
+        if (defaultNameField == 0 && table.getFields().size() > 0) defaultNameField = 1;
+        Spinner nameField = addTableFieldPicker(form, "Nombre visible", fields, defaultNameField);
+        Spinner teamField = addTableFieldPicker(form, "Equipo / facción", fields, findFieldIndex(table, "equipo", "team", "faccion", "facción", "bando", "side"));
+        Spinner hpField = addTableFieldPicker(form, "Vitalidad", fields, findFieldIndex(table, "vitalidad", "vida", "salud", "hp", "ps", "health"));
+        Spinner attackField = addTableFieldPicker(form, "Potencia", fields, findFieldIndex(table, "potencia", "ataque", "fuerza", "attack", "power"));
+        Spinner defenseField = addTableFieldPicker(form, "Defensa", fields, findFieldIndex(table, "defensa", "armadura", "defense", "armor"));
+        Spinner speedField = addTableFieldPicker(form, "Velocidad", fields, findFieldIndex(table, "velocidad", "agilidad", "speed", "agility"));
+        new AlertDialog.Builder(this).setTitle("Asignar campos · " + table.getName())
+                .setView(scroll).setNegativeButton("Volver", (dialog, which) -> promptTableBattle())
+                .setPositiveButton("Probar combate", (dialog, which) -> {
+                    String name = selectedTableField(nameField, fields);
+                    String team = selectedTableField(teamField, fields);
+                    String hp = selectedTableField(hpField, fields);
+                    String attack = selectedTableField(attackField, fields);
+                    String defense = selectedTableField(defenseField, fields);
+                    String speed = selectedTableField(speedField, fields);
+                    try {
+                        List<TurnBattleEngine.Combatant> combatants = BattleTableAdapter.createCombatants(
+                                table, name, team, hp, attack, defense, speed);
+                        TurnBattleEngine.BattleSession session = new TurnBattleEngine().createBattle(combatants);
+                        showGenericBattleRound(session, "Datos tomados de «" + table.getName() + "». Elige las acciones de cada integrante.");
+                    } catch (IllegalArgumentException invalid) {
+                        Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+    }
+
+    private Spinner addTableFieldPicker(LinearLayout form, String title, List<String> fields, int preferredIndex) {
+        form.addView(text(title, 11, MUTED, true), spaced(0, 5, 0, 1));
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, fields);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        if (preferredIndex > 0 && preferredIndex < fields.size()) spinner.setSelection(preferredIndex);
+        form.addView(spinner, spaced(0, 0, 0, 2));
+        return spinner;
+    }
+
+    private int findFieldIndex(GameDataTable table, String... suggestions) {
+        for (int fieldIndex = 0; fieldIndex < table.getFields().size(); fieldIndex++) {
+            String field = table.getFields().get(fieldIndex).trim().toLowerCase(java.util.Locale.ROOT);
+            for (String suggestion : suggestions) if (field.equals(suggestion.toLowerCase(java.util.Locale.ROOT))) return fieldIndex + 1;
         }
-        TurnBattleEngine.Combatant first = combatant(creatures, firstRecord);
-        TurnBattleEngine.Combatant second = combatant(creatures, secondRecord);
-        showBattleTurn(engine, first, firstMove, second, secondMove, "Elige «Jugar turno» para comenzar.");
+        return 0;
     }
 
-    private TurnBattleEngine.Combatant combatant(GameDataTable table, GameDataTable.Record record) {
-        String name = record.get("Nombre");
-        if (name.isEmpty() && !table.getFields().isEmpty()) name = record.get(table.getFields().get(0));
-        return new TurnBattleEngine.Combatant(name, record.get("Tipo"), number(record.get("PS"), 30),
-                number(record.get("Ataque"), 10), number(record.get("Defensa"), 8), number(record.get("Velocidad"), 5));
+    private String selectedTableField(Spinner spinner, List<String> options) {
+        int position = spinner.getSelectedItemPosition();
+        return position <= 0 || position >= options.size() ? "" : options.get(position);
     }
 
-    private TurnBattleEngine.Move moveFor(GameDataTable creatures, GameDataTable.Record creature, GameDataTable moves, String moveField) {
-        String moveName = creature.get(moveField);
-        if (moves != null) for (GameDataTable.Record record : moves.getRecords()) {
-            if (record.get("Nombre").equalsIgnoreCase(moveName) || moveName.isEmpty()) {
-                return new TurnBattleEngine.Move(record.get("Nombre"), record.get("Tipo"), number(record.get("Potencia"), 10));
-            }
+    private void configureGenericBattle(int firstCount, int secondCount) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout form = column();
+        form.setPadding(dp(16), dp(4), dp(16), dp(12));
+        scroll.addView(form);
+        List<EditText[]> actors = new ArrayList<>();
+        List<String> teams = new ArrayList<>();
+        addBattleTeamFields(form, "Equipo A", firstCount, actors, teams, 1);
+        addBattleTeamFields(form, "Equipo B", secondCount, actors, teams, 2);
+        new AlertDialog.Builder(this).setTitle("Atributos de combatientes")
+                .setView(scroll).setNegativeButton("Volver", (dialog, which) -> promptGenericBattle())
+                .setPositiveButton("Crear combate", (dialog, which) -> {
+                    List<TurnBattleEngine.Combatant> combatants = new ArrayList<>();
+                    for (int i = 0; i < actors.size(); i++) {
+                        EditText[] fields = actors.get(i);
+                        String name = fields[0].getText().toString().trim();
+                        if (name.isEmpty()) name = "Combatiente " + (i + 1);
+                        int hp = Math.max(1, Math.min(999, number(fields[1].getText().toString(), 30)));
+                        int attack = Math.max(1, Math.min(999, number(fields[2].getText().toString(), 10)));
+                        int defense = Math.max(1, Math.min(999, number(fields[3].getText().toString(), 8)));
+                        int speed = Math.max(0, Math.min(999, number(fields[4].getText().toString(), 5)));
+                        combatants.add(new TurnBattleEngine.Combatant(name, "", teams.get(i), hp, attack, defense, speed));
+                    }
+                    TurnBattleEngine.BattleSession session = new TurnBattleEngine().createBattle(combatants);
+                    showGenericBattleRound(session, "Elige una acción para cada integrante.");
+                }).show();
+    }
+
+    private void addBattleTeamFields(LinearLayout form, String team, int count,
+                                     List<EditText[]> actors, List<String> teams, int teamIndex) {
+        form.addView(text(team.toUpperCase(), 13, MINT, true), spaced(0, 8, 0, 5));
+        for (int i = 0; i < count; i++) {
+            LinearLayout card = card();
+            card.addView(text("Integrante " + (i + 1), 12, WHITE, true), spaced(0, 0, 0, 5));
+            EditText name = editText(team + " " + (i + 1), "Nombre");
+            name.setSingleLine(true);
+            card.addView(name, spaced(0, 0, 0, 6));
+            EditText hp = numericEditText("30", "Vitalidad · 1–999");
+            EditText attack = numericEditText("10", "Potencia · 1–999");
+            EditText defense = numericEditText("8", "Defensa · 1–999");
+            EditText speed = numericEditText(teamIndex == 1 ? "6" : "5", "Velocidad · 0–999");
+            LinearLayout firstStats = row();
+            LinearLayout.LayoutParams hpWidth = new LinearLayout.LayoutParams(0, -2, 1);
+            hpWidth.rightMargin = dp(3);
+            LinearLayout.LayoutParams attackWidth = new LinearLayout.LayoutParams(0, -2, 1);
+            attackWidth.leftMargin = dp(3);
+            firstStats.addView(hp, hpWidth);
+            firstStats.addView(attack, attackWidth);
+            LinearLayout secondStats = row();
+            LinearLayout.LayoutParams defenseWidth = new LinearLayout.LayoutParams(0, -2, 1);
+            defenseWidth.rightMargin = dp(3);
+            LinearLayout.LayoutParams speedWidth = new LinearLayout.LayoutParams(0, -2, 1);
+            speedWidth.leftMargin = dp(3);
+            secondStats.addView(defense, defenseWidth);
+            secondStats.addView(speed, speedWidth);
+            card.addView(firstStats, spaced(0, 0, 0, 6));
+            card.addView(secondStats);
+            form.addView(card, spaced(0, 0, 0, 6));
+            actors.add(new EditText[]{name, hp, attack, defense, speed});
+            teams.add(team);
         }
-        return new TurnBattleEngine.Move("Golpe", "", 10);
     }
 
-    private int number(String value, int fallback) {
-        try { return Integer.parseInt(value.trim()); }
-        catch (RuntimeException ignored) { return fallback; }
-    }
-
-    private void showBattleTurn(TurnBattleEngine engine, TurnBattleEngine.Combatant first, TurnBattleEngine.Move firstMove,
-                                TurnBattleEngine.Combatant second, TurnBattleEngine.Move secondMove, String log) {
-        boolean finished = first.isFainted() || second.isFainted();
-        String status = first.getName() + "  PS " + first.getHp() + "/" + first.getMaxHp() + "\n"
-                + second.getName() + "  PS " + second.getHp() + "/" + second.getMaxHp() + "\n\n" + log;
-        if (finished) status += "\n\nGanador: " + (first.isFainted() && second.isFainted() ? "Empate" : first.isFainted() ? second.getName() : first.getName());
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("COMBATE DE PRUEBA")
-                .setMessage(status).setNegativeButton("Cerrar", null)
-                .setPositiveButton(finished ? "Listo" : "Jugar turno", null).create();
+    private void showGenericBattleRound(TurnBattleEngine.BattleSession session, String lastLog) {
+        StringBuilder status = new StringBuilder();
+        String activeTeam = "";
+        for (TurnBattleEngine.Combatant combatant : session.getCombatants()) {
+            if (!activeTeam.equalsIgnoreCase(combatant.getTeam())) {
+                if (status.length() > 0) status.append('\n');
+                activeTeam = combatant.getTeam();
+                status.append(activeTeam).append('\n');
+            }
+            status.append(combatant.isFainted() ? "✕ " : "• ").append(combatant.getName())
+                    .append("  ").append(combatant.getHp()).append('/').append(combatant.getMaxHp()).append(" vitalidad\n");
+        }
+        status.append('\n').append(lastLog);
+        if (session.isFinished()) status.append("\n\nVictoria: ").append(session.getWinnerTeam());
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("COMBATE · RONDA " + (session.getRound() + 1))
+                .setMessage(status.toString()).setNegativeButton("Cerrar", null)
+                .setPositiveButton(session.isFinished() ? "Listo" : "Elegir acciones", null).create();
         dialog.setOnShowListener(visible -> {
-            if (finished) return;
+            if (session.isFinished()) return;
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                TurnBattleEngine.TurnResult result = engine.playTurn(first, firstMove, second, secondMove);
                 dialog.dismiss();
-                showBattleTurn(engine, first, firstMove, second, secondMove, result.log);
+                promptGenericBattleActions(session);
             });
         });
         dialog.show();
     }
 
-    private GameDataTable findTable(String name) {
-        for (GameDataTable table : project.getDataTables()) if (table.getName().equalsIgnoreCase(name)) return table;
-        return null;
+    private void promptGenericBattleActions(TurnBattleEngine.BattleSession session) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout form = column();
+        form.setPadding(dp(16), dp(4), dp(16), dp(12));
+        scroll.addView(form);
+        List<TurnBattleEngine.Combatant> actors = new ArrayList<>();
+        List<Spinner> choices = new ArrayList<>();
+        String[] actionNames = {"Atacar · objetivo enemigo", "Curar · aliado más herido", "Defender · reducir siguiente golpe", "Esperar"};
+        for (TurnBattleEngine.Combatant actor : session.getCombatants()) {
+            if (actor.isFainted()) continue;
+            form.addView(text(actor.getTeam() + " · " + actor.getName(), 13, WHITE, true), spaced(0, 6, 0, 3));
+            Spinner action = new Spinner(this);
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, actionNames);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            action.setAdapter(adapter);
+            form.addView(action, spaced(0, 0, 0, 3));
+            actors.add(actor);
+            choices.add(action);
+        }
+        new AlertDialog.Builder(this).setTitle("Acciones · ronda " + (session.getRound() + 1))
+                .setView(scroll).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Resolver ronda", (dialog, which) -> {
+                    Map<TurnBattleEngine.Combatant, TurnBattleEngine.Action> selected = new LinkedHashMap<>();
+                    for (int i = 0; i < actors.size(); i++) {
+                        TurnBattleEngine.Combatant actor = actors.get(i);
+                        int choice = choices.get(i).getSelectedItemPosition();
+                        if (choice == 1) selected.put(actor, TurnBattleEngine.Action.heal("Curar", actor.getAttack()));
+                        else if (choice == 2) selected.put(actor, TurnBattleEngine.Action.defend("Defender"));
+                        else if (choice == 3) selected.put(actor, TurnBattleEngine.Action.waitAction());
+                        else selected.put(actor, TurnBattleEngine.Action.attack("Ataque", actor.getType(), actor.getAttack()));
+                    }
+                    TurnBattleEngine.RoundResult result = session.playRound(selected);
+                    showGenericBattleRound(session, result.log);
+                }).show();
+    }
+
+    private int number(String value, int fallback) {
+        try { return Integer.parseInt(value.trim()); }
+        catch (RuntimeException ignored) { return fallback; }
     }
 
     private void buildLogicSection(LinearLayout body) {
@@ -3015,7 +3178,7 @@ public final class MainActivity extends Activity {
             String[] tone = event.getValue().split(",", 2);
             if (tone.length == 2) return tone[0] + " Hz · " + tone[1] + " cuadros";
         }
-        if (event.getAction() == GameEvent.Action.START_BATTLE) return event.getObjectId() + " · PS/daño: " + event.getValue();
+        if (event.getAction() == GameEvent.Action.START_BATTLE) return event.getObjectId() + " · vitalidad/daño: " + event.getValue();
         if (event.getAction() == GameEvent.Action.GIVE_ITEM) return event.getObjectId() + " ×" + (event.getValue().isEmpty() ? "1" : event.getValue());
         if (event.getAction() == GameEvent.Action.USE_ITEM) return event.getObjectId() + " → "
                 + (event.getText().isEmpty() ? "consumir" : event.getText() + " " + event.getValue());
