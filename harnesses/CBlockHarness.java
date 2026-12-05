@@ -166,12 +166,49 @@ public final class CBlockHarness {
         check(restored.getCFiles().containsKey("steps.h") && restored.getCFiles().containsKey("steps.c"),
                 "Los módulos C se conservan como parte del mismo proyecto interoperable.");
 
-        GameProject arrayVersion20 = GameProject.blank("Array v20");
-        arrayVersion20.getCBlockProgram().getBlocks().add(block(CBlockProgram.Type.ARRAY, "inventory", "8", "", "", ""));
-        arrayVersion20.setCBlocksEnabled(true);
-        GameProject restoredV20Arrays = codec.decode(codec.encode(arrayVersion20).replace("\"formatVersion\":21", "\"formatVersion\":20"));
-        check(restoredV20Arrays.getCFilesForBuild().get("blocks_generated.c").contains("static int inventory[8];"),
-                "Los proyectos v20 con arrays deben seguir abriendo al añadir estructuras en v21.");
+        GameProject records = GameProject.blank("Colección de registros");
+        CBlockProgram.Block entityType = block(CBlockProgram.Type.STRUCT, "Entity", "", "", "", "");
+        entityType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int16_t", "x", "", "", ""));
+        entityType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "uint8_t", "kind", "", "", ""));
+        records.getCBlockProgram().getBlocks().add(entityType);
+        records.getCBlockProgram().getBlocks().add(block(CBlockProgram.Type.STRUCT_ARRAY, "entities", "Entity", "8", "", ""));
+        records.getCBlockProgram().getBlocks().add(block(CBlockProgram.Type.VARIABLE, "entity_x", "0", "", "", ""));
+        CBlockProgram.Block recordStart = block(CBlockProgram.Type.ON_START, "", "", "", "", "");
+        recordStart.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_SET, "entities", "3", "x", "24", ""));
+        recordStart.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_SET, "entities", "3", "kind", "2", ""));
+        recordStart.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_GET, "entity_x", "entities", "3", "x", ""));
+        recordStart.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_GET, "entity_x", "entities", "99", "x", ""));
+        records.getCBlockProgram().getBlocks().add(recordStart);
+        records.setCBlocksEnabled(true);
+        String recordC = records.getCFilesForBuild().get("blocks_generated.c");
+        check(recordC.contains("static struct Entity entities[8];")
+                        && recordC.contains("entities[gba_struct_index_")
+                        && recordC.contains("< 8) entities[gba_struct_index_")
+                        && recordC.contains("entity_x = 0; if (gba_struct_index_")
+                        && recordC.contains("< 8) entity_x = (int)entities[gba_struct_index_")
+                        && codec.decode(codec.encode(records)).getCFilesForBuild().get("blocks_generated.c").equals(recordC),
+                "Las colecciones de structs generan C con límites seguros y sobreviven a guardar y abrir el formato v22.");
+        GameProject oversizedRecords = GameProject.blank("Registros fuera de memoria");
+        CBlockProgram.Block wideType = block(CBlockProgram.Type.STRUCT, "WideRecord", "", "", "", "");
+        for (int i = 0; i < 8; i++) wideType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int", "field_" + i, "", "", ""));
+        oversizedRecords.getCBlockProgram().getBlocks().add(wideType);
+        oversizedRecords.getCBlockProgram().getBlocks().add(block(CBlockProgram.Type.STRUCT_ARRAY, "wide_records", "WideRecord", "1025", "", ""));
+        oversizedRecords.setCBlocksEnabled(true);
+        boolean rejectsExcessiveRecordMemory = false;
+        try { oversizedRecords.getCFilesForBuild(); }
+        catch (IllegalArgumentException expected) { rejectsExcessiveRecordMemory = true; }
+        check(rejectsExcessiveRecordMemory, "Los arrays de registros deben respetar el presupuesto de 32 KiB antes de generar C.");
+
+        GameProject arrayVersion21 = GameProject.blank("Array v21");
+        arrayVersion21.getCBlockProgram().getBlocks().add(block(CBlockProgram.Type.ARRAY, "inventory", "8", "", "", ""));
+        CBlockProgram.Block oldStruct = block(CBlockProgram.Type.STRUCT, "Position", "", "", "", "");
+        oldStruct.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int", "x", "", "", ""));
+        arrayVersion21.getCBlockProgram().getBlocks().add(oldStruct);
+        arrayVersion21.setCBlocksEnabled(true);
+        GameProject restoredV21Types = codec.decode(codec.encode(arrayVersion21).replace("\"formatVersion\":22", "\"formatVersion\":21"));
+        String restoredV21C = restoredV21Types.getCFilesForBuild().get("blocks_generated.c");
+        check(restoredV21C.contains("static int inventory[8];") && restoredV21C.contains("struct Position {"),
+                "Los proyectos v21 con arrays enteros y estructuras deben seguir abriendo al añadir colecciones en v22.");
         GameProject duplicateFields = GameProject.blank("Campo repetido");
         CBlockProgram.Block duplicateType = block(CBlockProgram.Type.STRUCT, "Item", "", "", "", "");
         duplicateType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int", "value", "", "", ""));
@@ -187,11 +224,11 @@ public final class CBlockHarness {
         CBlockProgram.Block legacyCall = add(legacy.getCBlockProgram(), CBlockProgram.Type.CALL,
                 "legacy_action", "',', GBA_RGB(1, 2, 3)", "", "", "");
         legacy.setCBlocksEnabled(true);
-        GameProject restoredV19 = codec.decode(codec.encode(legacy).replace("\"formatVersion\":20", "\"formatVersion\":19"));
+        GameProject restoredV19 = codec.decode(codec.encode(legacy).replace("\"formatVersion\":22", "\"formatVersion\":19"));
         check(restoredV19.isCBlocksEnabled()
                         && restoredV19.getCFilesForBuild().get("blocks_generated.c").contains("legacy_action(',', GBA_RGB(1, 2, 3));"),
                 "Los proyectos v19 deben seguir abriendo al añadir nuevos tipos de bloques visuales.");
-        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":20", "\"formatVersion\":18")
+        String legacyJson = codec.encode(legacy).replace("\"formatVersion\":22", "\"formatVersion\":18")
                 .replace(",\"arguments\":[]", "").replace(",\"functionParameters\":[]", "");
         GameProject restoredLegacy = codec.decode(legacyJson);
         CBlockProgram.Block restoredLegacyCall = restoredLegacy.getCBlockProgram().find(legacyCall.getId());
@@ -229,11 +266,16 @@ public final class CBlockHarness {
             add(program, CBlockProgram.Type.VARIABLE, "array_ok", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "struct_health", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "struct_lives", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "entity_health", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "entity_lives", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "entity_invalid", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "entity_negative", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "struct_ok", "0", "", "", "");
             add(program, CBlockProgram.Type.ARRAY, "samples", "4", "", "", "");
             CBlockProgram.Block stateType = add(program, CBlockProgram.Type.STRUCT, "PlayerState", "", "", "", "");
             stateType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "int16_t", "health", "", "", ""));
             stateType.getChildren().add(block(CBlockProgram.Type.STRUCT_FIELD, "uint8_t", "lives", "", "", ""));
+            add(program, CBlockProgram.Type.STRUCT_ARRAY, "actors", "PlayerState", "4", "", "");
             CBlockProgram.Block increment = add(program, CBlockProgram.Type.FUNCTION, "increment_score", "int", "", "", "");
             increment.setFunctionParameters(Arrays.asList(new CBlockProgram.FunctionParameter("amount", "int")));
             increment.getChildren().add(block(CBlockProgram.Type.ADD, "score", "amount", "", "", ""));
@@ -246,9 +288,25 @@ public final class CBlockHarness {
             start.getChildren().add(block(CBlockProgram.Type.STRUCT_SET, "player_state", "lives", "3", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.STRUCT_GET, "struct_health", "player_state", "health", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.STRUCT_GET, "struct_lives", "player_state", "lives", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_SET, "actors", "2", "health", "66", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_SET, "actors", "2", "lives", "2", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_SET, "actors", "99", "health", "1", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_SET, "actors", "-1", "lives", "1", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_GET, "entity_health", "actors", "2", "health", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_GET, "entity_lives", "actors", "2", "lives", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_GET, "entity_invalid", "actors", "99", "health", ""));
+            start.getChildren().add(block(CBlockProgram.Type.STRUCT_ARRAY_GET, "entity_negative", "actors", "-1", "health", ""));
             CBlockProgram.Block healthCondition = block(CBlockProgram.Type.IF_COMPARE, "struct_health", "==", "80", "", "");
             CBlockProgram.Block livesCondition = block(CBlockProgram.Type.IF_COMPARE, "struct_lives", "==", "3", "", "");
-            livesCondition.getChildren().add(block(CBlockProgram.Type.SET, "struct_ok", "1", "", "", ""));
+            CBlockProgram.Block entityHealthCondition = block(CBlockProgram.Type.IF_COMPARE, "entity_health", "==", "66", "", "");
+            CBlockProgram.Block entityLivesCondition = block(CBlockProgram.Type.IF_COMPARE, "entity_lives", "==", "2", "", "");
+            CBlockProgram.Block entityBoundsCondition = block(CBlockProgram.Type.IF_COMPARE, "entity_invalid", "==", "0", "", "");
+            CBlockProgram.Block negativeBoundsCondition = block(CBlockProgram.Type.IF_COMPARE, "entity_negative", "==", "0", "", "");
+            negativeBoundsCondition.getChildren().add(block(CBlockProgram.Type.SET, "struct_ok", "1", "", "", ""));
+            entityBoundsCondition.getChildren().add(negativeBoundsCondition);
+            entityLivesCondition.getChildren().add(entityBoundsCondition);
+            entityHealthCondition.getChildren().add(entityLivesCondition);
+            livesCondition.getChildren().add(entityHealthCondition);
             healthCondition.getChildren().add(livesCondition); start.getChildren().add(healthCondition);
             start.getChildren().add(block(CBlockProgram.Type.ARRAY_SET, "samples", "1", "42", "", ""));
             start.getChildren().add(block(CBlockProgram.Type.ARRAY_GET, "array_initial", "samples", "1", "", ""));

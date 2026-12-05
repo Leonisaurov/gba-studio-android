@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 21;
+    private static final int FORMAT_VERSION = 22;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");

@@ -28,7 +28,7 @@ public final class CBlockCompiler {
         java.util.LinkedHashMap<String, FunctionDefinition> functions = collectFunctions(program.getBlocks());
         java.util.LinkedHashMap<String, Integer> arrays = collectArrays(program.getBlocks(), 1);
         java.util.LinkedHashMap<String, StructDefinition> structures = collectStructures(program.getBlocks(), 1);
-        java.util.LinkedHashMap<String, String> structureVariables = collectStructureVariables(program.getBlocks(), structures, 1);
+        java.util.LinkedHashMap<String, StructVariable> structureVariables = collectStructureVariables(program.getBlocks(), structures, 1);
         Set<String> variables = new HashSet<>();
         collectVariables(program.getBlocks(), variables, 1);
         for (String array : arrays.keySet()) {
@@ -56,8 +56,10 @@ public final class CBlockCompiler {
             out.append("};\n");
         }
         if (!structures.isEmpty()) out.append('\n');
-        for (java.util.Map.Entry<String, String> instance : structureVariables.entrySet()) {
-            out.append("static struct ").append(instance.getValue()).append(' ').append(instance.getKey()).append(";\n");
+        for (java.util.Map.Entry<String, StructVariable> instance : structureVariables.entrySet()) {
+            out.append("static struct ").append(instance.getValue().type).append(' ').append(instance.getKey());
+            if (instance.getValue().isArray) out.append('[').append(instance.getValue().length).append(']');
+            out.append(";\n");
         }
         if (!structureVariables.isEmpty()) out.append('\n');
         for (java.util.Map.Entry<String, Integer> array : arrays.entrySet()) {
@@ -117,6 +119,15 @@ public final class CBlockCompiler {
         StructDefinition(String name) { this.name = name; }
     }
 
+    private static final class StructVariable {
+        final String type;
+        final int length;
+        final boolean isArray;
+        StructVariable(String type, int length, boolean isArray) {
+            this.type = type; this.length = length; this.isArray = isArray;
+        }
+    }
+
     private static java.util.LinkedHashMap<String, StructDefinition> collectStructures(List<CBlockProgram.Block> nodes, int depth) {
         if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
         java.util.LinkedHashMap<String, StructDefinition> result = new java.util.LinkedHashMap<>();
@@ -158,29 +169,44 @@ public final class CBlockCompiler {
         }
     }
 
-    private static java.util.LinkedHashMap<String, String> collectStructureVariables(List<CBlockProgram.Block> nodes,
-                                                                                      java.util.Map<String, StructDefinition> structures,
-                                                                                      int depth) {
+    private static java.util.LinkedHashMap<String, StructVariable> collectStructureVariables(List<CBlockProgram.Block> nodes,
+                                                                                              java.util.Map<String, StructDefinition> structures,
+                                                                                              int depth) {
         if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
-        java.util.LinkedHashMap<String, String> result = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, StructVariable> result = new java.util.LinkedHashMap<>();
         collectStructureVariables(nodes, structures, result, depth);
         if (result.size() > 128) throw new IllegalArgumentException("El programa supera las 128 instancias de estructura.");
         int estimatedBytes = 0;
-        for (String type : result.values()) estimatedBytes += structures.get(type).fields.size() * 4;
+        for (StructVariable variable : result.values()) {
+            long bytes = (long) structures.get(variable.type).fields.size() * 4 * (variable.isArray ? variable.length : 1);
+            if (bytes > 32768 || estimatedBytes + bytes > 32768) {
+                throw new IllegalArgumentException("Las instancias de estructura superan los 32 KiB de datos reservados.");
+            }
+            estimatedBytes += (int) bytes;
+        }
         if (estimatedBytes > 32768) throw new IllegalArgumentException("Las instancias de estructura superan los 32 KiB de datos reservados.");
         return result;
     }
 
     private static void collectStructureVariables(List<CBlockProgram.Block> nodes,
                                                   java.util.Map<String, StructDefinition> structures,
-                                                  java.util.Map<String, String> result, int depth) {
+                                                  java.util.Map<String, StructVariable> result, int depth) {
         if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
         for (CBlockProgram.Block block : nodes) {
-            if (block.getType() == CBlockProgram.Type.STRUCT_VARIABLE) {
+            if (block.getType() == CBlockProgram.Type.STRUCT_VARIABLE || block.getType() == CBlockProgram.Type.STRUCT_ARRAY) {
                 String name = identifier(block.getA(), "nombre de instancia");
                 String type = identifier(block.getB(), "tipo de instancia");
                 if (!structures.containsKey(type)) throw new IllegalArgumentException("Define primero la estructura '" + type + "'.");
-                if (result.putIfAbsent(name, type) != null) throw new IllegalArgumentException("La instancia '" + name + "' está declarada más de una vez.");
+                boolean isArray = block.getType() == CBlockProgram.Type.STRUCT_ARRAY;
+                int length = 1;
+                if (isArray) {
+                    try { length = Integer.parseInt(block.getC().trim()); }
+                    catch (NumberFormatException invalid) { throw new IllegalArgumentException("El tamaño del array de estructuras '" + name + "' debe ser un entero entre 1 y 8192."); }
+                    if (length < 1 || length > 8192) throw new IllegalArgumentException("El tamaño del array de estructuras '" + name + "' debe estar entre 1 y 8192.");
+                }
+                if (result.putIfAbsent(name, new StructVariable(type, length, isArray)) != null) {
+                    throw new IllegalArgumentException("La instancia '" + name + "' está declarada más de una vez.");
+                }
             }
             collectStructureVariables(block.getChildren(), structures, result, depth + 1);
         }
@@ -323,14 +349,14 @@ public final class CBlockCompiler {
                                  Set<String> variables, java.util.Map<String, FunctionDefinition> functions,
                                  java.util.Map<String, Integer> arrays,
                                  java.util.Map<String, StructDefinition> structures,
-                                 java.util.Map<String, String> structureVariables, String returnType,
+                                 java.util.Map<String, StructVariable> structureVariables, String returnType,
                                  int indent, int depth, int[] loopCounter) {
         if (depth > CBlockProgram.MAX_DEPTH) throw new IllegalArgumentException("Los bloques anidados superan 24 niveles.");
         for (CBlockProgram.Block block : blocks) {
             String pad = "    ".repeat(indent);
             String a = block.getA(), b = block.getB(), c = block.getC(), d = block.getD(), e = block.getE();
             switch (block.getType()) {
-                case VARIABLE: case ARRAY: case STRUCT: case STRUCT_FIELD: case STRUCT_VARIABLE: break;
+                case VARIABLE: case ARRAY: case STRUCT: case STRUCT_FIELD: case STRUCT_VARIABLE: case STRUCT_ARRAY: break;
                 case ON_START: throw new IllegalArgumentException("El bloque Al iniciar debe estar en el nivel principal.");
                 case FUNCTION: throw new IllegalArgumentException("Las funciones reutilizables deben estar en el nivel principal.");
                 case CLEAR: out.append(pad).append("gba_clear(").append(expression(a.isEmpty() ? "GBA_RGB(0, 0, 0)" : a)).append(");\n"); break;
@@ -366,7 +392,7 @@ public final class CBlockCompiler {
                     String array = identifier(a, "array de destino");
                     Integer length = arrays.get(array);
                     if (length == null) throw new IllegalArgumentException("Declara primero el array '" + array + "'.");
-                    String index = nextTemporary("gba_array_index_", loopCounter, variables, arrays, functions);
+                    String index = nextTemporary("gba_array_index_", loopCounter, variables, arrays, functions, structureVariables);
                     out.append(pad).append("{ int ").append(index).append(" = ").append(expression(or(b, "0"))).append("; if (")
                             .append(index).append(" >= 0 && ").append(index).append(" < ").append(length).append(") ")
                             .append(array).append('[').append(index).append("] = ").append(expression(or(c, "0"))).append("; }\n");
@@ -378,7 +404,7 @@ public final class CBlockCompiler {
                     Integer length = arrays.get(array);
                     if (!variables.contains(destination)) throw new IllegalArgumentException("Declara primero la variable '" + destination + "'.");
                     if (length == null) throw new IllegalArgumentException("Declara primero el array '" + array + "'.");
-                    String index = nextTemporary("gba_array_index_", loopCounter, variables, arrays, functions);
+                    String index = nextTemporary("gba_array_index_", loopCounter, variables, arrays, functions, structureVariables);
                     out.append(pad).append("{ int ").append(index).append(" = ").append(expression(or(c, "0"))).append("; ")
                             .append(destination).append(" = 0; if (").append(index).append(" >= 0 && ").append(index)
                             .append(" < ").append(length).append(") ").append(destination).append(" = ")
@@ -397,10 +423,10 @@ public final class CBlockCompiler {
                 case STRUCT_SET: {
                     String instance = identifier(a, "instancia de estructura");
                     String field = identifier(b, "campo de estructura");
-                    String type = structureVariables.get(instance);
-                    StructDefinition structure = type == null ? null : structures.get(type);
-                    if (structure == null) throw new IllegalArgumentException("Declara primero la instancia '" + instance + "'.");
-                    if (!structure.fields.containsKey(field)) throw new IllegalArgumentException("La estructura '" + type + "' no tiene el campo '" + field + "'.");
+                    StructVariable variable = structureVariables.get(instance);
+                    StructDefinition structure = variable == null ? null : structures.get(variable.type);
+                    if (structure == null || variable.isArray) throw new IllegalArgumentException("Declara primero la instancia escalar '" + instance + "'.");
+                    if (!structure.fields.containsKey(field)) throw new IllegalArgumentException("La estructura '" + variable.type + "' no tiene el campo '" + field + "'.");
                     out.append(pad).append(instance).append('.').append(field).append(" = ")
                             .append(expression(or(c, "0"))).append(";\n");
                     break;
@@ -409,12 +435,42 @@ public final class CBlockCompiler {
                     String destination = identifier(a, "variable de destino");
                     String instance = identifier(b, "instancia de estructura");
                     String field = identifier(c, "campo de estructura");
-                    String type = structureVariables.get(instance);
-                    StructDefinition structure = type == null ? null : structures.get(type);
+                    StructVariable variable = structureVariables.get(instance);
+                    StructDefinition structure = variable == null ? null : structures.get(variable.type);
                     if (!variables.contains(destination)) throw new IllegalArgumentException("Declara primero la variable '" + destination + "'.");
-                    if (structure == null) throw new IllegalArgumentException("Declara primero la instancia '" + instance + "'.");
-                    if (!structure.fields.containsKey(field)) throw new IllegalArgumentException("La estructura '" + type + "' no tiene el campo '" + field + "'.");
+                    if (structure == null || variable.isArray) throw new IllegalArgumentException("Declara primero la instancia escalar '" + instance + "'.");
+                    if (!structure.fields.containsKey(field)) throw new IllegalArgumentException("La estructura '" + variable.type + "' no tiene el campo '" + field + "'.");
                     out.append(pad).append(destination).append(" = (int)").append(instance).append('.').append(field).append(";\n");
+                    break;
+                }
+                case STRUCT_ARRAY_SET: {
+                    String instance = identifier(a, "array de estructuras");
+                    String indexExpression = or(b, "0");
+                    String field = identifier(c, "campo de estructura");
+                    StructVariable variable = structureVariables.get(instance);
+                    StructDefinition structure = variable == null ? null : structures.get(variable.type);
+                    if (structure == null || !variable.isArray) throw new IllegalArgumentException("Declara primero el array de estructuras '" + instance + "'.");
+                    if (!structure.fields.containsKey(field)) throw new IllegalArgumentException("La estructura '" + variable.type + "' no tiene el campo '" + field + "'.");
+                    String index = nextTemporary("gba_struct_index_", loopCounter, variables, arrays, functions, structureVariables);
+                    out.append(pad).append("{ int ").append(index).append(" = ").append(expression(indexExpression)).append("; if (")
+                            .append(index).append(" >= 0 && ").append(index).append(" < ").append(variable.length).append(") ")
+                            .append(instance).append('[').append(index).append("].").append(field).append(" = ").append(expression(or(d, "0"))).append("; }\n");
+                    break;
+                }
+                case STRUCT_ARRAY_GET: {
+                    String destination = identifier(a, "variable de destino");
+                    String instance = identifier(b, "array de estructuras");
+                    String field = identifier(d, "campo de estructura");
+                    StructVariable variable = structureVariables.get(instance);
+                    StructDefinition structure = variable == null ? null : structures.get(variable.type);
+                    if (!variables.contains(destination)) throw new IllegalArgumentException("Declara primero la variable '" + destination + "'.");
+                    if (structure == null || !variable.isArray) throw new IllegalArgumentException("Declara primero el array de estructuras '" + instance + "'.");
+                    if (!structure.fields.containsKey(field)) throw new IllegalArgumentException("La estructura '" + variable.type + "' no tiene el campo '" + field + "'.");
+                    String index = nextTemporary("gba_struct_index_", loopCounter, variables, arrays, functions, structureVariables);
+                    out.append(pad).append("{ int ").append(index).append(" = ").append(expression(or(c, "0"))).append("; ")
+                            .append(destination).append(" = 0; if (").append(index).append(" >= 0 && ").append(index).append(" < ")
+                            .append(variable.length).append(") ").append(destination).append(" = (int)").append(instance).append('[')
+                            .append(index).append("].").append(field).append("; }\n");
                     break;
                 }
                 case IF_BUTTON: {
@@ -446,7 +502,7 @@ public final class CBlockCompiler {
                     break;
                 }
                 case REPEAT: {
-                    String loop = nextTemporary("gba_block_i_", loopCounter, variables, arrays, functions);
+                    String loop = nextTemporary("gba_block_i_", loopCounter, variables, arrays, functions, structureVariables);
                     out.append(pad).append("for (int ").append(loop).append(" = 0; ").append(loop).append(" < ")
                             .append(expression(or(a, "1"))).append("; ++").append(loop).append(") {\n");
                     Set<String> loopVariables = new HashSet<>(variables);
@@ -463,9 +519,9 @@ public final class CBlockCompiler {
                     }
                     Set<String> loopVariables = new HashSet<>(variables);
                     loopVariables.add(index);
-                    String step = nextTemporary("gba_for_step_", loopCounter, loopVariables, arrays, functions);
+                    String step = nextTemporary("gba_for_step_", loopCounter, loopVariables, arrays, functions, structureVariables);
                     loopVariables.add(step);
-                    String limit = nextTemporary("gba_for_limit_", loopCounter, loopVariables, arrays, functions);
+                    String limit = nextTemporary("gba_for_limit_", loopCounter, loopVariables, arrays, functions, structureVariables);
                     loopVariables.add(limit);
                     out.append(pad).append("for (int ").append(index).append(" = ").append(expression(or(b, "0")))
                             .append(", ").append(step).append(" = ").append(expression(or(d, "1")))
@@ -517,10 +573,12 @@ public final class CBlockCompiler {
 
     private static String nextTemporary(String prefix, int[] counter, Set<String> variables,
                                         java.util.Map<String, Integer> arrays,
-                                        java.util.Map<String, FunctionDefinition> functions) {
+                                        java.util.Map<String, FunctionDefinition> functions,
+                                        java.util.Map<String, StructVariable> structureVariables) {
         String candidate;
         do { candidate = prefix + counter[0]++; }
-        while (variables.contains(candidate) || arrays.containsKey(candidate) || functions.containsKey(candidate));
+        while (variables.contains(candidate) || arrays.containsKey(candidate) || functions.containsKey(candidate)
+                || structureVariables.containsKey(candidate));
         return candidate;
     }
 

@@ -181,7 +181,7 @@ public final class ProjectHarness {
         versionFourSource.getTiles().add(GameTile.create("Piso"));
         versionFourSource.getStartScene().setTileAt(2, 3, 1);
         String versionFourJson = codec.encode(versionFourSource)
-                .replace("\"formatVersion\":20", "\"formatVersion\":4")
+                .replace("\"formatVersion\":22", "\"formatVersion\":4")
                 .replace(",\"friction\":1", "")
                 .replace(",\"bounce\":0", "")
                 .replace(",\"directionSprites\":{}", "")
@@ -194,7 +194,7 @@ public final class ProjectHarness {
         GameProject frictionV6 = GameProject.blank("Proyecto v6");
         frictionV6.getTiles().add(GameTile.create("Hielo"));
         String versionSixJson = codec.encode(frictionV6)
-                .replace("\"formatVersion\":20", "\"formatVersion\":6")
+                .replace("\"formatVersion\":22", "\"formatVersion\":6")
                 .replace(",\"friction\":1", "")
                 .replace(",\"bounce\":0", "")
                 .replace(",\"directionSprites\":{}", "");
@@ -202,14 +202,14 @@ public final class ProjectHarness {
                 "Los proyectos v6 migran a fricción normal por defecto.");
         GameProject oldCodeProject = GameProject.blank("C de versión anterior");
         oldCodeProject.setCSource("void game_main(void) {}\n");
-        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":20", "\"formatVersion\":10")
+        String versionTenJson = codec.encode(oldCodeProject).replace("\"formatVersion\":22", "\"formatVersion\":10")
                 .replace(",\"cFiles\":{}", "");
         check("void game_main(void) {}\n".equals(codec.decode(versionTenJson).getCFile("main.c")),
                 "Los proyectos v10 migran su fuente única a main.c.");
         GameProject oldMaterialProject = GameProject.blank("Proyecto v11");
         oldMaterialProject.getTiles().add(GameTile.create("Suelo anterior"));
         String versionElevenJson = codec.encode(oldMaterialProject)
-                .replace("\"formatVersion\":20", "\"formatVersion\":11")
+                .replace("\"formatVersion\":22", "\"formatVersion\":11")
                 .replace(",\"bounce\":0", "");
         check(codec.decode(versionElevenJson).getTiles().get(0).getBounce() == 0,
                 "Los proyectos v11 migran con rebote desactivado.");

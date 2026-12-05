@@ -138,6 +138,6 @@ int main(int argc, char** argv) {
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
     mCoreConfigDeinit(&core->config); core->deinit(core);
-    printf("MgbaCBlocksHarness: OK background=%08x funciones C, arrays, estructuras, for ascendente/descendente, tareas, heap, VFS SRAM, ventanas y controles UI ejecutados\n", background);
+    printf("MgbaCBlocksHarness: OK background=%08x funciones C, arrays, estructuras escalares y por índice, for ascendente/descendente, tareas, heap, VFS SRAM, ventanas y controles UI ejecutados\n", background);
     return 0;
 }
