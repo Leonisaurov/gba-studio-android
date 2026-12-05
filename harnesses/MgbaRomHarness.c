@@ -44,7 +44,8 @@ int main(int argc, char** argv) {
     core->reset(core);
     /* Ignore any .sav left by a previous run so positions and transitions start deterministically. */
     for (unsigned i = 0; i < 4; ++i) core->busWrite8(core, 0x0E000000u + i, 0);
-    for (int i = 0; i < 8; ++i) core->runFrame(core);
+    /* Let the ARM7 runtime finish scene setup before sending the first key. */
+    for (int i = 0; i < 60; ++i) core->runFrame(core);
     uint32_t background = pixels[0];
     if (!checkRegionChanged(pixels, 41, 97, background)) {
         int32_t pc = -1;
@@ -79,8 +80,9 @@ int main(int argc, char** argv) {
     if (pixels[97 * WIDTH + 41] != background || !checkRegionChanged(pixels, 57, 97, background)) {
         int32_t pc = -1;
         core->readRegister(core, "pc", &pc);
-        fprintf(stderr, "La cruceta no movió el héroe en la ROM ejecutada (bg=%08x x41=%08x x57=%08x pc=%08x keys=%04x vcount=%04x).\n",
-                background, pixels[97 * WIDTH + 41], pixels[97 * WIDTH + 57], (unsigned) pc,
+        fprintf(stderr, "La cruceta no movió el héroe en la ROM ejecutada (bg=%08x x41=%08x x57=%08x hero=%d,%d pc=%08x keys=%04x vcount=%04x).\n",
+                background, pixels[97 * WIDTH + 41], pixels[97 * WIDTH + 57],
+                (int16_t) core->busRead16(core, 0x02000000), (int16_t) core->busRead16(core, 0x02000002), (unsigned) pc,
                 core->busRead16(core, 0x04000130), core->busRead16(core, 0x04000006));
         mCoreConfigDeinit(&core->config);
         core->deinit(core);

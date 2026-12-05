@@ -81,8 +81,12 @@ public final class RomHarness {
                         && (rom[firstScene + GbaRomExporter.SCENE_HEADER_SIZE + 120 + 32] & 0xFF) == 0x33,
                 "El sprite izquierdo se guarda aparte y activa su bit direccional.");
         int destinationScene = firstScene + GbaRomExporter.SCENE_STRIDE;
-        int map = destinationScene + GbaRomExporter.TILE_MAP_OFFSET;
-        check((rom[map + 4 * GameScene.MAX_TILE_MAP_WIDTH + 5] & 0xFF) == 1, "La celda de mapa se incorpora a los datos de escena.");
+        int map = GbaRomExporter.GAME_DATA_OFFSET + read32(rom, destinationScene + GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        check((rom[map + 4 * read16(rom, destinationScene + 8) + 5] & 0xFF) == 1,
+                "La celda se guarda con stride compacto según el ancho real de la escena.");
+        int firstMap = GbaRomExporter.GAME_DATA_OFFSET + read32(rom, firstScene + GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        check(map - firstMap == 30 * 20,
+                "Los mapas de 30×20 quedan contiguos y cada escena solo ocupa sus celdas declaradas.");
         int tileFlags = read16(rom, 0x10000 + 8 + 2);
         check((tileFlags & 1) == 1 && ((tileFlags >> 1) & 7) == 3 && ((tileFlags >> 4) & 7) == 2,
                 "El tile exporta colisión, fricción y fuerza de rebote.");
@@ -172,7 +176,7 @@ public final class RomHarness {
         int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET;
         int objectBase = sceneBase + GbaRomExporter.SCENE_HEADER_SIZE;
         int animationOffset = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET
-                + GbaRomExporter.SCENE_STRIDE;
+                + GbaRomExporter.SCENE_STRIDE + GameScene.TILE_MAP_CELLS;
         check((read16(rom, objectBase + 22) & (1 << 5)) != 0
                         && (rom[animationOffset + 64] & 0xFF) == 0x44
                         && (rom[animationOffset + 96] & 0xFF) == 0x55,
@@ -233,11 +237,11 @@ public final class RomHarness {
         byte[] rom = exporter.exportProject(project);
         check(exporter.validate(rom).isEmpty(), "La ROM de mundo grande debe pasar su autovalidación.");
         int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET;
-        int mapBase = sceneBase + GbaRomExporter.TILE_MAP_OFFSET;
+        int mapBase = GbaRomExporter.GAME_DATA_OFFSET + read32(rom, sceneBase + GbaRomExporter.MAP_DATA_OFFSET_FIELD);
         check(read16(rom, sceneBase + 8) == 240 && read16(rom, sceneBase + 10) == 160,
                 "El encabezado de escena exporta el tamaño real del mapa 240×160.");
-        check((rom[mapBase + 159 * GameScene.MAX_TILE_MAP_WIDTH + 239] & 0xFF) == 1,
-                "La ROM coloca el tile de la esquina inferior derecha con stride máximo.");
+        check((rom[mapBase + 159 * 240 + 239] & 0xFF) == 1,
+                "La ROM coloca el tile del borde del mapa 240×160 con filas compactas.");
         check(rom.length == GbaRomExporter.MIN_ROM_SIZE,
                 "Un proyecto de una escena conserva una ROM mínima aunque su mapa use el tamaño máximo.");
         return rom;

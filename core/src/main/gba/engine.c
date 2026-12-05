@@ -17,7 +17,6 @@
 #define DIRECTION_ANIMATION_RECORD_SIZE (DIRECTION_ANIMATION_DIRECTIONS * MAX_WALK_FRAMES * 32)
 #define TILE_MAP_W 240
 #define TILE_MAP_H 160
-#define TILE_MAP_CELLS (TILE_MAP_W * TILE_MAP_H)
 #define GBA_ROM_GAME ((const struct GameData*) 0x08010000u)
 #define RUNTIME_OBJECT_MEMORY 0x02000000u
 #define SRAM ((volatile uint8_t*) 0x0E000000u)
@@ -160,12 +159,12 @@ struct SceneData {
     uint16_t eventCount;
     uint16_t mapWidth;
     uint16_t mapHeight;
+    uint32_t mapOffset;
     struct RomObject objects[MAX_OBJECTS];
     struct SceneTransition {
         uint16_t objectIndex;
         uint16_t sceneIndex;
     } transitions[MAX_TRANSITIONS];
-    uint8_t tileMap[TILE_MAP_CELLS];
     struct SceneEvent events[MAX_EVENTS];
 };
 
@@ -180,11 +179,29 @@ struct GameData {
 
 typedef char RomObjectLayoutMustBe216Bytes[(sizeof(struct RomObject) == 216) ? 1 : -1];
 typedef char SceneEventLayoutMustBe1040Bytes[(sizeof(struct SceneEvent) == 1040) ? 1 : -1];
-typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 99596) ? 1 : -1];
+typedef char SceneDataLayoutMustMatchExporter[(sizeof(struct SceneData) == 61200) ? 1 : -1];
+
+static unsigned tileMapDataSize(const struct GameData* game) {
+    unsigned bytes = 0;
+    unsigned count = game->sceneCount < MAX_SCENES ? game->sceneCount : MAX_SCENES;
+    for (unsigned i = 0; i < count; ++i) {
+        const struct SceneData* scene = &game->scenes[i];
+        unsigned width = scene->mapWidth;
+        unsigned height = scene->mapHeight;
+        if (width > TILE_MAP_W) width = TILE_MAP_W;
+        if (height > TILE_MAP_H) height = TILE_MAP_H;
+        bytes += width * height;
+    }
+    return bytes;
+}
 
 static const uint8_t* directionalAnimationData(const struct GameData* game) {
     return (const uint8_t*) game + 8u + MAX_TILES * sizeof(struct TileData)
-            + (unsigned) game->sceneCount * sizeof(struct SceneData);
+            + (unsigned) game->sceneCount * sizeof(struct SceneData) + tileMapDataSize(game);
+}
+
+static const uint8_t* sceneTileMap(const struct GameData* game, const struct SceneData* scene) {
+    return (const uint8_t*) game + scene->mapOffset;
 }
 
 struct RuntimeValue {
@@ -348,7 +365,7 @@ static void drawObject(const struct GameData* game, const struct SceneObject* ob
 
 static void drawTile(const struct GameData* game, const struct SceneData* scene,
                      unsigned column, unsigned row) {
-    unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
+    unsigned tileIndex = sceneTileMap(game, scene)[row * scene->mapWidth + column];
     if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return;
     const struct TileData* tile = &game->tiles[tileIndex - 1u];
     int tileX = (int) column * 8 - cameraX;
@@ -611,7 +628,7 @@ static int collidesWithWorld(const struct GameData* game, const struct SceneData
     for (int row = firstRow; row <= lastRow; ++row) {
         for (int column = firstColumn; column <= lastColumn; ++column) {
             if (column < 0 || column >= scene->mapWidth || row < 0 || row >= scene->mapHeight) continue;
-            unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
+            unsigned tileIndex = sceneTileMap(game, scene)[row * scene->mapWidth + column];
             if (tileIndex > 0 && tileIndex <= game->tileCount && tileIndex <= MAX_TILES
                     && (game->tiles[tileIndex - 1u].flags & 1u)) return 1;
         }
@@ -631,7 +648,7 @@ static unsigned surfaceFriction(const struct GameData* game, const struct SceneD
     int row = (hero->y + hero->height) / 8;
     if (row >= scene->mapHeight) row = scene->mapHeight - 1;
     if (column < 0 || column >= scene->mapWidth || row < 0 || row >= scene->mapHeight) return 1;
-    unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
+    unsigned tileIndex = sceneTileMap(game, scene)[row * scene->mapWidth + column];
     if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return 1;
     unsigned friction = (game->tiles[tileIndex - 1u].flags >> 1) & 7u;
     return friction > 4u ? 4u : friction;
@@ -643,7 +660,7 @@ static unsigned surfaceBounce(const struct GameData* game, const struct SceneDat
     int row = (hero->y + hero->height) / 8;
     if (row >= scene->mapHeight) row = scene->mapHeight - 1;
     if (column < 0 || column >= scene->mapWidth || row < 0 || row >= scene->mapHeight) return 0;
-    unsigned tileIndex = scene->tileMap[row * TILE_MAP_W + column];
+    unsigned tileIndex = sceneTileMap(game, scene)[row * scene->mapWidth + column];
     if (tileIndex == 0 || tileIndex > game->tileCount || tileIndex > MAX_TILES) return 0;
     unsigned bounce = (game->tiles[tileIndex - 1u].flags >> 4) & 7u;
     return bounce > 4u ? 4u : bounce;
