@@ -21,6 +21,8 @@ public final class GbaRomExporter {
     public static final int MAX_EVENTS = 32;
     public static final int MAX_TILES = GameProject.MAX_TILES;
     public static final int MAX_MUSIC_NOTES = 21;
+    public static final int BATTLE_PROFILE_MARKER = 0x7D01;
+    public static final int BATTLE_PROFILE_MAX_ACTORS = BattleTableAdapter.MAX_ROM_COMBATANTS;
     public static final int SCENE_HEADER_SIZE = 12;
     private static final int OBJECT_SIZE = 216;
     private static final int TRANSITION_SIZE = 4;
@@ -72,7 +74,7 @@ public final class GbaRomExporter {
         List<String> warnings = new ArrayList<>();
         if (project == null) return warnings;
         if (!project.getDataTables().isEmpty()) {
-            warnings.add("La ROM compila los campos numéricos de tablas que se usan con «Leer dato»; texto y registros sin referencia siguen solo en el proyecto.");
+            warnings.add("La ROM compila los campos numéricos usados con «Leer dato», los textos enlazados a eventos y las filas de encuentros vinculados; el resto de los datos permanece solo en el proyecto.");
         }
         boolean hasVolatileState = false;
         boolean hasSaveEvent = false;
@@ -89,7 +91,7 @@ public final class GbaRomExporter {
                 if (event.getAction() == GameEvent.Action.SET_FLAG || event.getAction() == GameEvent.Action.TOGGLE_FLAG
                         || event.getAction() == GameEvent.Action.SET_VARIABLE || event.getAction() == GameEvent.Action.ADD_VARIABLE
                         || event.getAction() == GameEvent.Action.GIVE_ITEM || event.getAction() == GameEvent.Action.ADD_CREATURE
-                        || event.getAction() == GameEvent.Action.SHOW_CHOICES) {
+                        || event.getAction() == GameEvent.Action.SHOW_CHOICES || event.getAction() == GameEvent.Action.START_BATTLE) {
                     hasVolatileState = true;
                 }
                 if (event.getAction() == GameEvent.Action.SAVE_GAME
@@ -102,6 +104,18 @@ public final class GbaRomExporter {
                 if (event.getAction() == GameEvent.Action.RUN_SCRIPT
                         && !isRuntimeEventSupported(scene, project, event)) {
                     warnings.add("El script de «" + scene.getName() + "» tiene una escena destino inválida o no cabe en el bloque GBA.");
+                    break;
+                }
+                if (event.getAction() == GameEvent.Action.START_BATTLE
+                        && BattleTableAdapter.isRomProfileValue(event.getValue())
+                        && !isRuntimeEventSupported(scene, project, event)) {
+                    try {
+                        BattleTableAdapter.createRomProfile(project, event);
+                        warnings.add("El combate por tabla de «" + scene.getName() + "» debe usar el disparador «Interactuar» con un objeto válido.");
+                    }
+                    catch (IllegalArgumentException invalid) {
+                        warnings.add("El combate de «" + scene.getName() + "» no se puede compilar: " + invalid.getMessage());
+                    }
                     break;
                 }
                 if (isPortalTransition(scene, event) || isRuntimeEventSupported(scene, project, event)) continue;
@@ -130,7 +144,7 @@ public final class GbaRomExporter {
                 }
             }
         }
-        if (hasVolatileState && !hasSaveEvent) warnings.add("Las banderas, variables, inventario y equipo son temporales: añade «Guardar partida» o activa «Guardado automático» para persistir la escena, la posición del héroe y hasta 32 valores en SRAM.");
+        if (hasVolatileState && !hasSaveEvent) warnings.add("Las banderas, variables, inventario, equipo y vida de combatientes son temporales: añade «Guardar partida» o activa «Guardado automático» para persistir la escena, la posición del héroe y hasta 128 valores en SRAM.");
         return warnings;
     }
 
@@ -409,7 +423,12 @@ public final class GbaRomExporter {
                 if (findSceneIndex(project.getScenes(), event.getValue()) < 0) return false;
                 break;
             case START_BATTLE:
-                if (event.getTrigger() != GameEvent.Trigger.INTERACT || battleParameters(event.getValue()) == null) return false;
+                if (event.getTrigger() != GameEvent.Trigger.INTERACT) return false;
+                if (BattleTableAdapter.isRomProfileValue(event.getValue())) {
+                    try { BattleTableAdapter.createRomProfile(project, event); return true; }
+                    catch (IllegalArgumentException invalid) { return false; }
+                }
+                if (battleParameters(event.getValue()) == null) return false;
                 break;
             case GIVE_ITEM:
                 if (event.getObjectId().trim().isEmpty() || itemAmount(event.getValue()) < 1) return false;
@@ -462,14 +481,17 @@ public final class GbaRomExporter {
                     ? GameEvent.Action.SHOW_TEXT.ordinal() : event.getAction().ordinal());
         rom[offset + 2] = (byte) buttonMask(event.getTargetId());
         int targetObject = event.getTrigger() == GameEvent.Trigger.INTERACT ? findObjectIndex(scene, event.getTargetId()) : -1;
+        boolean tableBattle = event.getAction() == GameEvent.Action.START_BATTLE
+                && BattleTableAdapter.isRomProfileValue(event.getValue());
+        BattleTableAdapter.RomProfile battleProfile = tableBattle ? BattleTableAdapter.createRomProfile(project, event) : null;
         int object = event.getAction() == GameEvent.Action.MOVE_OBJECT
                 ? findObjectIndex(scene, event.getObjectId().isEmpty() ? event.getTargetId() : event.getObjectId())
-                : event.getAction() == GameEvent.Action.START_BATTLE ? battleParameters(event.getValue())[2] : -1;
+                : event.getAction() == GameEvent.Action.START_BATTLE && !tableBattle ? battleParameters(event.getValue())[2] : -1;
         rom[offset + 3] = (byte) (targetObject < 0 ? 0xFF : targetObject);
         rom[offset + 4] = (byte) (object < 0 ? 0xFF : object);
         int targetScene = event.getAction() == GameEvent.Action.GO_TO_SCENE ? findSceneIndex(scenes, event.getValue()) : -1;
         rom[offset + 5] = (byte) (targetScene < 0 ? 0xFF : targetScene);
-        int[] battle = event.getAction() == GameEvent.Action.START_BATTLE ? battleParameters(event.getValue()) : null;
+        int[] battle = event.getAction() == GameEvent.Action.START_BATTLE && !tableBattle ? battleParameters(event.getValue()) : null;
         int[] sample = event.getAction() == GameEvent.Action.PLAY_SAMPLE ? sampleParameters(event.getValue()) : null;
         MusicData music = event.getAction() == GameEvent.Action.PLAY_MUSIC ? musicParameters(event.getValue()) : null;
         Integer tableValue = event.getAction() == GameEvent.Action.SET_VARIABLE_FROM_TABLE
@@ -482,6 +504,7 @@ public final class GbaRomExporter {
         else if (music != null) { valueX = Math.min(music.notes.length, musicNoteLimit(event)); valueY = music.bpm; }
         else if (tone != null) { valueX = tone[0]; valueY = tone[1]; }
         else if (sample != null) { valueX = sample[0]; valueY = sample[1]; }
+        else if (battleProfile != null) { valueX = BATTLE_PROFILE_MARKER; valueY = battleProfile.getCombatants().size(); }
         else if (battle != null) { valueX = battle[0]; valueY = battle[1]; }
         else if (event.getAction() == GameEvent.Action.GIVE_ITEM) valueX = itemAmount(event.getValue());
         else if (event.getAction() == GameEvent.Action.ADD_CREATURE) valueX = 1;
@@ -553,6 +576,8 @@ public final class GbaRomExporter {
             }
         } else if (sample != null) {
             for (int i = 0; i < 16; i++) rom[dataOffset + i] = (byte) sample[i + 2];
+        } else if (event.getAction() == GameEvent.Action.START_BATTLE && battleProfile != null) {
+            writeBattleProfile(rom, dataOffset, battleProfile);
         } else if (event.getAction() == GameEvent.Action.GIVE_ITEM || event.getAction() == GameEvent.Action.ADD_CREATURE
                 || event.getAction() == GameEvent.Action.START_BATTLE || event.getAction() == GameEvent.Action.USE_ITEM) {
             byte[] label = asciiText(event.getObjectId());
@@ -564,6 +589,30 @@ public final class GbaRomExporter {
             writeAsciiTerminated(rom, dataOffset, offset + EVENT_DATA_SIZE, event.getObjectId(), 0);
         } else if (event.getAction() == GameEvent.Action.RUN_SCRIPT) {
             writeScript(rom, dataOffset, GameScriptCompiler.compile(event.getText()), scenes, scene);
+        }
+    }
+
+    private static void writeBattleProfile(byte[] rom, int offset, BattleTableAdapter.RomProfile profile) {
+        List<TurnBattleEngine.Combatant> actors = profile.getCombatants();
+        rom[offset] = (byte) 0xB7;
+        rom[offset + 1] = 1;
+        rom[offset + 2] = (byte) actors.size();
+        rom[offset + 3] = (byte) profile.getTeamCount();
+        rom[offset + 4] = 0; // El primer equipo es el que controla quien juega.
+        int cursor = offset + 5;
+        for (int index = 0; index < actors.size(); index++) {
+            TurnBattleEngine.Combatant actor = actors.get(index);
+            rom[cursor++] = (byte) profile.getTeamIndex(index);
+            rom[cursor++] = (byte) actor.getMaxHp();
+            rom[cursor++] = (byte) actor.getAttack();
+            rom[cursor++] = (byte) actor.getDefense();
+            rom[cursor++] = (byte) actor.getSpeed();
+            rom[cursor++] = (byte) actor.getDefaultAction().ordinal();
+            write32(rom, cursor, profile.getHpVariableHash(index));
+            cursor += 4;
+            byte[] name = asciiText(actor.getName());
+            System.arraycopy(name, 0, rom, cursor, Math.min(19, name.length));
+            cursor += 20;
         }
     }
 
@@ -896,6 +945,12 @@ public final class GbaRomExporter {
             }
             if (transitions > MAX_TRANSITIONS) {
                 throw new IllegalArgumentException("«" + scene.getName() + "» supera las 64 transiciones GBA permitidas.");
+            }
+            for (GameEvent event : scene.getEvents()) {
+                if (event.getAction() == GameEvent.Action.START_BATTLE
+                        && BattleTableAdapter.isRomProfileValue(event.getValue())) {
+                    BattleTableAdapter.createRomProfile(project, event);
+                }
             }
         }
     }

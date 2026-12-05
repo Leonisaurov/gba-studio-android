@@ -15,4 +15,4 @@ Objetivo: permitir mundos de hasta 60×40 tiles (480×320 píxeles), editarlos p
 - El límite de mapa es 60×40 tiles; ampliarlo requeriría recalcular el espacio ROM y RAM y validar el impacto en hardware real.
 - La cámara automática aplica al modo visual y sigue al primer Héroe. El juego C puede usar `gba_camera_follow()` y `gba_draw_project_scene_camera()` o programar su cámara.
 - El plan de consola real sigue en [`GBA_HARDWARE_VALIDATION.md`](GBA_HARDWARE_VALIDATION.md).
-- El combate genérico configurable continúa pendiente en la hoja de ruta: [`ROADMAP.md`](ROADMAP.md).
+- Los combates por tabla se compilan desde eventos y tienen verificación propia en `MgbaTableBattleHarness`; sus reglas configurables pendientes están listadas en [`ROADMAP.md`](ROADMAP.md).

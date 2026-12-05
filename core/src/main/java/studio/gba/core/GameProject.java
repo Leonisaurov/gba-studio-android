@@ -168,6 +168,12 @@ public final class GameProject {
         return null;
     }
 
+    public GameDataTable findDataTableById(String tableId) {
+        if (tableId == null) return null;
+        for (GameDataTable table : dataTables) if (table.getId().equals(tableId)) return table;
+        return null;
+    }
+
     public GameScene findSceneByNameOrId(String nameOrId) {
         if (nameOrId == null) return null;
         for (GameScene scene : scenes) {

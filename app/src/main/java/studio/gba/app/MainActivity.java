@@ -1514,7 +1514,7 @@ public final class MainActivity extends Activity {
         LinearLayout battleCard = card();
         battleCard.setBackground(drawable(0xFF211A39, 2));
         battleCard.addView(text("SIMULADOR DE COMBATE", 13, ACCENT, true));
-        battleCard.addView(text("Configura equipos, atributos y acciones sin depender de tablas o nombres de campos de un género. Sirve para probar reglas; todavía no se exporta como perfil de combate a la ROM.", 11, MUTED, false), spaced(0, 4, 0, 9));
+        battleCard.addView(text("Prueba reglas por turnos o vincula cualquier tabla a un evento para llevar a la ROM equipos de hasta ocho unidades, acciones y vitalidad persistente.", 11, MUTED, false), spaced(0, 4, 0, 9));
         TextView battle = actionButton("⚔  Probar sistema por turnos", true);
         battle.setOnClickListener(v -> promptGenericBattle());
         battleCard.addView(battle);
@@ -1770,6 +1770,7 @@ public final class MainActivity extends Activity {
         Spinner attackField = addTableFieldPicker(form, "Potencia", fields, findFieldIndex(table, "potencia", "ataque", "fuerza", "attack", "power"));
         Spinner defenseField = addTableFieldPicker(form, "Defensa", fields, findFieldIndex(table, "defensa", "armadura", "defense", "armor"));
         Spinner speedField = addTableFieldPicker(form, "Velocidad", fields, findFieldIndex(table, "velocidad", "agilidad", "speed", "agility"));
+        Spinner actionField = addTableFieldPicker(form, "Acción por defecto", fields, findFieldIndex(table, "acción", "accion", "action", "ai"));
         new AlertDialog.Builder(this).setTitle("Asignar campos · " + table.getName())
                 .setView(scroll).setNegativeButton("Volver", (dialog, which) -> promptTableBattle())
                 .setPositiveButton("Probar combate", (dialog, which) -> {
@@ -1781,7 +1782,8 @@ public final class MainActivity extends Activity {
                     String speed = selectedTableField(speedField, fields);
                     try {
                         List<TurnBattleEngine.Combatant> combatants = BattleTableAdapter.createCombatants(
-                                table, name, team, hp, attack, defense, speed);
+                                table, name, team, hp, attack, defense, speed,
+                                selectedTableField(actionField, fields));
                         TurnBattleEngine.BattleSession session = new TurnBattleEngine().createBattle(combatants);
                         showGenericBattleRound(session, "Datos tomados de «" + table.getName() + "». Elige las acciones de cada integrante.");
                     } catch (IllegalArgumentException invalid) {
@@ -1919,6 +1921,7 @@ public final class MainActivity extends Activity {
             ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, actionNames);
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             action.setAdapter(adapter);
+            action.setSelection(actor.getDefaultAction().ordinal());
             form.addView(action, spaced(0, 0, 0, 3));
             actors.add(actor);
             choices.add(action);
@@ -2036,7 +2039,7 @@ public final class MainActivity extends Activity {
         romCard.addView(romExport);
         romCard.addView(text(project.isCModeEnabled()
                 ? "El código C define por completo esta ROM de 4 MiB. El editor integra TinyCC para ARM7TDMI y el SDK documentado en gba-sdk/README.md; el C generado se verifica en mGBA antes de publicarlo."
-                : "La ROM compila sprites, tiles, colisiones, física de plataformas, menús de elección, eventos condicionales, comparaciones numéricas, tablas numéricas, guardado SRAM, inventario, equipo, combates, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
+                : "La ROM compila sprites, tiles, colisiones, física de plataformas, menús de elección, eventos condicionales, comparaciones numéricas, tablas enlazadas, guardado SRAM, inventario, equipo, combates de hasta ocho unidades, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
         body.addView(romCard, spaced(0, 0, 0, 12));
 
         LinearLayout report = card();
@@ -2246,9 +2249,18 @@ public final class MainActivity extends Activity {
     }
 
     private void promptEventBattle(GameScene scene) {
+        new AlertDialog.Builder(this).setTitle("Crear encuentro")
+                .setItems(new String[]{"Combate rápido · 1 contra 1", "Usar una tabla de datos · hasta 8 unidades"},
+                        (dialog, selected) -> {
+                            if (selected == 0) promptQuickEventBattle(scene);
+                            else promptEventBattleTable(scene);
+                        }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void promptQuickEventBattle(GameScene scene) {
         LinearLayout form = column();
         EditText enemy = editText("Rival", "Nombre del rival"); enemy.setSingleLine(true);
-        EditText hp = numericEditText("12", "PS del rival · 1–99");
+        EditText hp = numericEditText("12", "Vitalidad rival · 1–99");
         EditText playerAttack = numericEditText("4", "Daño de A · 1–30");
         EditText enemyAttack = numericEditText("2", "Daño de respuesta · 1–99");
         form.addView(enemy, spaced(0, 4, 0, 8));
@@ -2266,6 +2278,57 @@ public final class MainActivity extends Activity {
                     scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
                             GameEvent.Action.START_BATTLE, eventTarget(), enemyHp + "," + attack + "," + counter, "", name));
                     persistProject(); showEditor(4);
+                }).show();
+    }
+
+    private void promptEventBattleTable(GameScene scene) {
+        List<GameDataTable> candidates = new ArrayList<>();
+        for (GameDataTable table : project.getDataTables()) if (table.getRecords().size() >= 2) candidates.add(table);
+        if (candidates.isEmpty()) {
+            Toast.makeText(this, "Crea una tabla con al menos dos participantes.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[candidates.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = candidates.get(i).getName() + " · " + candidates.get(i).getRecords().size() + " registros";
+        new AlertDialog.Builder(this).setTitle("Elegir tabla de participantes")
+                .setItems(labels, (dialog, selected) -> configureEventBattleTable(scene, candidates.get(selected)))
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void configureEventBattleTable(GameScene scene, GameDataTable table) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout form = column();
+        form.setPadding(dp(16), dp(4), dp(16), dp(12));
+        scroll.addView(form);
+        form.addView(text("El evento guarda el enlace a esta tabla y sus campos. La ROM admite 2 equipos y 2–8 unidades; la primera facción que aparezca en la tabla será la del jugador. Atributos: hasta 99.", 11, MUTED, false), spaced(0, 0, 0, 6));
+        List<String> fields = new ArrayList<>();
+        fields.add("(Sin campo)");
+        fields.addAll(table.getFields());
+        int defaultName = findFieldIndex(table, "nombre", "name", "actor", "personaje");
+        if (defaultName == 0 && !table.getFields().isEmpty()) defaultName = 1;
+        Spinner nameField = addTableFieldPicker(form, "Nombre", fields, defaultName);
+        Spinner teamField = addTableFieldPicker(form, "Equipo / facción", fields, findFieldIndex(table, "equipo", "team", "faccion", "facción", "bando", "side"));
+        Spinner hpField = addTableFieldPicker(form, "Vitalidad", fields, findFieldIndex(table, "vitalidad", "vida", "salud", "hp", "ps", "health"));
+        Spinner attackField = addTableFieldPicker(form, "Potencia", fields, findFieldIndex(table, "potencia", "ataque", "fuerza", "attack", "power"));
+        Spinner defenseField = addTableFieldPicker(form, "Defensa", fields, findFieldIndex(table, "defensa", "armadura", "defense", "armor"));
+        Spinner speedField = addTableFieldPicker(form, "Velocidad", fields, findFieldIndex(table, "velocidad", "agilidad", "speed", "agility"));
+        Spinner actionField = addTableFieldPicker(form, "Acción automática (IA rival)", fields, findFieldIndex(table, "acción", "accion", "action", "ai"));
+        new AlertDialog.Builder(this).setTitle("Configurar encuentro · " + table.getName())
+                .setView(scroll).setNegativeButton("Volver", (dialog, which) -> promptEventBattleTable(scene))
+                .setPositiveButton("Vincular encuentro", (dialog, which) -> {
+                    String profileValue = BattleTableAdapter.encodeRomProfileValue(table,
+                            selectedTableField(nameField, fields), selectedTableField(teamField, fields),
+                            selectedTableField(hpField, fields), selectedTableField(attackField, fields),
+                            selectedTableField(defenseField, fields), selectedTableField(speedField, fields),
+                            selectedTableField(actionField, fields));
+                    try {
+                        BattleTableAdapter.createRomProfile(table, profileValue);
+                        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.INTERACT,
+                                GameEvent.Action.START_BATTLE, eventTarget(), profileValue, "", table.getId()));
+                        persistProject(); showEditor(4);
+                    } catch (IllegalArgumentException invalid) {
+                        Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                    }
                 }).show();
     }
 
@@ -3178,7 +3241,13 @@ public final class MainActivity extends Activity {
             String[] tone = event.getValue().split(",", 2);
             if (tone.length == 2) return tone[0] + " Hz · " + tone[1] + " cuadros";
         }
-        if (event.getAction() == GameEvent.Action.START_BATTLE) return event.getObjectId() + " · vitalidad/daño: " + event.getValue();
+        if (event.getAction() == GameEvent.Action.START_BATTLE) {
+            if (BattleTableAdapter.isRomProfileValue(event.getValue())) {
+                GameDataTable table = project.findDataTableById(event.getObjectId());
+                return table == null ? "Tabla de combate no encontrada" : table.getName() + " · " + table.getRecords().size() + " unidades vinculadas";
+            }
+            return event.getObjectId() + " · vitalidad/daño: " + event.getValue();
+        }
         if (event.getAction() == GameEvent.Action.GIVE_ITEM) return event.getObjectId() + " ×" + (event.getValue().isEmpty() ? "1" : event.getValue());
         if (event.getAction() == GameEvent.Action.USE_ITEM) return event.getObjectId() + " → "
                 + (event.getText().isEmpty() ? "consumir" : event.getText() + " " + event.getValue());

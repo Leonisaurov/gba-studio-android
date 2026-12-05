@@ -70,6 +70,8 @@ enum { CONDITION_NONE = 0, CONDITION_FLAG_TRUE = 1, CONDITION_FLAG_FALSE = 2,
        CONDITION_VARIABLE_EQUALS = 6, CONDITION_VARIABLE_NOT_EQUALS = 7,
        CONDITION_VARIABLE_GREATER = 8, CONDITION_VARIABLE_LESS = 9,
        CONDITION_VARIABLE_AT_LEAST = 10, CONDITION_VARIABLE_AT_MOST = 11 };
+enum { BATTLE_PROFILE_MARKER = 0x7D01, BATTLE_PROFILE_MAGIC = 0xB7, MAX_BATTLE_ACTORS = 8 };
+enum { BATTLE_ATTACK = 0, BATTLE_HEAL = 1, BATTLE_DEFEND = 2, BATTLE_WAIT = 3 };
 enum {
     KEY_A = 1u << 0,
     KEY_B = 1u << 1,
@@ -193,8 +195,29 @@ struct MusicPlayer {
     unsigned loop;
 };
 
+struct BattleActor {
+    uint32_t hpVariableHash;
+    unsigned team;
+    unsigned hp;
+    unsigned maxHp;
+    unsigned attack;
+    unsigned defense;
+    unsigned speed;
+    unsigned defaultAction;
+    unsigned guarding;
+    unsigned acted;
+    char name[20];
+};
+
 struct BattleState {
     unsigned active;
+    unsigned generic;
+    unsigned actorCount;
+    unsigned teamCount;
+    unsigned playerTeam;
+    unsigned selectedAction;
+    unsigned selectedActor;
+    struct BattleActor actors[MAX_BATTLE_ACTORS];
     unsigned playerHp;
     unsigned playerMaxHp;
     unsigned enemyHp;
@@ -413,7 +436,42 @@ static unsigned appendNumber(char* output, unsigned length, unsigned limit, unsi
     return length;
 }
 
+static void drawTextAt(const char* text, int x, int y, unsigned maxCharacters);
+
 static void drawBattle(const struct BattleState* battle) {
+    if (battle->generic) {
+        drawColorRectangle(10, 12, 220, 94, 0x1C64);
+        drawColorRectangle(12, 14, 216, 90, 0x0000);
+        drawColorRectangle(10, 12, 220, 1, 0x26FF);
+        drawColorRectangle(10, 105, 220, 1, 0x26FF);
+        drawTextAt("COMBATE POR EQUIPOS", 18, 19, 52);
+        for (unsigned index = 0; index < battle->actorCount; ++index) {
+            const struct BattleActor* actor = &battle->actors[index];
+            char line[64];
+            unsigned length = 0;
+            line[0] = '\0';
+            length = appendText(line, length, sizeof(line), actor->team == battle->playerTeam ? "A " : "B ");
+            if (actor->team == battle->playerTeam && !actor->acted && index == battle->selectedActor && actor->hp != 0) {
+                length = appendText(line, length, sizeof(line), "> ");
+            }
+            length = appendText(line, length, sizeof(line), actor->name);
+            length = appendText(line, length, sizeof(line), " ");
+            length = appendNumber(line, length, sizeof(line), actor->hp);
+            length = appendText(line, length, sizeof(line), "/");
+            appendNumber(line, length, sizeof(line), actor->maxHp);
+            drawTextAt(line, 18, 28 + (int) index * 8, 52);
+        }
+        static const char* actionLabels[] = {"ATAQUE", "CURAR", "DEFENDER", "ESPERAR"};
+        unsigned action = battle->selectedAction < 4u ? battle->selectedAction : 0u;
+        char selection[64];
+        unsigned selectionLength = 0;
+        selection[0] = '\0';
+        selectionLength = appendText(selection, selectionLength, sizeof(selection), "ACCION: ");
+        appendText(selection, selectionLength, sizeof(selection), actionLabels[action]);
+        drawTextAt(selection, 18, 98, 52);
+        drawMessage("IZQ DER UNIDAD ARR ABA ACCION A OK B HUIR");
+        return;
+    }
     drawColorRectangle(13, 15, 214, 82, 0x1C64);
     drawColorRectangle(16, 18, 208, 76, 0x0000);
     drawColorRectangle(20, 24, 200, 2, 0x26FF);
@@ -1227,9 +1285,113 @@ static void saveIfAutosave(const struct GameData* game, unsigned sceneIndex,
     }
 }
 
+static uint32_t read32Bytes(const uint8_t* bytes) {
+    return (uint32_t) bytes[0] | ((uint32_t) bytes[1] << 8)
+            | ((uint32_t) bytes[2] << 16) | ((uint32_t) bytes[3] << 24);
+}
+
+static unsigned divideUnsigned(unsigned numerator, unsigned denominator) {
+    if (denominator == 0) return 0;
+    unsigned quotient = 0;
+    unsigned remainder = 0;
+    for (unsigned bit = 32; bit > 0; --bit) {
+        remainder = (remainder << 1) | ((numerator >> (bit - 1u)) & 1u);
+        if (remainder >= denominator) {
+            remainder -= denominator;
+            quotient |= 1u << (bit - 1u);
+        }
+    }
+    return quotient;
+}
+
+static void storeBattleUnits(struct BattleState* battle, struct RuntimeValue* values) {
+    struct RuntimeValue* playerHp = 0;
+    for (unsigned index = 0; index < battle->actorCount; ++index) {
+        struct BattleActor* actor = &battle->actors[index];
+        struct RuntimeValue* savedHp = runtimeValue(values, actor->hpVariableHash, 1);
+        if (savedHp != 0) savedHp->value = (int32_t) actor->hp;
+        if (actor->team == battle->playerTeam && playerHp == 0) playerHp = runtimeValue(values, hashText("PLAYERHP"), 1);
+    }
+    if (playerHp != 0) {
+        for (unsigned index = 0; index < battle->actorCount; ++index) {
+            if (battle->actors[index].team == battle->playerTeam) {
+                playerHp->value = (int32_t) battle->actors[index].hp;
+                break;
+            }
+        }
+    }
+}
+
+static int startTableBattle(struct BattleState* battle, struct RuntimeValue* values,
+                            const struct SceneEvent* event, int* messageOpen) {
+    battle->active = 0;
+    const uint8_t* payload = (const uint8_t*) eventLabel(event);
+    unsigned actorCount = payload[2];
+    unsigned teamCount = payload[3];
+    unsigned playerTeam = payload[4];
+    if (payload[0] != BATTLE_PROFILE_MAGIC || payload[1] != 1u
+            || actorCount < 2u || actorCount > MAX_BATTLE_ACTORS
+            || actorCount != (unsigned) event->valueY || teamCount != 2u || playerTeam >= teamCount) {
+        drawMessage("PERFIL DE COMBATE INVALIDO");
+        *messageOpen = 1;
+        return 0;
+    }
+    battle->generic = 1;
+    battle->actorCount = actorCount;
+    battle->teamCount = teamCount;
+    battle->playerTeam = playerTeam;
+    battle->selectedAction = BATTLE_ATTACK;
+    battle->selectedActor = MAX_BATTLE_ACTORS;
+    unsigned teamSeen[2] = {0, 0};
+    const uint8_t* cursor = payload + 5;
+    for (unsigned index = 0; index < actorCount; ++index) {
+        struct BattleActor* actor = &battle->actors[index];
+        actor->team = cursor[0];
+        actor->maxHp = cursor[1];
+        actor->hp = actor->maxHp;
+        actor->attack = cursor[2];
+        actor->defense = cursor[3];
+        actor->speed = cursor[4];
+        actor->defaultAction = cursor[5] <= BATTLE_WAIT ? cursor[5] : BATTLE_ATTACK;
+        actor->hpVariableHash = read32Bytes(cursor + 6);
+        for (unsigned nameIndex = 0; nameIndex < sizeof(actor->name); ++nameIndex) actor->name[nameIndex] = (char) cursor[10 + nameIndex];
+        actor->name[sizeof(actor->name) - 1u] = '\0';
+        actor->guarding = 0;
+        actor->acted = 0;
+        if (actor->team >= teamCount || actor->maxHp == 0 || actor->attack == 0 || actor->defense == 0
+                || actor->speed > 99u || actor->name[0] == '\0' || actor->hpVariableHash == 0) {
+            battle->generic = 0;
+            drawMessage("DATOS DE COMBATE INVALIDOS");
+            *messageOpen = 1;
+            return 0;
+        }
+        teamSeen[actor->team] = 1;
+        if (actor->team == playerTeam && battle->selectedActor == MAX_BATTLE_ACTORS) battle->selectedActor = index;
+        struct RuntimeValue* savedHp = runtimeValue(values, actor->hpVariableHash, 0);
+        if (savedHp != 0 && savedHp->value > 0 && savedHp->value <= (int32_t) actor->maxHp) actor->hp = (unsigned) savedHp->value;
+        cursor += 30;
+    }
+    if (!teamSeen[0] || !teamSeen[1] || battle->selectedActor >= actorCount) {
+        battle->generic = 0;
+        drawMessage("FALTAN EQUIPOS DE COMBATE");
+        *messageOpen = 1;
+        return 0;
+    }
+    battle->active = 1;
+    storeBattleUnits(battle, values);
+    drawBattle(battle);
+    return 1;
+}
+
 static void startBattle(struct RuntimeState* state, struct RuntimeValue* values,
-                        const struct SceneEvent* event) {
+                        const struct SceneEvent* event, int* messageOpen) {
     struct BattleState* battle = &state->battle;
+    battle->generic = 0;
+    battle->actorCount = 0;
+    if ((uint16_t) event->valueX == BATTLE_PROFILE_MARKER) {
+        startTableBattle(battle, values, event, messageOpen);
+        return;
+    }
     battle->active = 1;
     battle->enemyMaxHp = (unsigned) event->valueX;
     if (battle->enemyMaxHp == 0 || battle->enemyMaxHp > 99) battle->enemyMaxHp = 12;
@@ -1253,12 +1415,158 @@ static void startBattle(struct RuntimeState* state, struct RuntimeValue* values,
     drawBattle(battle);
 }
 
+static unsigned battleTarget(const struct BattleState* battle, unsigned team, int injuredAlly) {
+    int target = -1;
+    unsigned best = 0;
+    for (unsigned index = 0; index < battle->actorCount; ++index) {
+        const struct BattleActor* candidate = &battle->actors[index];
+        if (candidate->hp == 0 || ((candidate->team == team) != injuredAlly)) continue;
+        unsigned score = injuredAlly ? candidate->maxHp - candidate->hp : candidate->hp;
+        if ((injuredAlly && score > best) || (!injuredAlly && (target < 0 || score < best))) {
+            target = (int) index;
+            best = score;
+        }
+    }
+    return target < 0 ? MAX_BATTLE_ACTORS : (unsigned) target;
+}
+
+static void runBattleActorAction(struct BattleState* battle, unsigned actorIndex, unsigned action) {
+    struct BattleActor* actor = &battle->actors[actorIndex];
+    if (actor->hp == 0) return;
+    if (action == BATTLE_ATTACK) {
+        unsigned targetIndex = battleTarget(battle, actor->team, 0);
+        if (targetIndex >= battle->actorCount) return;
+        struct BattleActor* target = &battle->actors[targetIndex];
+        unsigned damage = divideUnsigned(actor->attack * actor->attack, 2u * target->defense);
+        if (damage == 0) damage = 1;
+        if (target->guarding) { damage = (damage + 1u) / 2u; if (damage == 0) damage = 1; target->guarding = 0; }
+        target->hp = target->hp > damage ? target->hp - damage : 0;
+    } else if (action == BATTLE_HEAL) {
+        unsigned targetIndex = battleTarget(battle, actor->team, 1);
+        if (targetIndex >= battle->actorCount) return;
+        struct BattleActor* target = &battle->actors[targetIndex];
+        unsigned missing = target->maxHp - target->hp;
+        unsigned recovered = actor->attack < missing ? actor->attack : missing;
+        target->hp += recovered;
+    } else if (action == BATTLE_DEFEND) {
+        actor->guarding = 1;
+    }
+}
+
+static int battleTeamAlive(const struct BattleState* battle, unsigned team) {
+    for (unsigned index = 0; index < battle->actorCount; ++index) {
+        if (battle->actors[index].team == team && battle->actors[index].hp > 0) return 1;
+    }
+    return 0;
+}
+
+static void finishTableBattle(struct BattleState* battle, struct RuntimeValue* values, int* messageOpen) {
+    storeBattleUnits(battle, values);
+    int playerAlive = battleTeamAlive(battle, battle->playerTeam);
+    int enemyAlive = battleTeamAlive(battle, battle->playerTeam == 0 ? 1u : 0u);
+    if (!enemyAlive) {
+        struct RuntimeValue* wins = runtimeValue(values, hashText("VICTORIAS"), 1);
+        if (wins != 0) ++wins->value;
+        battle->active = 0;
+        drawMessage("VICTORIA");
+        *messageOpen = 1;
+    } else if (!playerAlive) {
+        battle->active = 0;
+        drawMessage("DERROTA");
+        *messageOpen = 1;
+    }
+}
+
+static unsigned nextPlayerActor(const struct BattleState* battle, unsigned current, int direction) {
+    if (battle->actorCount == 0) return MAX_BATTLE_ACTORS;
+    for (unsigned step = 0; step < battle->actorCount; ++step) {
+        unsigned index = direction > 0
+                ? current + step + 1u
+                : current + battle->actorCount - (step + 1u);
+        if (index >= battle->actorCount) index -= battle->actorCount;
+        const struct BattleActor* actor = &battle->actors[index];
+        if (actor->team == battle->playerTeam && actor->hp > 0 && !actor->acted) return index;
+    }
+    return MAX_BATTLE_ACTORS;
+}
+
+static int playerActionsRemain(const struct BattleState* battle) {
+    for (unsigned index = 0; index < battle->actorCount; ++index) {
+        const struct BattleActor* actor = &battle->actors[index];
+        if (actor->team == battle->playerTeam && actor->hp > 0 && !actor->acted) return 1;
+    }
+    return 0;
+}
+
+static int enemyActionOrder(const struct BattleState* battle, uint8_t* acted) {
+    int fastest = -1;
+    for (unsigned index = 0; index < battle->actorCount; ++index) {
+        const struct BattleActor* actor = &battle->actors[index];
+        if (acted[index] || actor->team == battle->playerTeam || actor->hp == 0) continue;
+        if (fastest < 0 || actor->speed > battle->actors[fastest].speed) fastest = (int) index;
+    }
+    return fastest;
+}
+
 static void battleAction(struct RuntimeState* state, struct RuntimeValue* values,
                          const struct GameData* game, unsigned sceneIndex,
                          struct SceneObject* objects, unsigned count, unsigned heroIndex,
                          uint16_t key, int* messageOpen) {
     struct BattleState* battle = &state->battle;
     if (!battle->active) return;
+    if (battle->generic) {
+        if (key == KEY_B) {
+            battle->active = 0;
+            drawScene(game, sceneIndex, objects, count);
+            return;
+        }
+        if (key == KEY_UP || key == KEY_DOWN) {
+            battle->selectedAction = key == KEY_UP
+                    ? (battle->selectedAction == 0 ? 3u : battle->selectedAction - 1u)
+                    : (battle->selectedAction + 1u) & 3u;
+            drawBattle(battle);
+            return;
+        }
+        if (key == KEY_LEFT || key == KEY_RIGHT) {
+            unsigned next = nextPlayerActor(battle, battle->selectedActor, key == KEY_RIGHT ? 1 : -1);
+            if (next < battle->actorCount) battle->selectedActor = next;
+            drawBattle(battle);
+            return;
+        }
+        if (key != KEY_A) return;
+        if (battle->selectedActor >= battle->actorCount
+                || battle->actors[battle->selectedActor].team != battle->playerTeam
+                || battle->actors[battle->selectedActor].hp == 0
+                || battle->actors[battle->selectedActor].acted) {
+            battle->selectedActor = nextPlayerActor(battle, battle->actorCount - 1u, 1);
+        }
+        if (battle->selectedActor < battle->actorCount) {
+            runBattleActorAction(battle, battle->selectedActor, battle->selectedAction);
+            battle->actors[battle->selectedActor].acted = 1;
+        }
+        finishTableBattle(battle, values, messageOpen);
+        if (battle->active && !playerActionsRemain(battle)) {
+            uint8_t enemyActed[MAX_BATTLE_ACTORS] = {0};
+            for (unsigned turn = 0; turn < battle->actorCount && battle->active; ++turn) {
+                int enemy = enemyActionOrder(battle, enemyActed);
+                if (enemy < 0) break;
+                enemyActed[enemy] = 1;
+                runBattleActorAction(battle, (unsigned) enemy, battle->actors[enemy].defaultAction);
+                finishTableBattle(battle, values, messageOpen);
+            }
+            if (battle->active) {
+                for (unsigned index = 0; index < battle->actorCount; ++index) {
+                    if (battle->actors[index].team == battle->playerTeam) battle->actors[index].acted = 0;
+                }
+                battle->selectedActor = nextPlayerActor(battle, battle->actorCount - 1u, 1);
+            }
+        } else if (battle->active) {
+            unsigned next = nextPlayerActor(battle, battle->selectedActor, 1);
+            if (next < battle->actorCount) battle->selectedActor = next;
+        }
+        if (battle->active) drawBattle(battle);
+        return;
+    }
     if (key == KEY_B) {
         battle->active = 0;
         drawScene(game, sceneIndex, objects, count);
@@ -1320,7 +1628,7 @@ static int applyEvent(const struct GameData* game, struct RuntimeState* state, u
     } else if (event->action == ACTION_PLAY_SAMPLE) {
         playSample(state, (unsigned) event->valueX, (unsigned) event->valueY, eventLabel(event));
     } else if (event->action == ACTION_START_BATTLE) {
-        startBattle(state, values, event);
+        startBattle(state, values, event, messageOpen);
         return 2;
     } else if (event->action == ACTION_GIVE_ITEM || event->action == ACTION_ADD_CREATURE) {
         struct RuntimeValue* count = runtimeValue(values, actionKeyHash(event), 1);
@@ -1704,9 +2012,16 @@ void _start(void) {
             continue;
         }
         if (state.battle.active) {
-            if ((newlyPressed & (KEY_A | KEY_B)) != 0) {
-                battleAction(&state, values, game, sceneIndex, objects, count, heroIndex,
-                        (newlyPressed & KEY_B) != 0 ? KEY_B : KEY_A, &messageOpen);
+            uint16_t battleMask = state.battle.generic
+                    ? (KEY_A | KEY_B | KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)
+                    : (KEY_A | KEY_B);
+            if ((newlyPressed & battleMask) != 0) {
+                uint16_t battleKey = (newlyPressed & KEY_B) != 0 ? KEY_B
+                        : (newlyPressed & KEY_A) != 0 ? KEY_A
+                        : (newlyPressed & KEY_UP) != 0 ? KEY_UP
+                        : (newlyPressed & KEY_DOWN) != 0 ? KEY_DOWN
+                        : (newlyPressed & KEY_LEFT) != 0 ? KEY_LEFT : KEY_RIGHT;
+                battleAction(&state, values, game, sceneIndex, objects, count, heroIndex, battleKey, &messageOpen);
                 saveIfAutosave(game, sceneIndex, objects, count, heroIndex, values);
             }
             continue;

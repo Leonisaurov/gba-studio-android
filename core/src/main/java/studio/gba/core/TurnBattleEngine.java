@@ -46,6 +46,7 @@ public final class TurnBattleEngine {
         private final int attack;
         private final int defense;
         private final int speed;
+        private final ActionKind defaultAction;
         private int hp;
         private boolean guarding;
 
@@ -54,6 +55,11 @@ public final class TurnBattleEngine {
         }
 
         public Combatant(String name, String type, String team, int hp, int attack, int defense, int speed) {
+            this(name, type, team, hp, attack, defense, speed, ActionKind.ATTACK);
+        }
+
+        public Combatant(String name, String type, String team, int hp, int attack, int defense, int speed,
+                         ActionKind defaultAction) {
             this.name = name == null || name.isEmpty() ? "Luchador" : name;
             this.type = type == null ? "" : type;
             this.team = team == null || team.trim().isEmpty() ? "Equipo" : team.trim();
@@ -62,6 +68,7 @@ public final class TurnBattleEngine {
             this.attack = Math.max(1, attack);
             this.defense = Math.max(1, defense);
             this.speed = Math.max(0, speed);
+            this.defaultAction = defaultAction == null ? ActionKind.ATTACK : defaultAction;
         }
         public String getName() { return name; }
         public String getType() { return type; }
@@ -71,6 +78,7 @@ public final class TurnBattleEngine {
         public int getAttack() { return attack; }
         public int getDefense() { return defense; }
         public int getSpeed() { return speed; }
+        public ActionKind getDefaultAction() { return defaultAction; }
         public boolean isFainted() { return hp <= 0; }
         private void damage(int amount) { hp = Math.max(0, hp - amount); }
         private int heal(int amount) {
@@ -139,7 +147,7 @@ public final class TurnBattleEngine {
             for (Combatant actor : order) {
                 if (actor.isFainted()) continue;
                 Action action = selectedActions == null ? null : selectedActions.get(actor);
-                if (action == null) action = Action.attack("Golpe", actor.type, Math.max(1, actor.attack));
+                if (action == null) action = defaultActionFor(actor);
                 resolve(actor, action, log);
                 winnerTeam = determineWinnerTeam();
                 if (winnerTeam != null) break;
@@ -261,6 +269,12 @@ public final class TurnBattleEngine {
         if (kind == ActionKind.DEFEND) return "Defender";
         if (kind == ActionKind.WAIT) return "Esperar";
         return "Golpe";
+    }
+    private static Action defaultActionFor(Combatant combatant) {
+        if (combatant.defaultAction == ActionKind.HEAL) return Action.heal("Curar", combatant.attack);
+        if (combatant.defaultAction == ActionKind.DEFEND) return Action.defend("Defender");
+        if (combatant.defaultAction == ActionKind.WAIT) return Action.waitAction();
+        return Action.attack("Golpe", combatant.type, combatant.attack);
     }
     private static void appendLog(StringBuilder log, String line) {
         if (log.length() > 0) log.append('\n');

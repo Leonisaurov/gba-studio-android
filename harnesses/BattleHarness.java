@@ -3,6 +3,9 @@ package studio.gba.harness;
 import studio.gba.core.TurnBattleEngine;
 import studio.gba.core.BattleTableAdapter;
 import studio.gba.core.GameDataTable;
+import studio.gba.core.GameEvent;
+import studio.gba.core.GameProject;
+import studio.gba.core.ProjectCodec;
 
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -72,6 +75,32 @@ public final class BattleHarness {
                 "Designación", "", "Carga", "Fuerza", "Blindaje", "Agilidad");
         check(split.get(0).getTeam().equals("Equipo A") && split.get(1).getTeam().equals("Equipo B"),
                 "Sin columna de equipo, las filas se distribuyen en dos grupos reproducibles.");
+        arbitrary.addField("Orden");
+        automaton.put("Orden", "Curar"); sentinel.put("Orden", "Esperar");
+        String romMapping = BattleTableAdapter.encodeRomProfileValue(arbitrary,
+                "Designación", "Facción", "Carga", "Fuerza", "Blindaje", "Agilidad", "Orden");
+        BattleTableAdapter.RomProfile profile = BattleTableAdapter.createRomProfile(arbitrary, romMapping);
+        check(profile.getTeamCount() == 2
+                        && profile.getCombatants().get(0).getDefaultAction() == TurnBattleEngine.ActionKind.HEAL
+                        && profile.getCombatants().get(1).getDefaultAction() == TurnBattleEngine.ActionKind.WAIT,
+                "El perfil ROM conserva acciones IA localizadas de filas genéricas.");
+        GameProject linkedProject = GameProject.blank("Encuentro vinculado");
+        linkedProject.getDataTables().add(arbitrary);
+        GameEvent linkedBattle = new GameEvent(null, GameEvent.Trigger.INTERACT,
+                GameEvent.Action.START_BATTLE, "target-id", romMapping, "", arbitrary.getId());
+        linkedProject.getStartScene().getEvents().add(linkedBattle);
+        GameProject reopened = new ProjectCodec().decode(new ProjectCodec().encode(linkedProject));
+        GameEvent reopenedBattle = reopened.getStartScene().getEvents().get(0);
+        BattleTableAdapter.RomProfile reopenedProfile = BattleTableAdapter.createRomProfile(reopened, reopenedBattle);
+        check(reopenedBattle.getObjectId().equals(arbitrary.getId())
+                        && reopenedBattle.getValue().equals(romMapping)
+                        && reopenedProfile.getCombatants().get(1).getDefaultAction() == TurnBattleEngine.ActionKind.WAIT,
+                "El vínculo de tabla, sus campos y las acciones sobreviven a guardar y reabrir el proyecto.");
+        sentinel.put("Orden", "teletransportarse");
+        boolean rejectedUnknownAction = false;
+        try { BattleTableAdapter.createRomProfile(arbitrary, romMapping); }
+        catch (IllegalArgumentException expected) { rejectedUnknownAction = expected.getMessage().contains("no se reconoce"); }
+        check(rejectedUnknownAction, "El exportador informa cuando una acción de IA no pertenece al repertorio ejecutable.");
         System.out.println("BattleHarness: OK — equipos, acciones, victoria y mapeo de tablas arbitrarias.");
     }
 

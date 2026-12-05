@@ -7,6 +7,7 @@ import studio.gba.core.GameScene;
 import studio.gba.core.GameEvent;
 import studio.gba.core.GameTile;
 import studio.gba.core.GameDataTable;
+import studio.gba.core.BattleTableAdapter;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -127,6 +128,7 @@ public final class RomHarness {
         if (args.length > 6) Files.write(Path.of(args[6]), boundaryRom(exporter));
         if (args.length > 7) Files.write(Path.of(args[7]), collisionRom(exporter));
         if (args.length > 8) Files.write(Path.of(args[8]), largeMapRom(exporter));
+        if (args.length > 9) Files.write(Path.of(args[9]), tableBattleRom(exporter));
 
         byte[] broken = rom.clone();
         broken[0xBD] ^= 1;
@@ -552,5 +554,65 @@ public final class RomHarness {
                 "El bytecode resuelve un cambio de escena por nombre a su índice de ROM.");
         return rom;
     }
+
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
+
+    private static byte[] tableBattleRom(GbaRomExporter exporter) {
+        GameProject project = GameProject.blank("Table Battle Test");
+        GameScene scene = project.getStartScene();
+        GameObject hero = GameObject.create(GameObject.Kind.HERO, 48, 48);
+        hero.setName("Jugador");
+        scene.getObjects().add(hero);
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.ON_START,
+                GameEvent.Action.ENABLE_AUTOSAVE, "", "", ""));
+
+        GameDataTable table = new GameDataTable("battle-table", "Unidad", Arrays.asList(
+                "Designación", "Facción", "Carga", "Potencia", "Blindaje", "Agilidad", "IA"));
+        table.getRecords().addAll(Arrays.asList(
+                battleRow("unit-player-1", "Astra", "Alba", "40", "40", "8", "5", "ATTACK"),
+                battleRow("unit-player-2", "Médica", "Alba", "40", "20", "8", "4", "HEAL"),
+                battleRow("unit-rival-1", "Drone1", "Niebla", "40", "10", "8", "3", "ATTACK"),
+                battleRow("unit-rival-2", "Drone2", "Niebla", "40", "10", "8", "2", "ATTACK")));
+        project.getDataTables().add(table);
+        String profile = BattleTableAdapter.encodeRomProfileValue(table,
+                "Designación", "Facción", "Carga", "Potencia", "Blindaje", "Agilidad", "IA");
+        GameEvent encounter = new GameEvent(null, GameEvent.Trigger.INTERACT,
+                GameEvent.Action.START_BATTLE, hero.getId(), profile, "", table.getId());
+        scene.getEvents().add(encounter);
+
+        byte[] rom = exporter.exportProject(project);
+        check(exporter.validate(rom).isEmpty(), "La ROM de combate por tabla debe pasar su autovalidación.");
+        encounter.setTrigger(GameEvent.Trigger.ON_START);
+        check(exporter.getExportWarnings(project).stream().anyMatch(warning -> warning.contains("disparador «Interactuar»")),
+                "Exportar debe explicar cómo corregir un combate enlazado al disparador equivocado.");
+        encounter.setTrigger(GameEvent.Trigger.INTERACT);
+        int sceneBase = GbaRomExporter.GAME_DATA_OFFSET + GbaRomExporter.SCENES_OFFSET;
+        int eventBase = sceneBase + GbaRomExporter.EVENTS_OFFSET;
+        int battle = eventBase + GbaRomExporter.EVENT_DATA_SIZE;
+        int payload = battle + 16;
+        check(read16(rom, battle + 8) == GbaRomExporter.BATTLE_PROFILE_MARKER
+                        && read16(rom, battle + 10) == 4,
+                "El evento guarda el marcador del perfil y el número de participantes.");
+        check((rom[payload] & 0xFF) == 0xB7 && (rom[payload + 1] & 0xFF) == 1
+                        && (rom[payload + 2] & 0xFF) == 4 && (rom[payload + 3] & 0xFF) == 2
+                        && (rom[payload + 4] & 0xFF) == 0,
+                "La ROM incluye la cabecera de versión, equipos y equipo controlado.");
+        check((rom[payload + 5] & 0xFF) == 0 && (rom[payload + 6] & 0xFF) == 40
+                        && (rom[payload + 10] & 0xFF) == 0 && read32(rom, payload + 11) != 0
+                        && new String(rom, payload + 15, 5, StandardCharsets.US_ASCII).equals("ASTRA"),
+                "La fila de la tabla compila equipo, atributos, hash de vitalidad y nombre.");
+        int medicAction = payload + 5 + 30 + 5;
+        check((rom[medicAction] & 0xFF) == 1,
+                "La acción predeterminada de cada fila llega a la ROM.");
+        return rom;
+    }
+
+    private static GameDataTable.Record battleRow(String id, String name, String team,
+            String hp, String attack, String defense, String speed, String action) {
+        GameDataTable.Record record = new GameDataTable.Record(id, null);
+        record.put("Designación", name); record.put("Facción", team); record.put("Carga", hp);
+        record.put("Potencia", attack); record.put("Blindaje", defense); record.put("Agilidad", speed);
+        record.put("IA", action);
+        return record;
+    }
 }
