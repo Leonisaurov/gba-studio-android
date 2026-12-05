@@ -514,7 +514,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout note = card();
         note.addView(text("Modelo", 13, ACCENT, true));
-        note.addView(text("Los archivos .c se compilan juntos y comparten cabeceras. El SDK genera gba_project_assets.h con tiles, sprites y escenas: gba_draw_project_scene() dibuja el mapa y los objetos colocados; tu código decide interacciones, reglas y cambios de escena. La consola mGBA recibe gba_debug_log() y gba_debug_value(). C freestanding ARM7TDMI no tiene sistema operativo ni FPU; usa enteros o punto fijo. Límites: 16 archivos, 128 KiB por archivo, 256 KiB total, 192 KiB de globales, 63 KiB de heap y 1 KiB reservado para trazas.", 11, MUTED, false), spaced(0, 5, 0, 0));
+        note.addView(text("Los archivos .c se compilan juntos y comparten cabeceras. El SDK genera gba_project_assets.h con tiles, sprites y escenas: gba_draw_project_scene() dibuja el mapa y los objetos colocados; tu código decide interacciones, reglas y cambios de escena. La consola mGBA recibe gba_debug_log() y gba_debug_value(). C freestanding ARM7TDMI no tiene sistema operativo ni FPU; usa enteros o punto fijo. Incluye heap liberable, archivos SRAM y ocho tareas cooperativas por cuadro. Límites: 16 archivos, 128 KiB por archivo, 256 KiB total, 192 KiB de globales, 63 KiB de heap y 1 KiB reservado para trazas.", 11, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(note, spaced(0, 10, 0, 10));
     }
 
@@ -608,7 +608,7 @@ public final class MainActivity extends Activity {
         sdkParams.leftMargin = dp(6);
         actions.addView(sdk, sdkParams);
         body.addView(actions, spaced(0, 0, 0, 8));
-        body.addView(text("Interoperabilidad: elige funciones del SDK y del proyecto desde el catálogo o crea las tuyas en archivos .c/.h; las cabeceras se incluyen automáticamente. La pila visual define game_main y tus módulos C siguen compilándose junto a ella. El módulo generado ocupa una de las 16 unidades .c disponibles.", 10, MUTED, false), spaced(0, 0, 0, 10));
+        body.addView(text("Interoperabilidad: elige funciones del SDK y del proyecto desde el catálogo o crea las tuyas en archivos .c/.h; las cabeceras se incluyen automáticamente. También puedes llamar malloc/free, consultar el heap y usar archivos SRAM desde los bloques. La pila visual define game_main y tus módulos C siguen compilándose junto a ella. El módulo generado ocupa una de las 16 unidades .c disponibles.", 10, MUTED, false), spaced(0, 0, 0, 10));
     }
 
     private boolean startCBlockDrag(View view, CBlockProgram.Type type, String blockId) {
@@ -1505,7 +1505,7 @@ public final class MainActivity extends Activity {
                 + "gba_text(x,y,text,color,scale) · GBA_RGB(r,g,b)\n\n"
                 + "Controles: gba_keys() y las constantes GBA_KEY_A/B, SELECT, START, RIGHT, LEFT, UP, DOWN, R y L.\n"
                 + "Usa gba_wait_vblank() una vez por cuadro o gba_delay(frames).\n\n"
-                + "Incluye malloc/calloc/realloc (heap bump de 63 KiB), free (no recupera memoria), funciones básicas de string.h, rand/srand, trazas gba_debug_log()/gba_debug_value() y cuatro slots SRAM de 4080 bytes con checksum y copia alterna. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". gba_project_assets.h ofrece gba_draw_project_scene(indice), tiles, escenas, sprites y ciclos; gba_draw_project_tile()/gba_draw_project_sprite() también dibujan recursos sueltos. Usa Pausar, Cuadro y Seguir en mGBA para inspeccionar el avance. Algún archivo .c define game_main(). Solo enteros o punto fijo: sin FPU ni sistema operativo de escritorio.";
+                + "Incluye malloc/calloc/realloc/free con heap de bloques coalescentes de 63 KiB y métricas gba_heap_free()/gba_heap_largest_free(), funciones básicas de string.h, rand/srand y trazas gba_debug_log()/gba_debug_value(). gba_fs_mount() abre una unidad de archivos SRAM con hasta 32 rutas y 4080 bytes de datos/metadatos; reserva un slot SRAM solo para ese volumen y no lo compartas con gba_save_* mientras esté montado. gba_fs_format() borra el slot elegido. Las escrituras y borrados se guardan con checksum y copia alterna. Ocho tareas cooperativas por cuadro permiten pausar y reanudar callbacks; Bloques C llama gba_tasks_update() automáticamente. Son callbacks, no hilos. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". gba_project_assets.h ofrece gba_draw_project_scene(indice), tiles, escenas, sprites y ciclos; gba_draw_project_tile()/gba_draw_project_sprite() también dibujan recursos sueltos. Usa Pausar, Cuadro y Seguir en mGBA para inspeccionar el avance. Algún archivo .c define game_main(). Solo enteros o punto fijo: sin FPU ni sistema operativo de escritorio.";
         new AlertDialog.Builder(this).setTitle("Ayuda del SDK GBA")
                 .setMessage(help).setPositiveButton("Cerrar", null).show();
     }

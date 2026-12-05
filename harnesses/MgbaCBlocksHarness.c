@@ -9,6 +9,7 @@
 #define HEIGHT 160
 #define DEBUG_SEQUENCE 0x0203FBFCu
 #define DEBUG_SLOTS 0x0203FC00u
+#define SRAM_BASE 0x0E000000u
 
 static void discard_mgba_log(struct mLogger* logger, int category, enum mLogLevel level,
         const char* format, va_list args) {
@@ -52,8 +53,31 @@ int main(int argc, char** argv) {
         fprintf(stderr, "mGBA rechazó la ROM generada desde bloques visuales.\n");
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
+    for (unsigned i = 0; i < 32768u; ++i) core->busWrite8(core, SRAM_BASE + i, 0);
     core->reset(core);
-    for (int i = 0; i < 60; ++i) core->runFrame(core);
+    uint32_t sequence = 0;
+    int warmupFrames = 0;
+    for (; warmupFrames < 60; ++warmupFrames) {
+        core->runFrame(core);
+        sequence = core->busRead32(core, DEBUG_SEQUENCE);
+        if (has_debug_value(core, sequence, "heap=1") && has_debug_value(core, sequence, "fs=1")
+                && has_debug_value(core, sequence, "tasks=1")) break;
+    }
+    if (warmupFrames == 60) {
+        fprintf(stderr, "El arnés no pudo reservar memoria o crear el volumen SRAM inicial: sequence=%u\n", sequence);
+        for (uint32_t offset = 0; offset < sequence && offset < 15u; ++offset) {
+            uint32_t current = sequence - offset;
+            uint32_t slot = DEBUG_SLOTS + (current % 15u) * 64u;
+            char message[60] = {0};
+            for (unsigned i = 0; i < sizeof(message) - 1; ++i) {
+                message[i] = (char)core->busRead8(core, slot + 4u + i);
+                if (!message[i]) break;
+            }
+            fprintf(stderr, "  trace %u: %s\n", current, message);
+        }
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
+    for (int i = warmupFrames + 1; i < 60; ++i) core->runFrame(core);
     uint32_t background = pixels[0];
     uint16_t rectanglePixel = core->busRead16(core, 0x06000000u + (12u * WIDTH + 12u) * 2u);
     if (rectanglePixel != 31u) {
@@ -71,7 +95,7 @@ int main(int argc, char** argv) {
     }
     core->setKeys(core, 1u << 0);
     for (int i = 0; i < 3; ++i) core->runFrame(core);
-    uint32_t sequence = core->busRead32(core, DEBUG_SEQUENCE);
+    sequence = core->busRead32(core, DEBUG_SEQUENCE);
     if (!has_debug_value(core, sequence, "score=1") || !has_debug_value(core, sequence, "clicked=1")
             || !has_debug_value(core, sequence, "sound=1")) {
         for (uint32_t offset = 0; offset < sequence && offset < 15u; ++offset) {
@@ -99,7 +123,19 @@ int main(int argc, char** argv) {
         fprintf(stderr, "La navegación vertical del SDK no movió la selección en mGBA: sequence=%u\n", sequence);
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
+    core->reset(core);
+    warmupFrames = 0;
+    for (; warmupFrames < 60; ++warmupFrames) {
+        core->runFrame(core);
+        sequence = core->busRead32(core, DEBUG_SEQUENCE);
+        if (has_debug_value(core, sequence, "heap=1") && has_debug_value(core, sequence, "fs=2")
+                && has_debug_value(core, sequence, "tasks=1")) break;
+    }
+    if (warmupFrames == 60) {
+        fprintf(stderr, "El heap o los archivos SRAM no se recuperaron tras reiniciar la aplicación: sequence=%u\n", sequence);
+        mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
+    }
     mCoreConfigDeinit(&core->config); core->deinit(core);
-    printf("MgbaCBlocksHarness: OK background=%08x funciones C y controles UI ejecutados\n", background);
+    printf("MgbaCBlocksHarness: OK background=%08x funciones C, tareas cooperativas, heap recuperable, VFS SRAM y controles UI ejecutados\n", background);
     return 0;
 }

@@ -39,10 +39,33 @@ public final class CBlockHarness {
         project.getStartScene().setName("Escenario común");
         project.getStartScene().setBackgroundColor("#182848");
         project.addCFile("steps.h");
-        project.setCFile("steps.h", "#include <gba.h>\nint block_helper(void);\n"
+        project.setCFile("steps.h", "#include <gba.h>\n#include <stdlib.h>\nint block_helper(void);\nint block_heap_test(void);\nint block_fs_test(void);\nint block_task_test(void);\n"
                 + "void block_configured(int amount, uint16_t color, const char *label, void *context, unsigned flags, char key);\n");
         project.addCFile("steps.c");
-        project.setCFile("steps.c", "#include \"steps.h\"\nint block_helper(void) { return 1; }\n"
+        project.setCFile("steps.c", "#include \"steps.h\"\n#include <string.h>\nint block_helper(void) { return 1; }\n"
+                + "int block_heap_test(void) { size_t initial = gba_heap_free(); unsigned char *a = (unsigned char*)malloc(128); unsigned char *b = (unsigned char*)malloc(128); unsigned char *c = (unsigned char*)malloc(128); unsigned char *grown; unsigned char *zero; unsigned char *aligned; unsigned i; if (!a || !b || !c || gba_heap_free() >= initial) return 0; for (i = 0; i < 128; ++i) a[i] = (unsigned char)(i ^ 0x5a); free(b); free(c); if (gba_heap_largest_free() < 256) { free(a); return 0; } grown = (unsigned char*)realloc(a, 256); if (!grown) { free(a); return 0; } for (i = 0; i < 128; ++i) if (grown[i] != (unsigned char)(i ^ 0x5a)) { free(grown); return 0; } zero = (unsigned char*)calloc(32, 2); if (!zero) { free(grown); return 0; } for (i = 0; i < 64; ++i) if (zero[i]) { free(grown); free(zero); return 0; } free(grown); free(zero); if (gba_heap_free() != initial || gba_heap_largest_free() != initial) return 0; aligned = (unsigned char*)malloc(1); if (!aligned || ((uintptr_t)aligned & 7u)) { if (aligned) free(aligned); return 0; } free(aligned); if (gba_heap_free() != initial) return 0; a = (unsigned char*)malloc(48); if (!a || realloc(a, 0) != 0) return 0; a = (unsigned char*)malloc(64); b = (unsigned char*)malloc(64); if (!a || !b) { if (a) free(a); if (b) free(b); return 0; } for (i = 0; i < 64; ++i) a[i] = (unsigned char)(0xa5u ^ i); grown = (unsigned char*)realloc(a, 128); if (!grown) { free(a); free(b); return 0; } if (grown == a) { free(grown); free(b); return 0; } for (i = 0; i < 64; ++i) if (grown[i] != (unsigned char)(0xa5u ^ i)) { free(grown); free(b); return 0; } free(grown); free(b); return gba_heap_free() == initial; }\n"
+                + "int block_fs_test(void) {\n"
+                + "    const char value[] = \"theme=retro\"; char data[32], root[32], system[32]; size_t size = 0, needed = 0; int state;\n"
+                + "    if (!gba_fs_mount(0)) return 0; state = gba_fs_exists(\"/system/settings.txt\") ? 2 : 1;\n"
+                + "    if (state == 1) {\n"
+                + "        if (!gba_fs_write(\"/system/settings.txt\", value, sizeof(value) - 1u)) return 0;\n"
+                + "        if (!gba_fs_write(\"/systems/decoy\", 0, 0) || !gba_fs_list(\"/system\", system, sizeof(system), &needed) || strcmp(system, \"settings.txt\") != 0 || !gba_fs_delete(\"/systems/decoy\")) return 0;\n"
+                + "        if (!gba_fs_write(\"/tmp/empty\", 0, 0) || !gba_fs_exists(\"/tmp/empty\") || gba_fs_size(\"/tmp/empty\") != 0 || !gba_fs_read(\"/tmp/empty\", 0, 0, &size) || size != 0 || !gba_fs_delete(\"/tmp/empty\") || gba_fs_exists(\"/tmp/empty\")) return 0;\n"
+                + "        if (gba_fs_write(\"/../escape\", value, sizeof(value) - 1u)) return 0;\n"
+                + "    }\n"
+                + "    if (!gba_fs_read(\"/system/settings.txt\", data, sizeof(data), &size) || size != sizeof(value) - 1u || memcmp(data, value, size)) return 0;\n"
+                + "    if (gba_fs_read(\"/system/settings.txt\", data, 1, &needed) || needed != sizeof(value) - 1u) return 0;\n"
+                + "    if (gba_fs_list(\"/\", root, 1, &needed) || needed != 7u) return 0;\n"
+                + "    if (!gba_fs_list(\"/\", root, sizeof(root), &needed) || strcmp(root, \"system/\") != 0) return 0;\n"
+                + "    if (!gba_fs_list(\"/system/\", system, sizeof(system), &needed) || strcmp(system, \"settings.txt\") != 0) return 0;\n"
+                + "    if (gba_fs_file_count() != 1u) return 0; gba_fs_unmount();\n"
+                + "    if (gba_fs_exists(\"/system/settings.txt\") || !gba_fs_mount(0)) return 0; return state;\n"
+                + "}\n"
+                + "static unsigned task_primary_ticks, task_child_ticks, task_parent_ticks; static int task_child_id;\n"
+                + "static bool task_primary(void* context) { (void)context; ++task_primary_ticks; return task_primary_ticks < 3u; }\n"
+                + "static bool task_child(void* context) { (void)context; ++task_child_ticks; return false; }\n"
+                + "static bool task_parent(void* context) { (void)context; if (!task_parent_ticks++) task_child_id = gba_task_spawn(task_child, 0); return false; }\n"
+                + "int block_task_test(void) { int id; task_primary_ticks = task_child_ticks = task_parent_ticks = 0; task_child_id = -1; id = gba_task_spawn(task_primary, 0); if (id < 0 || gba_task_state(id) != GBA_TASK_RUNNING) return 0; gba_tasks_update(); if (task_primary_ticks != 1u || !gba_task_pause((unsigned)id)) return 0; gba_tasks_update(); if (task_primary_ticks != 1u || gba_task_state(id) != GBA_TASK_PAUSED || !gba_task_resume((unsigned)id)) return 0; gba_tasks_update(); if (task_primary_ticks != 2u) return 0; gba_tasks_update(); if (task_primary_ticks != 3u || gba_task_state(id) != GBA_TASK_FINISHED || !gba_task_destroy((unsigned)id)) return 0; id = gba_task_spawn(task_parent, 0); if (id < 0) return 0; gba_tasks_update(); if (task_child_id < 0 || task_child_ticks || gba_task_state((unsigned)task_child_id) != GBA_TASK_RUNNING) return 0; gba_tasks_update(); if (task_child_ticks != 1u || gba_task_state((unsigned)task_child_id) != GBA_TASK_FINISHED) return 0; if (!gba_task_destroy((unsigned)id) || !gba_task_destroy((unsigned)task_child_id)) return 0; return gba_task_state((unsigned)id) == -1; }\n"
                 + "void block_configured(int amount, uint16_t color, const char *label, void *context, unsigned flags, char key) { (void)amount; (void)color; (void)label; (void)context; (void)flags; (void)key; }\n");
 
         CBlockFunctionSignature signature = CBlockFunctionSignature.parse(
@@ -94,7 +117,7 @@ public final class CBlockHarness {
 
         project.setCBlocksEnabled(true);
         String generated = project.getCFilesForBuild().get("blocks_generated.c");
-        check(generated.contains("#include \"steps.h\"") && generated.contains("void game_main(void)")
+        check(generated.contains("#include \"steps.h\"") && generated.contains("#include <stdlib.h>") && generated.contains("gba_tasks_update();") && generated.contains("void game_main(void)")
                         && generated.contains("for (int gba_block_i") && generated.contains("!(previous_keys & GBA_KEY_A)")
                         && generated.contains("if (score >= 1)") && generated.contains("gba_debug_value(\"score\", score);")
                         && generated.contains("int increment_score(int amount) {")
@@ -147,6 +170,9 @@ public final class CBlockHarness {
             add(program, CBlockProgram.Type.VARIABLE, "selected", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "clicked", "0", "", "", "");
             add(program, CBlockProgram.Type.VARIABLE, "sound_enabled", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "heap_ok", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "fs_state", "0", "", "", "");
+            add(program, CBlockProgram.Type.VARIABLE, "task_ok", "0", "", "", "");
             CBlockProgram.Block increment = add(program, CBlockProgram.Type.FUNCTION, "increment_score", "int", "", "", "");
             increment.setFunctionParameters(Arrays.asList(new CBlockProgram.FunctionParameter("amount", "int")));
             increment.getChildren().add(block(CBlockProgram.Type.ADD, "score", "amount", "", "", ""));
@@ -157,6 +183,15 @@ public final class CBlockHarness {
             start.getChildren().add(block(CBlockProgram.Type.RECT, "10", "10", "8", "6", "GBA_RGB(31, 0, 0)"));
             CBlockProgram.Block window = block(CBlockProgram.Type.CALL, "gba_ui_window", "128, 4, 100, 80, \"TOOLS\"", "", "", "");
             window.setCallArguments(Arrays.asList("128", "4", "100", "80", "\"TOOLS\"")); start.getChildren().add(window);
+            CBlockProgram.Block heapTest = block(CBlockProgram.Type.CALL_RESULT, "heap_ok", "block_heap_test", "", "", "");
+            heapTest.setCallArguments(java.util.Collections.emptyList()); start.getChildren().add(heapTest);
+            CBlockProgram.Block fileTest = block(CBlockProgram.Type.CALL_RESULT, "fs_state", "block_fs_test", "", "", "");
+            fileTest.setCallArguments(java.util.Collections.emptyList()); start.getChildren().add(fileTest);
+            CBlockProgram.Block taskTest = block(CBlockProgram.Type.CALL_RESULT, "task_ok", "block_task_test", "", "", "");
+            taskTest.setCallArguments(java.util.Collections.emptyList()); start.getChildren().add(taskTest);
+            start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"heap\", heap_ok", "", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"fs\", fs_state", "", "", ""));
+            start.getChildren().add(block(CBlockProgram.Type.CALL, "gba_debug_value", "\"tasks\", task_ok", "", "", ""));
             CBlockProgram.Block button = add(program, CBlockProgram.Type.ON_BUTTON_PRESSED, "A", "", "", "", "");
             CBlockProgram.Block result = block(CBlockProgram.Type.CALL_RESULT, "score", "increment_score", "1", "", "");
             result.setCallArguments(Arrays.asList("1")); button.getChildren().add(result);

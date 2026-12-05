@@ -19,6 +19,13 @@
 #define GBA_KEY_L      (1u << 9)
 #define GBA_SAVE_SLOT_COUNT 4u
 #define GBA_SAVE_DATA_MAX 4080u
+#define GBA_TASK_LIMIT 8u
+#define GBA_TASK_UNUSED 0
+#define GBA_TASK_RUNNING 1
+#define GBA_TASK_PAUSED 2
+#define GBA_TASK_FINISHED 3
+
+typedef bool (*GbaTaskCallback)(void* context);
 
 void gba_wait_vblank(void);
 uint16_t gba_keys(void);
@@ -42,11 +49,31 @@ void gba_ui_separator(int x, int y, int width);
 void gba_ui_progress_bar(int x, int y, int width, int height, int value, int maximum);
 void gba_blit(int x, int y, int width, int height, const uint16_t* pixels);
 void gba_delay(unsigned frames);
+size_t gba_heap_capacity(void);
+size_t gba_heap_free(void);
+size_t gba_heap_largest_free(void);
 void gba_debug_log(const char* text);
 void gba_debug_value(const char* label, int32_t value);
 bool gba_save_exists(unsigned slot);
 bool gba_save_read(unsigned slot, void* destination, size_t capacity, size_t* outLength);
 bool gba_save_write(unsigned slot, const void* source, size_t length);
 bool gba_save_erase(unsigned slot);
+bool gba_fs_mount(unsigned save_slot);
+bool gba_fs_format(unsigned save_slot);
+void gba_fs_unmount(void);
+bool gba_fs_exists(const char* path);
+size_t gba_fs_size(const char* path);
+bool gba_fs_read(const char* path, void* destination, size_t capacity, size_t* outLength);
+bool gba_fs_write(const char* path, const void* source, size_t length);
+bool gba_fs_delete(const char* path);
+bool gba_fs_list(const char* directory, char* destination, size_t capacity, size_t* outLength);
+unsigned gba_fs_file_count(void);
+int gba_task_spawn(GbaTaskCallback callback, void* context);
+bool gba_task_pause(unsigned task_id);
+bool gba_task_resume(unsigned task_id);
+bool gba_task_terminate(unsigned task_id);
+bool gba_task_destroy(unsigned task_id);
+int gba_task_state(unsigned task_id);
+void gba_tasks_update(void);
 
 #endif

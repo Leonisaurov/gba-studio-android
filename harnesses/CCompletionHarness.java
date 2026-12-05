@@ -95,6 +95,14 @@ public final class CCompletionHarness {
             check(bundledFunctions.containsKey("gba_camera_follow")
                             && bundledFunctions.get("gba_camera_follow").contains("unsigned world_height"),
                     "El índice extrae firmas multilinea del SDK GBA real.");
+            check(bundledFunctions.containsKey("gba_heap_free")
+                            && bundledFunctions.containsKey("gba_heap_largest_free")
+                            && bundledFunctions.containsKey("gba_fs_mount")
+                            && bundledFunctions.containsKey("gba_fs_write")
+                            && bundledFunctions.containsKey("gba_fs_list")
+                            && bundledFunctions.containsKey("gba_task_spawn")
+                            && bundledFunctions.containsKey("gba_tasks_update"),
+                    "El catálogo real del SDK incluye memoria, archivos SRAM y tareas cooperativas.");
             String cameraPrefix = "gba_camera";
             List<CCompletionEngine.Suggestion> camera = suggest(cameraPrefix, cameraPrefix.length(), bundledSymbols,
                     bundledFunctions, bundledHeaders);

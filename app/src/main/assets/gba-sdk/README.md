@@ -110,14 +110,48 @@ gba_save_write(0, save, save_size);
 
 `gba_save_read(slot, destination, capacity, &size)` reports the required size even when `capacity` is too small. `gba_save_erase(slot)` invalidates both generations. This uses the cartridge's 32 KiB SRAM; it does not provide host files or directories.
 
+## SRAM-backed file store
+
+`gba_fs_mount(slot)` mounts a small file volume in one save slot. A blank slot is initialized automatically; a slot containing a valid save record from `gba_save_*` is left untouched and mount fails. Files use absolute ASCII paths such as `/system/config.txt`; parent directories are implicit, path traversal (`..`) is rejected, and `gba_fs_list()` returns newline-separated immediate children with `/` on directory names. The volume supports up to 32 files and stores at most 4,080 bytes including its directory records. Writes and deletes are persisted immediately through the slot's alternating, checksummed SRAM banks.
+
+```c
+char config[64];
+size_t config_size = 0;
+if (gba_fs_mount(3)) {
+    gba_fs_write("/system/config.txt", "theme=retro", 11);
+    if (gba_fs_read("/system/config.txt", config, sizeof(config), &config_size)) {
+        /* Use config[0..config_size). */
+    }
+}
+```
+
+Reserve the chosen slot for the file store while mounted; do not also use that same slot through `gba_save_*`. `gba_fs_format(slot)` erases and recreates a slot, so call it only when intentionally replacing its contents. `gba_fs_unmount()` switches the file APIs off without discarding data. `gba_fs_read()` reports the needed data length even when its destination is too small; `gba_fs_list()` reports the required output length excluding its terminating NUL.
+
+## Cooperative tasks
+
+The runtime has eight lightweight task slots for launchers, desktop-like shells, background animation and other multi-part programs. A task callback runs once each time `gba_tasks_update()` is called and returns `true` to stay active or `false` to finish. Use `gba_task_pause()`, `gba_task_resume()`, `gba_task_terminate()`, `gba_task_state()` and `gba_task_destroy()` to manage its lifecycle. The generated Blocks C loop calls `gba_tasks_update()` every frame; source C calls it once per frame after `gba_wait_vblank()`.
+
+```c
+static unsigned counter;
+static bool counter_task(void* context) {
+    (void)context;
+    ++counter;
+    return counter < 60;
+}
+/* In game_main(), create once; update is called once per frame. */
+int task_id = gba_task_spawn(counter_task, NULL);
+```
+
+Tasks are cooperative callbacks on the main stack, not preemptive threads: each callback must return promptly, and any state that must survive a frame belongs in its context or in persistent globals. A task created from another task starts on the next scheduler update. The scheduler never switches stacks or interrupts a callback.
+
 ## C library and limits
 
-The bundled headers are `gba.h`, `stdint.h`, `stdbool.h`, `stddef.h`, `stdlib.h`, and `string.h`. The runtime provides basic memory and string routines, integer `rand`/`srand`, `abs`/`labs`, and a 63 KiB bump allocator (`malloc`, `calloc`, `realloc`). `free` is a no-op; freed memory is not reclaimed. `gba_debug_log(text)` and `gba_debug_value(label, value)` write short traces to an EWRAM mailbox; mGBA collects them into the preview console. The final 1 KiB of EWRAM is reserved for that mailbox.
+The bundled headers are `gba.h`, `stdint.h`, `stdbool.h`, `stddef.h`, `stdlib.h`, and `string.h`. The runtime provides basic memory and string routines, integer `rand`/`srand`, `abs`/`labs`, and a 63 KiB coalescing heap (`malloc`, `calloc`, `realloc`, `free`). `realloc` preserves existing bytes; newly added bytes are unspecified as in standard C. `gba_heap_capacity()`, `gba_heap_free()`, and `gba_heap_largest_free()` report total usable capacity, free payload bytes, and the largest contiguous free block. `gba_debug_log(text)` and `gba_debug_value(label, value)` write short traces to an EWRAM mailbox; mGBA collects them into the preview console. The final 1 KiB of EWRAM is reserved for that mailbox.
 
 In the C editor, SDK/project symbols appear as tap-to-insert completions. **Compile C** runs TinyCC without starting the game; compiler errors that include a source location can be tapped to open that file and line. In **Probar**, pause the emulator, advance one GBA video frame at a time, and resume. This is frame-level inspection, not ARM instruction stepping; log values explicitly with the two debug functions.
 
-There can be at most 16 `.c`/`.h` files, 128 KiB per file, and 256 KiB of source in total. Initialized data and BSS share up to 192 KiB of EWRAM; the heap occupies a separate 63 KiB EWRAM region and the debug mailbox reserves 1 KiB. The ROM is 4 MiB and reserves its final 256 KiB for initialized globals, leaving about 3.75 MiB for ARM code. The stack is in IWRAM.
+There can be at most 16 `.c`/`.h` files, 128 KiB per file, and 256 KiB of source in total. Initialized data and BSS share up to 192 KiB of EWRAM; the heap occupies a separate 63 KiB EWRAM region and the debug mailbox reserves 1 KiB. The file store uses one of the four 8 KiB SRAM save slots, so a volume uses at most 4,080 bytes for file data and metadata while preserving the other slots for `gba_save_*`. The ROM is 4 MiB and reserves its final 256 KiB for initialized globals, leaving about 3.75 MiB for ARM code. The stack is in IWRAM.
 
-ARM7TDMI has no floating-point unit. The editor rejects `float`, `double`, and floating literals because TinyCC otherwise emits VFP instructions that would crash on a real GBA. This is freestanding C for the GBA: there is no operating system, filesystem, `stdio`, desktop library, threads, or dynamic module loading. The visual scene editor remains available and its tile/object artwork is accessible through `gba_project_assets.h`; scene layout, maps, events, and tables are not assembled into the C ROM. Enabling C mode makes `game_main()` control that ROM. Use integer or fixed-point arithmetic and the GBA registers when you need hardware features beyond this small 2D API.
+ARM7TDMI has no floating-point unit. The editor rejects `float`, `double`, and floating literals because TinyCC otherwise emits VFP instructions that would crash on a real GBA. This is freestanding C for the GBA: the SDK provides a bounded SRAM file store, not a host filesystem or operating system; it also has no `stdio`, desktop library, threads, or dynamic module loading. The visual scene editor remains available and its tile/object artwork is accessible through `gba_project_assets.h`; scene layout, maps, events, and tables are not assembled into the C ROM. Enabling C mode makes `game_main()` control that ROM. Use integer or fixed-point arithmetic and the GBA registers when you need hardware features beyond this small 2D API.
 
 TinyCC is distributed under the GNU Lesser General Public License 2.1; see `licenses/tcc-LGPL-2.1.txt`. Its source and local changes are in `app/src/main/cpp/tcc/`.

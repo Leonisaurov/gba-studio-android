@@ -252,6 +252,89 @@ void gba_ui_progress_bar(int x, int y, int width, int height, int value, int max
     if (fill_width > 0) gba_rect(x + 2, y + 2, fill_width, height - 4, GBA_RGB(12, 27, 18));
 }
 
+/* Cooperative per-frame tasks share the main stack and are never preempted. */
+struct GbaTask {
+    GbaTaskCallback callback;
+    void* context;
+    uint32_t generation;
+    uint32_t first_frame;
+    int state;
+};
+static struct GbaTask gba_tasks[GBA_TASK_LIMIT];
+static uint32_t gba_task_frame;
+static bool gba_task_updating;
+
+int gba_task_spawn(GbaTaskCallback callback, void* context) {
+    if (!callback) return -1;
+    for (unsigned i = 0; i < GBA_TASK_LIMIT; ++i) {
+        struct GbaTask* task = &gba_tasks[i];
+        if (task->state != GBA_TASK_UNUSED) continue;
+        ++task->generation;
+        if (!task->generation) ++task->generation;
+        task->callback = callback;
+        task->context = context;
+        task->first_frame = gba_task_frame + (gba_task_updating ? 1u : 0u);
+        task->state = GBA_TASK_RUNNING;
+        return (int)i;
+    }
+    return -1;
+}
+
+bool gba_task_pause(unsigned task_id) {
+    if (task_id >= GBA_TASK_LIMIT || gba_tasks[task_id].state != GBA_TASK_RUNNING) return false;
+    gba_tasks[task_id].state = GBA_TASK_PAUSED;
+    return true;
+}
+
+bool gba_task_resume(unsigned task_id) {
+    if (task_id >= GBA_TASK_LIMIT || gba_tasks[task_id].state != GBA_TASK_PAUSED) return false;
+    gba_tasks[task_id].first_frame = gba_task_frame + (gba_task_updating ? 1u : 0u);
+    gba_tasks[task_id].state = GBA_TASK_RUNNING;
+    return true;
+}
+
+bool gba_task_terminate(unsigned task_id) {
+    if (task_id >= GBA_TASK_LIMIT || (gba_tasks[task_id].state != GBA_TASK_RUNNING
+            && gba_tasks[task_id].state != GBA_TASK_PAUSED)) return false;
+    gba_tasks[task_id].state = GBA_TASK_FINISHED;
+    return true;
+}
+
+bool gba_task_destroy(unsigned task_id) {
+    if (task_id >= GBA_TASK_LIMIT || gba_tasks[task_id].state == GBA_TASK_UNUSED) return false;
+    gba_tasks[task_id].callback = (GbaTaskCallback)0;
+    gba_tasks[task_id].context = (void*)0;
+    gba_tasks[task_id].state = GBA_TASK_UNUSED;
+    return true;
+}
+
+int gba_task_state(unsigned task_id) {
+    if (task_id >= GBA_TASK_LIMIT || gba_tasks[task_id].state == GBA_TASK_UNUSED) return -1;
+    return gba_tasks[task_id].state;
+}
+
+void gba_tasks_update(void) {
+    if (gba_task_updating) return;
+    ++gba_task_frame;
+    if (!gba_task_frame) {
+        gba_task_frame = 1u;
+        for (unsigned i = 0; i < GBA_TASK_LIMIT; ++i)
+            if (gba_tasks[i].state != GBA_TASK_UNUSED) gba_tasks[i].first_frame = 1u;
+    }
+    gba_task_updating = true;
+    for (unsigned i = 0; i < GBA_TASK_LIMIT; ++i) {
+        struct GbaTask* task = &gba_tasks[i];
+        uint32_t generation;
+        bool keep_running;
+        if (task->state != GBA_TASK_RUNNING || task->first_frame > gba_task_frame) continue;
+        generation = task->generation;
+        keep_running = task->callback(task->context);
+        if (task->generation == generation && task->state == GBA_TASK_RUNNING && !keep_running)
+            task->state = GBA_TASK_FINISHED;
+    }
+    gba_task_updating = false;
+}
+
 void gba_blit(int x, int y, int width, int height, const uint16_t* pixels) {
     int row, col;
     if (!pixels || width <= 0 || height <= 0) return;
@@ -270,23 +353,113 @@ long labs(long value) { return value < 0 ? -value : value; }
 
 #define GBA_HEAP_BASE 0x02030000u
 #define GBA_HEAP_SIZE 0x0000FC00u
-static size_t game_heap_used;
-struct GameAllocation { size_t size; };
-void* malloc(size_t size) {
-    size_t aligned, need;
-    struct GameAllocation* block;
-    unsigned char* heap = (unsigned char*)GBA_HEAP_BASE;
-    if (!size || size > GBA_HEAP_SIZE - sizeof(struct GameAllocation) - 3u
-            || game_heap_used > GBA_HEAP_SIZE) return (void*)0;
-    aligned = (size + 3u) & ~3u;
-    need = sizeof(struct GameAllocation) + aligned;
-    if (need > GBA_HEAP_SIZE - game_heap_used) return (void*)0;
-    block = (struct GameAllocation*)(heap + game_heap_used);
-    block->size = size;
-    game_heap_used += need;
-    return (void*)(block + 1);
+struct GameAllocation {
+    size_t size;
+    struct GameAllocation* next;
+    uint32_t magic;
+    uint32_t is_free;
+};
+#define GAME_ALLOCATION_MAGIC 0x47424C4Bu
+#define GAME_HEAP_ALIGNMENT 8u
+static struct GameAllocation* game_heap_first;
+
+static size_t game_heap_align(size_t size) {
+    return (size + (GAME_HEAP_ALIGNMENT - 1u)) & ~(GAME_HEAP_ALIGNMENT - 1u);
 }
-void free(void* pointer) { (void)pointer; }
+
+static void game_heap_initialize(void) {
+    if (game_heap_first) return;
+    game_heap_first = (struct GameAllocation*)GBA_HEAP_BASE;
+    game_heap_first->size = GBA_HEAP_SIZE - sizeof(struct GameAllocation);
+    game_heap_first->next = (struct GameAllocation*)0;
+    game_heap_first->magic = GAME_ALLOCATION_MAGIC;
+    game_heap_first->is_free = 1;
+}
+
+static int game_heap_is_valid_allocation(const void* pointer, struct GameAllocation** output) {
+    uintptr_t address = (uintptr_t)pointer;
+    uintptr_t heap_start = GBA_HEAP_BASE;
+    uintptr_t heap_end = GBA_HEAP_BASE + GBA_HEAP_SIZE;
+    struct GameAllocation* block;
+    if (!pointer || address < heap_start + sizeof(struct GameAllocation)
+            || address >= heap_end || (address & (GAME_HEAP_ALIGNMENT - 1u))) return 0;
+    block = (struct GameAllocation*)(address - sizeof(struct GameAllocation));
+    if (block->magic != GAME_ALLOCATION_MAGIC || block->is_free || block->size > GBA_HEAP_SIZE
+            || (uintptr_t)(block + 1) + block->size > heap_end) return 0;
+    if (output) *output = block;
+    return 1;
+}
+
+static void game_heap_split(struct GameAllocation* block, size_t size) {
+    size_t remainder;
+    struct GameAllocation* tail;
+    if (block->size < size || block->size - size < sizeof(struct GameAllocation) + GAME_HEAP_ALIGNMENT) return;
+    remainder = block->size - size - sizeof(struct GameAllocation);
+    tail = (struct GameAllocation*)((unsigned char*)(block + 1) + size);
+    tail->size = remainder;
+    tail->next = block->next;
+    tail->magic = GAME_ALLOCATION_MAGIC;
+    tail->is_free = 1;
+    block->size = size;
+    block->next = tail;
+}
+
+static void game_heap_merge_free_blocks(void) {
+    struct GameAllocation* block;
+    game_heap_initialize();
+    block = game_heap_first;
+    while (block && block->next) {
+        struct GameAllocation* next = block->next;
+        if (block->is_free && next->is_free
+                && (unsigned char*)(block + 1) + block->size == (unsigned char*)next) {
+            block->size += sizeof(struct GameAllocation) + next->size;
+            block->next = next->next;
+            next->magic = 0;
+        } else block = next;
+    }
+}
+
+void* malloc(size_t size) {
+    struct GameAllocation* block;
+    size_t aligned;
+    if (!size || size > GBA_HEAP_SIZE - sizeof(struct GameAllocation) - (GAME_HEAP_ALIGNMENT - 1u)) return (void*)0;
+    aligned = game_heap_align(size);
+    game_heap_initialize();
+    for (block = game_heap_first; block; block = block->next) {
+        if (!block->is_free || block->size < aligned) continue;
+        game_heap_split(block, aligned);
+        block->is_free = 0;
+        return (void*)(block + 1);
+    }
+    return (void*)0;
+}
+
+void free(void* pointer) {
+    struct GameAllocation* block;
+    if (!pointer || !game_heap_is_valid_allocation(pointer, &block)) return;
+    block->is_free = 1;
+    game_heap_merge_free_blocks();
+}
+
+size_t gba_heap_capacity(void) { return GBA_HEAP_SIZE - sizeof(struct GameAllocation); }
+
+size_t gba_heap_free(void) {
+    struct GameAllocation* block;
+    size_t total = 0;
+    game_heap_initialize();
+    for (block = game_heap_first; block; block = block->next) if (block->is_free) total += block->size;
+    return total;
+}
+
+size_t gba_heap_largest_free(void) {
+    struct GameAllocation* block;
+    size_t largest = 0;
+    game_heap_initialize();
+    for (block = game_heap_first; block; block = block->next)
+        if (block->is_free && block->size > largest) largest = block->size;
+    return largest;
+}
+
 void* calloc(size_t count, size_t size) {
     size_t total = count * size;
     unsigned char* value;
@@ -299,19 +472,38 @@ void* calloc(size_t count, size_t size) {
 }
 void* realloc(void* pointer, size_t size) {
     struct GameAllocation* oldBlock;
+    size_t aligned;
     void* replacement;
     size_t copySize, i;
     unsigned char* out;
     const unsigned char* in;
     if (!pointer) return malloc(size);
-    if (!size) return (void*)0;
-    oldBlock = ((struct GameAllocation*)pointer) - 1;
+    if (!size) { free(pointer); return (void*)0; }
+    if (!game_heap_is_valid_allocation(pointer, &oldBlock)
+            || size > GBA_HEAP_SIZE - sizeof(struct GameAllocation) - (GAME_HEAP_ALIGNMENT - 1u)) return (void*)0;
+    aligned = game_heap_align(size);
+    if (oldBlock->size >= aligned) {
+        game_heap_split(oldBlock, aligned);
+        game_heap_merge_free_blocks();
+        return pointer;
+    }
+    if (oldBlock->next && oldBlock->next->is_free
+            && (unsigned char*)(oldBlock + 1) + oldBlock->size == (unsigned char*)oldBlock->next
+            && oldBlock->size + sizeof(struct GameAllocation) + oldBlock->next->size >= aligned) {
+        struct GameAllocation* next = oldBlock->next;
+        oldBlock->size += sizeof(struct GameAllocation) + next->size;
+        oldBlock->next = next->next;
+        next->magic = 0;
+        game_heap_split(oldBlock, aligned);
+        return pointer;
+    }
     replacement = malloc(size);
     if (!replacement) return (void*)0;
     copySize = oldBlock->size < size ? oldBlock->size : size;
     out = (unsigned char*)replacement;
     in = (const unsigned char*)pointer;
     for (i = 0; i < copySize; ++i) out[i] = in[i];
+    free(pointer);
     return replacement;
 }
 
@@ -506,6 +698,310 @@ bool gba_save_erase(unsigned slot) {
     gba_save_bank(slot, 1)[4] = 0;
     return true;
 }
+
+#define GBA_FS_MAGIC_0 'G'
+#define GBA_FS_MAGIC_1 'F'
+#define GBA_FS_MAGIC_2 'S'
+#define GBA_FS_MAGIC_3 '1'
+#define GBA_FS_HEADER_BYTES 8u
+#define GBA_FS_RECORD_HEADER_BYTES 3u
+#define GBA_FS_MAX_FILES 32u
+#define GBA_FS_PATH_MAX 64u
+static uint8_t gba_fs_image[GBA_SAVE_DATA_MAX];
+static uint8_t gba_fs_staging[GBA_SAVE_DATA_MAX];
+static char gba_fs_list_entries[GBA_FS_MAX_FILES][GBA_FS_PATH_MAX];
+static size_t gba_fs_image_length;
+static unsigned gba_fs_save_slot;
+static int gba_fs_is_mounted;
+
+static int gba_fs_path_length(const char* path, int directory, size_t* outLength) {
+    size_t length = 0, component = 0;
+    if (!path || path[0] != '/') return 0;
+    while (path[length] && length < GBA_FS_PATH_MAX) {
+        unsigned char value = (unsigned char)path[length];
+        if (length && value == '/') {
+            if (!component || (component == 1u && path[length - 1u] == '.')
+                    || (component == 2u && path[length - 1u] == '.' && path[length - 2u] == '.')) return 0;
+            component = 0;
+        } else if (length) {
+            if (!((value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z')
+                    || (value >= '0' && value <= '9') || value == '_' || value == '-' || value == '.')) return 0;
+            ++component;
+        }
+        ++length;
+    }
+    if (length == GBA_FS_PATH_MAX || length == 0) return 0;
+    if (length == 1u) {
+        if (!directory) return 0;
+        *outLength = length;
+        return 1;
+    }
+    if (!component && path[length - 1u] == '/') {
+        size_t component_start;
+        if (!directory) return 0;
+        --length;
+        component_start = length;
+        while (component_start > 1u && path[component_start - 1u] != '/') --component_start;
+        component = length - component_start;
+        if ((component == 1u && path[component_start] == '.')
+                || (component == 2u && path[component_start] == '.' && path[component_start + 1u] == '.')) return 0;
+    } else if ((component == 1u && path[length - 1u] == '.')
+            || (component == 2u && path[length - 1u] == '.' && path[length - 2u] == '.')) return 0;
+    *outLength = length;
+    return 1;
+}
+
+static uint16_t gba_fs_load16(const uint8_t* bytes) {
+    return (uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8);
+}
+
+static void gba_fs_store16(uint8_t* bytes, uint16_t value) {
+    bytes[0] = (uint8_t)value;
+    bytes[1] = (uint8_t)(value >> 8);
+}
+
+static unsigned gba_fs_image_count(void) { return gba_fs_load16(gba_fs_image + 5); }
+
+static int gba_fs_validate_image(size_t length) {
+    size_t position = GBA_FS_HEADER_BYTES;
+    unsigned count, i;
+    if (length < GBA_FS_HEADER_BYTES || length > GBA_SAVE_DATA_MAX
+            || gba_fs_image[0] != GBA_FS_MAGIC_0 || gba_fs_image[1] != GBA_FS_MAGIC_1
+            || gba_fs_image[2] != GBA_FS_MAGIC_2 || gba_fs_image[3] != GBA_FS_MAGIC_3
+            || gba_fs_image[4] != 1u || gba_fs_image[7] != 0u) return 0;
+    count = gba_fs_image_count();
+    if (count > GBA_FS_MAX_FILES) return 0;
+    for (i = 0; i < count; ++i) {
+        size_t name_length, data_length, path_length;
+        char path[GBA_FS_PATH_MAX];
+        if (position + GBA_FS_RECORD_HEADER_BYTES > length) return 0;
+        name_length = gba_fs_image[position];
+        data_length = gba_fs_load16(gba_fs_image + position + 1u);
+        position += GBA_FS_RECORD_HEADER_BYTES;
+        if (!name_length || name_length >= GBA_FS_PATH_MAX || position + name_length + data_length > length) return 0;
+        for (size_t n = 0; n < name_length; ++n) path[n] = (char)gba_fs_image[position + n];
+        path[name_length] = '\0';
+        if (!gba_fs_path_length(path, 0, &path_length) || path_length != name_length) return 0;
+        position += name_length + data_length;
+    }
+    return position == length;
+}
+
+static int gba_fs_find(const char* path, size_t path_length, size_t* outRecord, size_t* outName,
+                       size_t* outData, size_t* outLength) {
+    size_t position = GBA_FS_HEADER_BYTES;
+    unsigned count = gba_fs_image_count();
+    for (unsigned i = 0; i < count; ++i) {
+        size_t name_length = gba_fs_image[position];
+        size_t data_length = gba_fs_load16(gba_fs_image + position + 1u);
+        size_t record = position;
+        size_t name = position + GBA_FS_RECORD_HEADER_BYTES;
+        size_t data = name + name_length;
+        if (name_length == path_length && memcmp(gba_fs_image + name, path, path_length) == 0) {
+            if (outRecord) *outRecord = record;
+            if (outName) *outName = name;
+            if (outData) *outData = data;
+            if (outLength) *outLength = data_length;
+            return 1;
+        }
+        position = data + data_length;
+    }
+    return 0;
+}
+
+static void gba_fs_begin_staging(void) {
+    gba_fs_staging[0] = GBA_FS_MAGIC_0;
+    gba_fs_staging[1] = GBA_FS_MAGIC_1;
+    gba_fs_staging[2] = GBA_FS_MAGIC_2;
+    gba_fs_staging[3] = GBA_FS_MAGIC_3;
+    gba_fs_staging[4] = 1u;
+    gba_fs_store16(gba_fs_staging + 5u, 0);
+    gba_fs_staging[7] = 0;
+}
+
+static int gba_fs_stage_record(const uint8_t* path, size_t path_length, const void* data, size_t data_length,
+                               size_t* outStageLength) {
+    size_t stage_length = *outStageLength;
+    if (path_length > 255u || data_length > 65535u
+            || stage_length > GBA_SAVE_DATA_MAX - GBA_FS_RECORD_HEADER_BYTES
+            || path_length > GBA_SAVE_DATA_MAX - stage_length - GBA_FS_RECORD_HEADER_BYTES
+            || data_length > GBA_SAVE_DATA_MAX - stage_length - GBA_FS_RECORD_HEADER_BYTES - path_length) return 0;
+    gba_fs_staging[stage_length] = (uint8_t)path_length;
+    gba_fs_store16(gba_fs_staging + stage_length + 1u, (uint16_t)data_length);
+    memcpy(gba_fs_staging + stage_length + GBA_FS_RECORD_HEADER_BYTES, path, path_length);
+    if (data_length) memcpy(gba_fs_staging + stage_length + GBA_FS_RECORD_HEADER_BYTES + path_length, data, data_length);
+    *outStageLength += GBA_FS_RECORD_HEADER_BYTES + path_length + data_length;
+    return 1;
+}
+
+static int gba_fs_commit_staging(size_t length) {
+    if (!gba_save_write(gba_fs_save_slot, gba_fs_staging, length)) return 0;
+    memcpy(gba_fs_image, gba_fs_staging, length);
+    gba_fs_image_length = length;
+    return 1;
+}
+
+void gba_fs_unmount(void) { gba_fs_is_mounted = 0; gba_fs_image_length = 0; }
+
+bool gba_fs_mount(unsigned save_slot) {
+    size_t length = 0;
+    gba_fs_unmount();
+    if (save_slot >= GBA_SAVE_SLOT_COUNT) return false;
+    gba_fs_save_slot = save_slot;
+    if (gba_save_exists(save_slot)) {
+        if (!gba_save_read(save_slot, gba_fs_image, sizeof(gba_fs_image), &length)
+                || !gba_fs_validate_image(length)) return false;
+        gba_fs_image_length = length;
+        gba_fs_is_mounted = 1;
+        return true;
+    }
+    return gba_fs_format(save_slot);
+}
+
+bool gba_fs_format(unsigned save_slot) {
+    size_t length = GBA_FS_HEADER_BYTES;
+    if (save_slot >= GBA_SAVE_SLOT_COUNT) return false;
+    gba_fs_unmount();
+    if (!gba_save_erase(save_slot)) return false;
+    gba_fs_save_slot = save_slot;
+    gba_fs_begin_staging();
+    if (!gba_save_write(save_slot, gba_fs_staging, length)) return false;
+    memcpy(gba_fs_image, gba_fs_staging, length);
+    gba_fs_image_length = length;
+    gba_fs_is_mounted = 1;
+    return true;
+}
+
+bool gba_fs_exists(const char* path) {
+    size_t length;
+    return gba_fs_is_mounted && gba_fs_path_length(path, 0, &length)
+            && gba_fs_find(path, length, 0, 0, 0, 0);
+}
+
+size_t gba_fs_size(const char* path) {
+    size_t path_length, data_length = 0;
+    if (!gba_fs_is_mounted || !gba_fs_path_length(path, 0, &path_length)
+            || !gba_fs_find(path, path_length, 0, 0, 0, &data_length)) return 0;
+    return data_length;
+}
+
+bool gba_fs_read(const char* path, void* destination, size_t capacity, size_t* outLength) {
+    size_t path_length, data_offset, data_length;
+    if (outLength) *outLength = 0;
+    if (!gba_fs_is_mounted || !gba_fs_path_length(path, 0, &path_length)
+            || !gba_fs_find(path, path_length, 0, 0, &data_offset, &data_length)) return false;
+    if (outLength) *outLength = data_length;
+    if (capacity < data_length || (data_length && !destination)) return false;
+    if (data_length) memcpy(destination, gba_fs_image + data_offset, data_length);
+    return true;
+}
+
+bool gba_fs_write(const char* path, const void* source, size_t length) {
+    size_t path_length, position = GBA_FS_HEADER_BYTES, stage_length = GBA_FS_HEADER_BYTES;
+    unsigned count, written = 0;
+    int found;
+    if (!gba_fs_is_mounted || !gba_fs_path_length(path, 0, &path_length)
+            || path_length >= GBA_FS_PATH_MAX || (length && !source) || length > GBA_SAVE_DATA_MAX) return false;
+    count = gba_fs_image_count();
+    found = gba_fs_find(path, path_length, 0, 0, 0, 0);
+    if (!found && count >= GBA_FS_MAX_FILES) return false;
+    gba_fs_begin_staging();
+    for (unsigned i = 0; i < count; ++i) {
+        size_t name_length = gba_fs_image[position];
+        size_t data_length = gba_fs_load16(gba_fs_image + position + 1u);
+        size_t name_offset = position + GBA_FS_RECORD_HEADER_BYTES;
+        size_t data_offset = name_offset + name_length;
+        if (name_length == path_length && memcmp(gba_fs_image + name_offset, path, path_length) == 0) {
+            if (!gba_fs_stage_record((const uint8_t*)path, path_length, source, length, &stage_length)) return false;
+            written = 1;
+        } else if (!gba_fs_stage_record(gba_fs_image + name_offset, name_length,
+                                        gba_fs_image + data_offset, data_length, &stage_length)) return false;
+        position = data_offset + data_length;
+    }
+    if (!written && !gba_fs_stage_record((const uint8_t*)path, path_length, source, length, &stage_length)) return false;
+    gba_fs_store16(gba_fs_staging + 5u, (uint16_t)(found ? count : count + 1u));
+    return gba_fs_commit_staging(stage_length);
+}
+
+bool gba_fs_delete(const char* path) {
+    size_t path_length, position = GBA_FS_HEADER_BYTES, stage_length = GBA_FS_HEADER_BYTES;
+    unsigned count, remaining = 0;
+    int found;
+    if (!gba_fs_is_mounted || !gba_fs_path_length(path, 0, &path_length)) return false;
+    count = gba_fs_image_count();
+    found = gba_fs_find(path, path_length, 0, 0, 0, 0);
+    if (!found) return false;
+    gba_fs_begin_staging();
+    for (unsigned i = 0; i < count; ++i) {
+        size_t name_length = gba_fs_image[position];
+        size_t data_length = gba_fs_load16(gba_fs_image + position + 1u);
+        size_t name_offset = position + GBA_FS_RECORD_HEADER_BYTES;
+        size_t data_offset = name_offset + name_length;
+        if (!(name_length == path_length && memcmp(gba_fs_image + name_offset, path, path_length) == 0)) {
+            if (!gba_fs_stage_record(gba_fs_image + name_offset, name_length,
+                                     gba_fs_image + data_offset, data_length, &stage_length)) return false;
+            ++remaining;
+        }
+        position = data_offset + data_length;
+    }
+    gba_fs_store16(gba_fs_staging + 5u, (uint16_t)remaining);
+    return gba_fs_commit_staging(stage_length);
+}
+
+bool gba_fs_list(const char* directory, char* destination, size_t capacity, size_t* outLength) {
+    size_t directory_length, position = GBA_FS_HEADER_BYTES, output_length = 0;
+    unsigned count;
+    if (outLength) *outLength = 0;
+    if (!gba_fs_is_mounted || !gba_fs_path_length(directory, 1, &directory_length)) return false;
+    while (directory_length > 1u && directory[directory_length - 1u] == '/') --directory_length;
+    count = gba_fs_image_count();
+    for (unsigned i = 0; i < count; ++i) {
+        size_t name_length = gba_fs_image[position];
+        size_t data_length = gba_fs_load16(gba_fs_image + position + 1u);
+        size_t name_offset = position + GBA_FS_RECORD_HEADER_BYTES;
+        const char* stored = (const char*)(gba_fs_image + name_offset);
+        size_t prefix = directory_length == 1u ? 1u : directory_length + 1u;
+        if (name_length > prefix && (directory_length == 1u
+                || (memcmp(stored, directory, directory_length) == 0 && stored[directory_length] == '/'))) {
+            size_t child_start = prefix, child_length = 0;
+            int is_directory = 0, duplicate = 0;
+            while (child_start + child_length < name_length && stored[child_start + child_length] != '/') ++child_length;
+            if (child_length && child_start + child_length < name_length) is_directory = 1;
+            if (child_length) {
+                for (unsigned j = 0; j < output_length && j < GBA_FS_MAX_FILES; ++j)
+                    if (strlen(gba_fs_list_entries[j]) == child_length + (size_t)is_directory
+                            && memcmp(gba_fs_list_entries[j], stored + child_start, child_length) == 0
+                            && (!is_directory || gba_fs_list_entries[j][child_length] == '/')) duplicate = 1;
+                if (!duplicate && output_length < GBA_FS_MAX_FILES) {
+                    for (size_t j = 0; j < child_length; ++j) gba_fs_list_entries[output_length][j] = stored[child_start + j];
+                    if (is_directory) gba_fs_list_entries[output_length][child_length++] = '/';
+                    gba_fs_list_entries[output_length][child_length] = '\0';
+                    ++output_length;
+                }
+            }
+        }
+        position = name_offset + name_length + data_length;
+    }
+    {
+        size_t required = 0;
+        for (unsigned i = 0; i < output_length; ++i) required += strlen(gba_fs_list_entries[i]) + (i ? 1u : 0u);
+        if (outLength) *outLength = required;
+        if (!destination || capacity <= required) return false;
+        {
+            size_t offset = 0;
+            for (unsigned i = 0; i < output_length; ++i) {
+                size_t length = strlen(gba_fs_list_entries[i]);
+                if (i) destination[offset++] = '\n';
+                memcpy(destination + offset, gba_fs_list_entries[i], length);
+                offset += length;
+            }
+            destination[offset] = '\0';
+        }
+    }
+    return true;
+}
+
+unsigned gba_fs_file_count(void) { return gba_fs_is_mounted ? gba_fs_image_count() : 0u; }
 
 void* memset(void* destination, int value, size_t count) {
     unsigned char* out = (unsigned char*)destination;

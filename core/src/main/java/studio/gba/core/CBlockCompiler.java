@@ -28,7 +28,7 @@ public final class CBlockCompiler {
         java.util.LinkedHashMap<String, FunctionDefinition> functions = collectFunctions(program.getBlocks());
         Set<String> variables = new HashSet<>();
         collectVariables(program.getBlocks(), variables, 1);
-        StringBuilder out = new StringBuilder("#include <gba.h>\n#include <gba_project_assets.h>\n\n");
+        StringBuilder out = new StringBuilder("#include <gba.h>\n#include <gba_project_assets.h>\n#include <stdlib.h>\n\n");
         for (String filename : project.getCFiles().keySet()) {
             if (filename.toLowerCase(java.util.Locale.ROOT).endsWith(".h")) {
                 out.append("#include \"").append(filename).append("\"\n");
@@ -63,7 +63,8 @@ public final class CBlockCompiler {
         out.append("    for (;;) {\n")
                 .append("        gba_wait_vblank();\n")
                 .append("        previous_keys = keys;\n")
-                .append("        keys = gba_keys();\n");
+                .append("        keys = gba_keys();\n")
+                .append("        gba_tasks_update();\n");
         int[] loopCounter = {0};
         for (CBlockProgram.Block block : program.getBlocks()) {
             if (block.getType() != CBlockProgram.Type.ON_START && block.getType() != CBlockProgram.Type.FUNCTION) {

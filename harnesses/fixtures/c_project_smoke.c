@@ -23,7 +23,7 @@ void game_main(void) {
         values[0] = 7; values[1] = 11; values[2] = 13;
         values = (int*)realloc(values, 4 * sizeof(int));
         memory_ok = values && c_project_helper() == 37 && values[0] == 7 && values[1] == 11 && values[2] == 13
-                && values[3] == 0 && strlen(memory) == 11 && strcmp(memory, "AAAAAAAAAAA") == 0;
+                && strlen(memory) == 11 && strcmp(memory, "AAAAAAAAAAA") == 0;
     }
     uint8_t save_buffer[8] = {0};
     uint8_t short_buffer[1] = {0};
