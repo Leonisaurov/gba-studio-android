@@ -55,6 +55,45 @@ void game_main(void) {
 
 `gba_clear()` and `gba_rect()` use DMA3 for synchronous fills by default. If an application needs DMA3, call `gba_set_dma3_fill_enabled(false)` before custom DMA work; the SDK then uses CPU fills. Re-enable it after the transfer if desired. DMA0–DMA2 remain available to the application.
 
+## Window composition
+
+The runtime can manage four windows in one Mode 3 screen. Opening a window gives it focus and raises it above the others. `gba_window_cycle_focus(-1 or 1)` changes focus by z-order; minimizing hides the window and transfers focus to a visible one, while restoring raises and focuses it. Bounds can be moved or resized and are clamped to the 240×160 display. `gba_window_render(background)` clears the desktop, draws visible windows from bottom to top and calls each window's draw callback with its content rectangle and focus state. It redraws synchronously every time; it does not reserve a second framebuffer.
+
+```c
+static int selected_item;
+
+static void draw_launcher(int id, int x, int y, int width, int height,
+        bool focused, void* context) {
+    (void)id;
+    (void)context;
+    gba_ui_label(x + 2, y + 2, focused ? "LAUNCHER ACTIVE" : "LAUNCHER", GBA_RGB(26, 31, 25), 1);
+    if (gba_ui_pressed_keys() & GBA_KEY_DOWN) selected_item = (selected_item + 1) % 3;
+    gba_ui_button(x + 2, y + 14, width - 4, 14, "EDITOR", focused && selected_item == 0);
+    gba_ui_button(x + 2, y + 30, width - 4, 14, "FILES", focused && selected_item == 1);
+    gba_ui_button(x + 2, y + 46, width - 4, 14, "SETTINGS", focused && selected_item == 2);
+    (void)height;
+}
+
+void game_main(void) {
+    int launcher = gba_window_open("DESKTOP", 12, 10, 150, 112, draw_launcher, NULL);
+    int status = gba_window_open("STATUS", 108, 76, 116, 72, NULL, NULL);
+    if (launcher < 0 || status < 0) return;
+    for (;;) {
+        gba_wait_vblank();
+        gba_ui_begin_frame();
+        gba_tasks_update();
+        if (gba_ui_pressed_keys() & GBA_KEY_L) gba_window_cycle_focus(-1);
+        if (gba_ui_pressed_keys() & GBA_KEY_R) gba_window_cycle_focus(1);
+        if (gba_ui_pressed_keys() & GBA_KEY_B) gba_window_set_minimized(launcher, true);
+        if ((gba_ui_pressed_keys() & GBA_KEY_A) && gba_window_is_minimized(launcher))
+            gba_window_set_minimized(launcher, false);
+        gba_window_render(GBA_RGB(2, 5, 8));
+    }
+}
+```
+
+The draw callback owns its app state through `context`; it must draw inside the content rectangle passed by the compositor because direct Mode 3 drawing has no per-window clip. The callback may change manager state, but the current frame uses a snapshot and those changes appear on the next render. A shell can pair windows with `gba_task_*()` callbacks for cooperative app updates; tasks share one stack and are not isolated processes.
+
 ## Project artwork
 
 Each C build generates `gba_project_assets.h` from the current project. Include it with `#include <gba_project_assets.h>` to use the atlas tiles, object sprites, scene maps, and initial object placements already drawn in the editor. The header defines count macros, named index macros, and packed source arrays. Each object's base, directional, and walk-frame drawings are exposed separately; identical drawings with the same accent color share ROM data. The exporter supports up to 8,192 sprite poses across the project.

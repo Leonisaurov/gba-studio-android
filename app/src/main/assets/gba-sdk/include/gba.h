@@ -24,8 +24,13 @@
 #define GBA_TASK_RUNNING 1
 #define GBA_TASK_PAUSED 2
 #define GBA_TASK_FINISHED 3
+#define GBA_WINDOW_LIMIT 4u
+#define GBA_WINDOW_MIN_WIDTH 48
+#define GBA_WINDOW_MIN_HEIGHT 24
 
 typedef bool (*GbaTaskCallback)(void* context);
+typedef void (*GbaWindowDrawCallback)(int window_id, int x, int y, int width, int height,
+        bool focused, void* context);
 
 void gba_wait_vblank(void);
 uint16_t gba_keys(void);
@@ -47,6 +52,20 @@ int gba_ui_button(int x, int y, int width, int height, const char* label, int fo
 int gba_ui_checkbox(int x, int y, const char* label, int checked, int focused);
 void gba_ui_separator(int x, int y, int width);
 void gba_ui_progress_bar(int x, int y, int width, int height, int value, int maximum);
+int gba_window_open(const char* title, int x, int y, int width, int height,
+        GbaWindowDrawCallback draw, void* context);
+bool gba_window_close(int window_id);
+bool gba_window_focus(int window_id);
+bool gba_window_cycle_focus(int direction);
+bool gba_window_set_minimized(int window_id, bool minimized);
+int gba_window_is_minimized(int window_id);
+bool gba_window_move(int window_id, int delta_x, int delta_y);
+bool gba_window_resize(int window_id, int width, int height);
+bool gba_window_get_bounds(int window_id, int* x, int* y, int* width, int* height);
+int gba_window_focused(void);
+unsigned gba_window_count(void);
+unsigned gba_window_visible_count(void);
+void gba_window_render(uint16_t desktop_color);
 void gba_blit(int x, int y, int width, int height, const uint16_t* pixels);
 void gba_delay(unsigned frames);
 size_t gba_heap_capacity(void);

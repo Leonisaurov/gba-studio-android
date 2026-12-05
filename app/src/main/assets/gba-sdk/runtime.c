@@ -335,6 +335,235 @@ void gba_tasks_update(void) {
     gba_task_updating = false;
 }
 
+/* Four immediate-mode windows can be composed without reserving a second 75 KiB framebuffer. */
+#define GBA_WINDOW_TITLE_BYTES 24u
+struct GbaWindow {
+    GbaWindowDrawCallback draw;
+    void* context;
+    int id;
+    int x, y, width, height;
+    bool active, minimized;
+    char title[GBA_WINDOW_TITLE_BYTES];
+};
+static struct GbaWindow gba_windows[GBA_WINDOW_LIMIT];
+static uint8_t gba_window_z_order[GBA_WINDOW_LIMIT];
+static unsigned gba_window_count_value;
+static uint32_t gba_window_next_id = 1u;
+static int gba_window_focused_id = -1;
+static bool gba_window_rendering;
+
+static int gba_window_find_slot(int window_id) {
+    if (window_id <= 0) return -1;
+    for (unsigned i = 0; i < GBA_WINDOW_LIMIT; ++i)
+        if (gba_windows[i].active && gba_windows[i].id == window_id) return (int)i;
+    return -1;
+}
+
+static int gba_window_generate_id(void) {
+    for (unsigned attempts = 0; attempts <= GBA_WINDOW_LIMIT; ++attempts) {
+        uint32_t candidate = gba_window_next_id & 0x7FFFFFFFu;
+        if (!candidate) candidate = 1u;
+        gba_window_next_id = candidate == 0x7FFFFFFFu ? 1u : candidate + 1u;
+        if (gba_window_find_slot((int)candidate) < 0) return (int)candidate;
+    }
+    return -1;
+}
+
+static bool gba_window_focus_slot(int slot) {
+    int position = -1;
+    if (slot < 0 || slot >= (int)GBA_WINDOW_LIMIT || !gba_windows[slot].active) return false;
+    gba_windows[slot].minimized = false;
+    for (unsigned i = 0; i < gba_window_count_value; ++i)
+        if (gba_window_z_order[i] == (uint8_t)slot) { position = (int)i; break; }
+    if (position < 0) return false;
+    while ((unsigned)position + 1u < gba_window_count_value) {
+        gba_window_z_order[position] = gba_window_z_order[position + 1];
+        ++position;
+    }
+    gba_window_z_order[gba_window_count_value - 1u] = (uint8_t)slot;
+    gba_window_focused_id = gba_windows[slot].id;
+    return true;
+}
+
+static void gba_window_focus_top_visible(void) {
+    for (unsigned i = gba_window_count_value; i > 0; --i) {
+        unsigned slot = gba_window_z_order[i - 1u];
+        if (gba_windows[slot].active && !gba_windows[slot].minimized) {
+            gba_window_focus_slot((int)slot);
+            return;
+        }
+    }
+    gba_window_focused_id = -1;
+}
+
+int gba_window_open(const char* title, int x, int y, int width, int height,
+        GbaWindowDrawCallback draw, void* context) {
+    int slot = -1, id;
+    if (gba_window_count_value >= GBA_WINDOW_LIMIT || width < GBA_WINDOW_MIN_WIDTH
+            || height < GBA_WINDOW_MIN_HEIGHT) return -1;
+    if (width > GBA_WIDTH) width = GBA_WIDTH;
+    if (height > GBA_HEIGHT) height = GBA_HEIGHT;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > GBA_WIDTH - width) x = GBA_WIDTH - width;
+    if (y > GBA_HEIGHT - height) y = GBA_HEIGHT - height;
+    for (unsigned i = 0; i < GBA_WINDOW_LIMIT; ++i)
+        if (!gba_windows[i].active) { slot = (int)i; break; }
+    id = gba_window_generate_id();
+    if (slot < 0 || id < 0) return -1;
+    struct GbaWindow* window = &gba_windows[slot];
+    window->draw = draw;
+    window->context = context;
+    window->id = id;
+    window->x = x; window->y = y; window->width = width; window->height = height;
+    window->active = true; window->minimized = false;
+    unsigned title_length = 0;
+    if (title) while (title[title_length] && title_length + 1u < GBA_WINDOW_TITLE_BYTES) {
+        window->title[title_length] = title[title_length];
+        ++title_length;
+    }
+    window->title[title_length] = '\0';
+    gba_window_z_order[gba_window_count_value++] = (uint8_t)slot;
+    gba_window_focused_id = id;
+    return id;
+}
+
+bool gba_window_close(int window_id) {
+    int slot = gba_window_find_slot(window_id);
+    if (slot < 0) return false;
+    unsigned position = 0;
+    while (position < gba_window_count_value && gba_window_z_order[position] != (uint8_t)slot) ++position;
+    if (position == gba_window_count_value) return false;
+    for (unsigned i = position; i + 1u < gba_window_count_value; ++i)
+        gba_window_z_order[i] = gba_window_z_order[i + 1u];
+    --gba_window_count_value;
+    gba_windows[slot].active = false;
+    gba_windows[slot].minimized = false;
+    gba_windows[slot].id = 0;
+    gba_windows[slot].draw = (GbaWindowDrawCallback)0;
+    gba_windows[slot].context = (void*)0;
+    gba_windows[slot].title[0] = '\0';
+    if (gba_window_focused_id == window_id) gba_window_focus_top_visible();
+    return true;
+}
+
+bool gba_window_focus(int window_id) { return gba_window_focus_slot(gba_window_find_slot(window_id)); }
+
+bool gba_window_cycle_focus(int direction) {
+    int position = -1, step;
+    if (!direction || !gba_window_count_value) return false;
+    step = direction > 0 ? 1 : -1;
+    for (unsigned i = 0; i < gba_window_count_value; ++i)
+        if (gba_windows[gba_window_z_order[i]].id == gba_window_focused_id) { position = (int)i; break; }
+    if (position < 0) position = step > 0 ? -1 : (int)gba_window_count_value;
+    for (unsigned i = 0; i < gba_window_count_value; ++i) {
+        position += step;
+        if (position < 0) position = (int)gba_window_count_value - 1;
+        else if (position >= (int)gba_window_count_value) position = 0;
+        int slot = gba_window_z_order[position];
+        if (gba_windows[slot].active && !gba_windows[slot].minimized)
+            return gba_window_focus_slot(slot);
+    }
+    return false;
+}
+
+bool gba_window_set_minimized(int window_id, bool minimized) {
+    int slot = gba_window_find_slot(window_id);
+    if (slot < 0) return false;
+    if (gba_windows[slot].minimized == minimized) return true;
+    gba_windows[slot].minimized = minimized;
+    if (minimized && gba_window_focused_id == window_id) gba_window_focus_top_visible();
+    else if (!minimized) gba_window_focus_slot(slot);
+    return true;
+}
+
+int gba_window_is_minimized(int window_id) {
+    int slot = gba_window_find_slot(window_id);
+    return slot < 0 ? -1 : (gba_windows[slot].minimized ? 1 : 0);
+}
+
+bool gba_window_move(int window_id, int delta_x, int delta_y) {
+    int slot = gba_window_find_slot(window_id);
+    int64_t x, y;
+    if (slot < 0) return false;
+    x = (int64_t)gba_windows[slot].x + delta_x;
+    y = (int64_t)gba_windows[slot].y + delta_y;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > GBA_WIDTH - gba_windows[slot].width) x = GBA_WIDTH - gba_windows[slot].width;
+    if (y > GBA_HEIGHT - gba_windows[slot].height) y = GBA_HEIGHT - gba_windows[slot].height;
+    gba_windows[slot].x = (int)x;
+    gba_windows[slot].y = (int)y;
+    return true;
+}
+
+bool gba_window_resize(int window_id, int width, int height) {
+    int slot = gba_window_find_slot(window_id);
+    if (slot < 0 || width < GBA_WINDOW_MIN_WIDTH || height < GBA_WINDOW_MIN_HEIGHT) return false;
+    if (width > GBA_WIDTH) width = GBA_WIDTH;
+    if (height > GBA_HEIGHT) height = GBA_HEIGHT;
+    gba_windows[slot].width = width;
+    gba_windows[slot].height = height;
+    if (gba_windows[slot].x > GBA_WIDTH - width) gba_windows[slot].x = GBA_WIDTH - width;
+    if (gba_windows[slot].y > GBA_HEIGHT - height) gba_windows[slot].y = GBA_HEIGHT - height;
+    return true;
+}
+
+bool gba_window_get_bounds(int window_id, int* x, int* y, int* width, int* height) {
+    int slot = gba_window_find_slot(window_id);
+    if (slot < 0) return false;
+    if (x) *x = gba_windows[slot].x;
+    if (y) *y = gba_windows[slot].y;
+    if (width) *width = gba_windows[slot].width;
+    if (height) *height = gba_windows[slot].height;
+    return true;
+}
+
+int gba_window_focused(void) { return gba_window_focused_id; }
+
+unsigned gba_window_count(void) { return gba_window_count_value; }
+
+unsigned gba_window_visible_count(void) {
+    unsigned visible = 0;
+    for (unsigned i = 0; i < gba_window_count_value; ++i) {
+        unsigned slot = gba_window_z_order[i];
+        if (gba_windows[slot].active && !gba_windows[slot].minimized) ++visible;
+    }
+    return visible;
+}
+
+void gba_window_render(uint16_t desktop_color) {
+    struct GbaWindow snapshot[GBA_WINDOW_LIMIT];
+    uint8_t order[GBA_WINDOW_LIMIT];
+    unsigned count;
+    int focused;
+    if (gba_window_rendering) return;
+    gba_window_rendering = true;
+    count = gba_window_count_value;
+    focused = gba_window_focused_id;
+    memcpy(snapshot, gba_windows, sizeof(snapshot));
+    memcpy(order, gba_window_z_order, sizeof(order));
+    gba_clear(desktop_color);
+    for (unsigned i = 0; i < count; ++i) {
+        const struct GbaWindow* window = &snapshot[order[i]];
+        bool is_focused = window->id == focused;
+        uint16_t border = is_focused ? GBA_RGB(21, 31, 19) : GBA_RGB(10, 15, 21);
+        uint16_t title_bar = is_focused ? GBA_RGB(9, 22, 27) : GBA_RGB(8, 12, 18);
+        if (!window->active || window->minimized) continue;
+        gba_rect(window->x, window->y, window->width, window->height, GBA_RGB(4, 6, 10));
+        gba_rect(window->x + 1, window->y + 1, window->width - 2, window->height - 2, GBA_RGB(6, 8, 13));
+        gba_rect(window->x + 1, window->y + 1, window->width - 2, 10, title_bar);
+        gba_rect(window->x, window->y, window->width, 1, border);
+        gba_rect(window->x, window->y + window->height - 1, window->width, 1, border);
+        gba_rect(window->x, window->y, 1, window->height, border);
+        gba_rect(window->x + window->width - 1, window->y, 1, window->height, border);
+        if (window->title[0]) gba_text(window->x + 5, window->y + 3, window->title, GBA_RGB(26, 31, 25), 1);
+        if (window->draw) window->draw(window->id, window->x + 3, window->y + 14,
+                window->width - 6, window->height - 16, is_focused, window->context);
+    }
+    gba_window_rendering = false;
+}
+
 void gba_blit(int x, int y, int width, int height, const uint16_t* pixels) {
     int row, col;
     if (!pixels || width <= 0 || height <= 0) return;

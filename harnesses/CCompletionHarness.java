@@ -101,8 +101,13 @@ public final class CCompletionHarness {
                             && bundledFunctions.containsKey("gba_fs_write")
                             && bundledFunctions.containsKey("gba_fs_list")
                             && bundledFunctions.containsKey("gba_task_spawn")
-                            && bundledFunctions.containsKey("gba_tasks_update"),
-                    "El catálogo real del SDK incluye memoria, archivos SRAM y tareas cooperativas.");
+                            && bundledFunctions.containsKey("gba_tasks_update")
+                            && bundledFunctions.containsKey("gba_window_open")
+                            && bundledFunctions.containsKey("gba_window_render")
+                            && bundledFunctions.containsKey("gba_window_cycle_focus")
+                            && bundledFunctions.containsKey("gba_window_set_minimized")
+                            && bundledFunctions.containsKey("gba_window_get_bounds"),
+                    "El catálogo real del SDK incluye memoria, archivos SRAM, tareas y composición de ventanas.");
             String cameraPrefix = "gba_camera";
             List<CCompletionEngine.Suggestion> camera = suggest(cameraPrefix, cameraPrefix.length(), bundledSymbols,
                     bundledFunctions, bundledHeaders);
