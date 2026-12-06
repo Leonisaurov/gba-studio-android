@@ -17,6 +17,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.DragEvent;
+import android.widget.PopupMenu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -63,7 +64,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_ROM = 12;
     private static final int REQUEST_IMPORT_PROJECT = 13;
     private static final String PREF_HAS_USER_PROJECT = "hasUserProject";
-    private static final String C_STARTER = "#include <gba.h>\n#include <gba_project_assets.h>\n\nvoid game_main(void) {\n    gba_draw_project_scene(GBA_PROJECT_START_SCENE);\n    uint16_t previous = 0;\n    for (;;) {\n        gba_wait_vblank();\n        uint16_t keys = gba_keys();\n        if ((keys & GBA_KEY_A) && !(previous & GBA_KEY_A))\n            gba_debug_log(\"A pulsado\");\n        previous = keys;\n    }\n}";
+    private static final String C_STARTER = "#include <gba.h>\n#include <gba_project_assets.h>\n#include <stdio.h>\n\nvoid game_main(void) {\n    gba_draw_project_scene(GBA_PROJECT_START_SCENE);\n    uint16_t previous = 0;\n    for (;;) {\n        gba_wait_vblank();\n        uint16_t keys = gba_keys();\n        if ((keys & GBA_KEY_A) && !(previous & GBA_KEY_A))\n            printf(\"A pulsado: 0x%X\\n\", keys);\n        previous = keys;\n    }\n}";
 
     private static final int INK = Color.rgb(14, 12, 28);
     private static final int PANEL = Color.rgb(34, 27, 58);
@@ -504,8 +505,8 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams blockParams = new LinearLayout.LayoutParams(dp(60), dp(38));
         blockParams.leftMargin = dp(5);
         editorTools.addView(block, blockParams);
-        TextView debugSnippet = actionButton("Log", false);
-        debugSnippet.setOnClickListener(v -> editor.insertAtCursor("gba_debug_log(\"estado\");\n"));
+        TextView debugSnippet = actionButton("stdout", false);
+        debugSnippet.setOnClickListener(v -> editor.insertAtCursor("printf(\"estado=%d hex=0x%X\\n\", 42, 42);\n"));
         LinearLayout.LayoutParams debugParams = new LinearLayout.LayoutParams(dp(58), dp(38));
         debugParams.leftMargin = dp(5);
         editorTools.addView(debugSnippet, debugParams);
@@ -529,7 +530,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout note = card();
         note.addView(text("Modelo", 13, ACCENT, true));
-        note.addView(text("Los archivos .c se compilan juntos y comparten cabeceras. El SDK genera gba_project_assets.h con tiles, sprites y escenas: gba_draw_project_scene() dibuja el mapa y los objetos colocados; tu código decide interacciones, reglas y cambios de escena. La consola mGBA recibe gba_debug_log() y gba_debug_value(). C freestanding ARM7TDMI no tiene sistema operativo ni FPU; usa enteros o punto fijo. Incluye heap liberable, archivos SRAM y ocho tareas cooperativas por cuadro. Límites: 16 archivos, 128 KiB por archivo, 256 KiB total, 192 KiB de globales, 63 KiB de heap y 1 KiB reservado para trazas.", 11, MUTED, false), spaced(0, 5, 0, 0));
+        note.addView(text("Los archivos .c se compilan juntos y comparten cabeceras. El SDK genera gba_project_assets.h con tiles, sprites y escenas: gba_draw_project_scene() dibuja el mapa y los objetos colocados; tu código decide interacciones, reglas y cambios de escena. En Probar, printf()/puts() salen por stdout y gba_debug_log()/gba_debug_value() aparecen como trazas con el cuadro GBA. Este stdio es solo para estudiar la ejecución: no tiene archivos ni entrada de teclado. C freestanding ARM7TDMI no tiene sistema operativo ni FPU; usa enteros o punto fijo. Incluye heap liberable, archivos SRAM y ocho tareas cooperativas por cuadro. Límites: 16 archivos, 128 KiB por archivo, 256 KiB total, 192 KiB de globales, 63 KiB de heap y 1 KiB reservado para trazas.", 11, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(note, spaced(0, 10, 0, 10));
         scheduleCAnalysis();
     }
@@ -1428,7 +1429,7 @@ public final class MainActivity extends Activity {
         java.util.LinkedHashSet<String> projectSymbols = new java.util.LinkedHashSet<>();
         java.util.LinkedHashSet<String> projectAssetSymbols = new java.util.LinkedHashSet<>();
         java.util.LinkedHashSet<String> headers = new java.util.LinkedHashSet<>(java.util.Arrays.asList(
-                "gba.h", "gba_project_assets.h", "stdbool.h", "stddef.h", "stdint.h", "stdlib.h", "string.h"));
+                "gba.h", "gba_project_assets.h", "stdbool.h", "stddef.h", "stdarg.h", "stdio.h", "stdint.h", "stdlib.h", "string.h"));
         java.util.LinkedHashMap<String, String> functions = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, String> projectFunctions = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, String> projectAssetFunctions = new java.util.LinkedHashMap<>();
@@ -1445,7 +1446,7 @@ public final class MainActivity extends Activity {
         for (String filename : sourceProject.getCFiles().keySet()) {
             if (filename.toLowerCase(java.util.Locale.ROOT).endsWith(".h")) headers.add(filename);
         }
-        for (String sdkHeader : new String[]{"gba.h", "stdbool.h", "stddef.h", "stdint.h", "stdlib.h", "string.h"}) {
+        for (String sdkHeader : new String[]{"gba.h", "stdbool.h", "stddef.h", "stdarg.h", "stdio.h", "stdint.h", "stdlib.h", "string.h"}) {
             try (InputStream input = getAssets().open("gba-sdk/include/" + sdkHeader)) {
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 byte[] buffer = new byte[2048];
@@ -1502,7 +1503,7 @@ public final class MainActivity extends Activity {
     private void analyzeCProject() {
         if (codeDiagnosticsList == null || project == null || project.isCBlocksEnabled()) return;
         List<CCodeAnalyzer.Diagnostic> diagnostics = CCodeAnalyzer.analyze(project.getCFiles(),
-                "gba.h,stdbool.h,stddef.h,stdint.h,stdlib.h,string.h");
+                "gba.h,stdbool.h,stdarg.h,stddef.h,stdio.h,stdint.h,stdlib.h,string.h");
         codeDiagnosticsList.removeAllViews();
         TextView heading = text("ANÁLISIS C · " + diagnostics.size() + " aviso(s)", 9, MINT, true);
         codeDiagnosticsList.addView(heading, spaced(0, 0, 0, 3));
@@ -1693,6 +1694,7 @@ public final class MainActivity extends Activity {
                 + "gba_text(x,y,text,color,scale) · GBA_RGB(r,g,b)\n\n"
                 + "Controles: gba_keys() y las constantes GBA_KEY_A/B, SELECT, START, RIGHT, LEFT, UP, DOWN, R y L.\n"
                 + "Usa gba_wait_vblank() una vez por cuadro o gba_delay(frames).\n\n"
+                + "Consola de depuración: printf()/puts()/putchar() escriben stdout en Probar; snprintf() formatea a un buffer. Admite %s, %c, %d/%i, %u, %o, %x/%X, %b/%B, %p, %% y anchura/precisión; no hay formato flotante, entrada ni archivos stdio. gba_debug_log()/gba_debug_value() agregan trazas al mismo panel.\n\n"
                 + "Incluye malloc/calloc/realloc/free con heap de bloques coalescentes de 63 KiB y métricas gba_heap_free()/gba_heap_largest_free(), funciones básicas de string.h, rand/srand y trazas gba_debug_log()/gba_debug_value(). gba_fs_mount() abre una unidad de archivos SRAM con hasta 32 rutas y 4080 bytes de datos/metadatos; reserva un slot SRAM solo para ese volumen y no lo compartas con gba_save_* mientras esté montado. gba_fs_format() borra el slot elegido. Las escrituras y borrados se guardan con checksum y copia alterna. Ocho tareas cooperativas por cuadro permiten pausar y reanudar callbacks; Bloques C llama gba_tasks_update() automáticamente. Son callbacks, no hilos. El compositor administra cuatro ventanas con foco, apilado, minimizar/restaurar, movimiento, tamaño y callbacks dibujados en orden. Bloques C declara arrays enteros y arrays fijos de estructuras numéricas; los accesos por índice comprueban límites y comparten un presupuesto de 32 KiB. También ofrece bucles for con paso positivo o negativo. Añade archivos .c/.h con + e incluye cabeceras con comillas, por ejemplo #include \"juego.h\". gba_project_assets.h ofrece gba_draw_project_scene(indice), tiles, escenas, sprites y ciclos; gba_draw_project_tile()/gba_draw_project_sprite() también dibujan recursos sueltos. Usa Pausar, Cuadro y Seguir en mGBA para inspeccionar el avance. Algún archivo .c define game_main(). Solo enteros o punto fijo: sin FPU ni sistema operativo de escritorio.";
         new AlertDialog.Builder(this).setTitle("Ayuda del SDK GBA")
                 .setMessage(help).setPositiveButton("Cerrar", null).show();
@@ -3931,11 +3933,26 @@ public final class MainActivity extends Activity {
         root.addView(top, new LinearLayout.LayoutParams(-1, dp(46)));
 
         final boolean cMode = project.isCModeEnabled();
-        final StringBuilder debugLines = new StringBuilder();
-        TextView debugConsole = text("Consola · gba_debug_log(\"mensaje\") y gba_debug_value(\"vida\", vida)", 9, MUTED, false);
+        DebugConsoleBuffer consoleBuffer = new DebugConsoleBuffer();
+        DebugConsoleBuffer.Filter[] consoleFilter = {DebugConsoleBuffer.Filter.ALL};
+        boolean[] consoleFrozen = {false};
+        boolean[] consoleAutoScroll = {true};
+        EditText[] consoleSearch = new EditText[1];
+        TextView debugConsole = text("Consola vacía · usa printf() o gba_debug_log().", 9, MUTED, false);
         debugConsole.setTypeface(Typeface.MONOSPACE);
         debugConsole.setPadding(dp(8), dp(5), dp(8), dp(5));
         debugConsole.setBackground(drawable(0xFF120E20, 1));
+        debugConsole.setTextIsSelectable(true);
+        ScrollView consoleScroll = new ScrollView(this);
+        consoleScroll.setFillViewport(false);
+        consoleScroll.setVerticalScrollBarEnabled(true);
+        consoleScroll.addView(debugConsole, new ScrollView.LayoutParams(-1, -2));
+        Runnable renderConsole = () -> {
+            if (consoleFrozen[0]) return;
+            String query = consoleSearch[0] == null ? "" : consoleSearch[0].getText().toString();
+            debugConsole.setText(consoleBuffer.render(consoleFilter[0], query));
+            if (consoleAutoScroll[0]) consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
+        };
         TextView registersView = text("PC 00000000  ·  CPSR 00000000\nr0 00000000  r1 00000000  r2 00000000  r3 00000000\nr4 00000000  r5 00000000  r6 00000000  r7 00000000\nSP 00000000  ·  LR 00000000", 8, 0xFFBFB3D8, false);
         registersView.setTypeface(Typeface.MONOSPACE);
         registersView.setPadding(dp(8), dp(5), dp(8), dp(5));
@@ -3951,20 +3968,9 @@ public final class MainActivity extends Activity {
                 showEditor(section);
             }
 
-            @Override public void onDebugOutput(String output) {
-                for (String line : output.split("\\n")) {
-                    if (debugLines.length() > 0) debugLines.append('\n');
-                    debugLines.append(line);
-                }
-                String[] lines = debugLines.toString().split("\\n");
-                if (lines.length > 8) {
-                    debugLines.setLength(0);
-                    for (int i = lines.length - 8; i < lines.length; i++) {
-                        if (debugLines.length() > 0) debugLines.append('\n');
-                        debugLines.append(lines[i]);
-                    }
-                }
-                debugConsole.setText(debugLines.toString());
+            @Override public void onDebugOutput(String output, int frameNumber) {
+                consoleBuffer.add(output, frameNumber);
+                renderConsole.run();
             }
 
             @Override public void onDebugState(int[] state, boolean breakpointHit, String disassembly) {
@@ -3979,7 +3985,8 @@ public final class MainActivity extends Activity {
                 if (!TextUtils.equals(instructionView.getText(), asm)) instructionView.setText(asm);
                 if (breakpointHit) {
                     String stop = String.format(java.util.Locale.ROOT, "⏸ Breakpoint alcanzado · PC 0x%08X", state[0]);
-                    debugConsole.setText(stop + (debugLines.length() == 0 ? "" : "\n" + debugLines));
+                    consoleBuffer.add(stop, state.length > 18 ? state[18] : 0);
+                    renderConsole.run();
                 }
             }
         });
@@ -4035,7 +4042,87 @@ public final class MainActivity extends Activity {
             debugger.addView(memoryTools, spaced(0, 4, 0, 0));
             debugger.addView(registersView, spaced(0, 4, 0, 0));
             debugger.addView(instructionView, spaced(0, 3, 0, 0));
-            debugger.addView(debugConsole, spaced(0, 4, 0, 0));
+
+            LinearLayout consoleHeader = row();
+            consoleHeader.setGravity(Gravity.CENTER_VERTICAL);
+            consoleHeader.addView(text("CONSOLA · stdout / trazas", 9, MINT, true), new LinearLayout.LayoutParams(0, dp(32), 1));
+            TextView filterConsole = actionButton("Todo ▾", false);
+            filterConsole.setTextSize(8);
+            filterConsole.setOnClickListener(v -> {
+                PopupMenu menu = new PopupMenu(this, filterConsole);
+                menu.getMenu().add(0, 0, 0, "Todo");
+                menu.getMenu().add(0, 1, 1, "Solo stdout");
+                menu.getMenu().add(0, 2, 2, "Solo trazas");
+                menu.setOnMenuItemClickListener(item -> {
+                    consoleFilter[0] = item.getItemId() == 1 ? DebugConsoleBuffer.Filter.STDOUT
+                            : item.getItemId() == 2 ? DebugConsoleBuffer.Filter.TRACE : DebugConsoleBuffer.Filter.ALL;
+                    filterConsole.setText(item.getItemId() == 1 ? "stdout" : item.getItemId() == 2 ? "Trazas" : "Todo ▾");
+                    renderConsole.run();
+                    return true;
+                });
+                menu.show();
+            });
+            consoleHeader.addView(filterConsole, new LinearLayout.LayoutParams(dp(62), dp(30)));
+            TextView freezeConsole = actionButton("Congelar", false);
+            freezeConsole.setTextSize(8);
+            freezeConsole.setOnClickListener(v -> {
+                consoleFrozen[0] = !consoleFrozen[0];
+                freezeConsole.setText(consoleFrozen[0] ? "Seguir" : "Congelar");
+                if (!consoleFrozen[0]) renderConsole.run();
+            });
+            LinearLayout.LayoutParams freezeParams = new LinearLayout.LayoutParams(dp(68), dp(30));
+            freezeParams.leftMargin = dp(4);
+            consoleHeader.addView(freezeConsole, freezeParams);
+            TextView clearConsole = actionButton("Borrar", false);
+            clearConsole.setTextSize(8);
+            LinearLayout.LayoutParams clearConsoleParams = new LinearLayout.LayoutParams(dp(58), dp(30));
+            clearConsoleParams.leftMargin = dp(4);
+            clearConsole.setOnClickListener(v -> {
+                consoleBuffer.clear();
+                consoleFrozen[0] = false;
+                freezeConsole.setText("Congelar");
+                renderConsole.run();
+            });
+            consoleHeader.addView(clearConsole, clearConsoleParams);
+            debugger.addView(consoleHeader, spaced(0, 7, 0, 3));
+
+            LinearLayout consoleSearchRow = row();
+            consoleSearchRow.setGravity(Gravity.CENTER_VERTICAL);
+            EditText searchConsole = editText("", "Buscar en la salida");
+            searchConsole.setSingleLine(true);
+            searchConsole.setTextSize(10);
+            searchConsole.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            searchConsole.setPadding(dp(8), 0, dp(8), 0);
+            consoleSearch[0] = searchConsole;
+            searchConsole.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { renderConsole.run(); }
+                @Override public void afterTextChanged(Editable value) { }
+            });
+            consoleSearchRow.addView(searchConsole, new LinearLayout.LayoutParams(0, dp(32), 1));
+            TextView autoScroll = actionButton("↓ Auto", true);
+            autoScroll.setTextSize(8);
+            autoScroll.setOnClickListener(v -> {
+                consoleAutoScroll[0] = !consoleAutoScroll[0];
+                autoScroll.setText(consoleAutoScroll[0] ? "↓ Auto" : "Auto off");
+                if (consoleAutoScroll[0]) consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
+            });
+            LinearLayout.LayoutParams autoParams = new LinearLayout.LayoutParams(dp(58), dp(30));
+            autoParams.leftMargin = dp(4);
+            consoleSearchRow.addView(autoScroll, autoParams);
+            TextView copyConsole = actionButton("Copiar", false);
+            copyConsole.setTextSize(8);
+            copyConsole.setOnClickListener(v -> {
+                String contents = debugConsole.getText().toString();
+                android.content.ClipboardManager clipboard = (android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("GBA debug console", contents));
+                Toast.makeText(this, "Vista actual de la consola copiada.", Toast.LENGTH_SHORT).show();
+            });
+            LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(dp(58), dp(30));
+            copyParams.leftMargin = dp(4);
+            consoleSearchRow.addView(copyConsole, copyParams);
+            debugger.addView(consoleSearchRow, spaced(0, 0, 0, 3));
+            debugger.addView(consoleScroll, new LinearLayout.LayoutParams(-1, dp(110)));
             root.addView(debugger, spaced(0, 1, 0, 6));
         }
 

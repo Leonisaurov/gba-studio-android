@@ -1,6 +1,8 @@
 #include <gba.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdarg.h>
 #include <gba_project_assets.h>
 #include "c_project_helpers.h"
 
@@ -12,6 +14,22 @@ static const uint16_t blit_pixels[4] = {
 };
 static const char save_older[] = "OLD!!";
 static const char save_newer[] = "NEW!!";
+
+static int debug_print(const char* format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    int result = vprintf(format, arguments);
+    va_end(arguments);
+    return result;
+}
+
+static int debug_format(char* destination, size_t capacity, const char* format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    int result = vsnprintf(destination, capacity, format, arguments);
+    va_end(arguments);
+    return result;
+}
 
 void game_main(void) {
     char* memory = (char*)malloc(12);
@@ -49,7 +67,20 @@ void game_main(void) {
             && gba_save_write(3, 0, 0) && gba_save_read(3, 0, 0, &empty_length)
             && empty_length == 0 && gba_save_erase(3) && !gba_save_exists(3);
     if (!save_api_ok) save_state = 0;
-    uint16_t state_color = initialized_global == 0x12345678 && zero_initialized_global == 0 && memory_ok
+    char formatted[80], clipped[6];
+    int formatted_length = debug_format(formatted, sizeof(formatted), "score=%05d hex=%#X bin=%#b char=%c signed=%+06d", 123, 42u, 5u, '!', 42);
+    int clipped_length = snprintf(clipped, sizeof(clipped), "abcdefg");
+    char narrow[16];
+    int narrow_length = snprintf(narrow, sizeof(narrow), "%hhd/%hu", 130, 65535);
+    int stdout_ok = formatted_length == (int)strlen(formatted)
+            && strcmp(formatted, "score=00123 hex=0X2A bin=0b101 char=! signed=+00042") == 0
+            && clipped_length == 7 && strcmp(clipped, "abcde") == 0
+            && narrow_length == 10 && strcmp(narrow, "-126/65535") == 0
+            && snprintf(0, 0, "ok") == 2
+            && printf("%s\n", formatted) == formatted_length + 1
+            && puts("stdout ready") == 0 && debug_print("v=%u\n", 7u) == 4
+            && putchar('!') == '!';
+    uint16_t state_color = initialized_global == 0x12345678 && zero_initialized_global == 0 && memory_ok && stdout_ok
             ? GBA_RGB(0, 24, 3) : GBA_RGB(31, 0, 0);
     int camera_x = -1, camera_y = -1;
     gba_camera_follow(&camera_x, &camera_y, 1904, 1264, 16, 16, 1920, 1280);
@@ -69,6 +100,7 @@ void game_main(void) {
     gba_draw_project_sprite(GBA_PROJECT_SPRITE_002_MUNDO_AZUL_HEROE_UNO_RIGHT, 145, 40, 2);
     gba_debug_log("c-project-ready");
     gba_debug_value("score", 12345);
+    printf("%s\n", formatted);
     gba_pixel(200, 150, state_color);
     gba_pixel(201, 150, GBA_RGB(0, 24, 3));
     gba_pixel(202, 150, GBA_RGB(31, 0, 0));

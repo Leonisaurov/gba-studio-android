@@ -86,7 +86,7 @@ final class CodeEditorView extends EditText {
         completionSymbols.addAll(CCompletionEngine.extractIdentifiers(
                 "GBA_WIDTH GBA_HEIGHT GBA_MODE_0 GBA_MODE_3 GBA_MODE_4 GBA_KEY_A GBA_KEY_B GBA_KEY_START "
                         + "GBA_KEY_SELECT GBA_KEY_UP GBA_KEY_DOWN GBA_KEY_LEFT GBA_KEY_RIGHT GBA_KEY_L GBA_KEY_R game_main"));
-        includeHeaders.addAll(java.util.Arrays.asList("gba.h", "gba_project_assets.h", "stdbool.h", "stddef.h", "stdint.h", "stdlib.h", "string.h"));
+        includeHeaders.addAll(java.util.Arrays.asList("gba.h", "gba_project_assets.h", "stdbool.h", "stddef.h", "stdarg.h", "stdio.h", "stdint.h", "stdlib.h", "string.h"));
         addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {
                 if (internalEdit) return;

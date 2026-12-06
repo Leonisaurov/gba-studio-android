@@ -68,6 +68,11 @@ final class CCompletionEngine {
         functions.put("gba_delay", "gba_delay(unsigned frames)");
         functions.put("gba_debug_log", "gba_debug_log(const char *text)");
         functions.put("gba_debug_value", "gba_debug_value(const char *label, int32_t value)");
+        functions.put("printf", "printf(const char *format, ...)");
+        functions.put("vprintf", "vprintf(const char *format, va_list arguments)");
+        functions.put("snprintf", "snprintf(char *destination, size_t capacity, const char *format, ...)");
+        functions.put("puts", "puts(const char *text)");
+        functions.put("putchar", "putchar(int character)");
         functions.put("gba_save_exists", "gba_save_exists(unsigned slot)");
         functions.put("gba_save_read", "gba_save_read(unsigned slot, void *destination, size_t capacity, size_t *outLength)");
         functions.put("gba_save_write", "gba_save_write(unsigned slot, const void *source, size_t length)");

@@ -13,7 +13,8 @@ find "$ROOT_DIR/core/src/main/java" -name '*.java' -print > "$BUILD_DIR/core-sou
 javac -encoding UTF-8 --release 17 -d "$CORE_CLASSES" @"$BUILD_DIR/core-sources.txt"
 javac -encoding UTF-8 --release 17 -d "$APP_CLASSES" \
     "$ROOT_DIR/app/src/main/java/studio/gba/app/CCompletionEngine.java" \
-    "$ROOT_DIR/app/src/main/java/studio/gba/app/CCodeAnalyzer.java"
+    "$ROOT_DIR/app/src/main/java/studio/gba/app/CCodeAnalyzer.java" \
+    "$ROOT_DIR/app/src/main/java/studio/gba/app/DebugConsoleBuffer.java"
 if [ -d "$ROOT_DIR/core/src/main/resources" ]; then
     cp -R "$ROOT_DIR/core/src/main/resources/." "$CORE_CLASSES/"
 fi
@@ -29,3 +30,4 @@ java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.CProjectAssetsH
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.CBlockHarness
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCompletionHarness "$ROOT_DIR/app/src/main/assets/gba-sdk/include"
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCodeAnalyzerHarness
+java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.DebugConsoleHarness

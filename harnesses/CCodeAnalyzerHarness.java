@@ -7,19 +7,28 @@ import java.util.Map;
 public final class CCodeAnalyzerHarness {
     public static void main(String[] args) {
         Map<String, String> files = new LinkedHashMap<>();
-        files.put("main.c", "#include <stdio.h>\n"
+        files.put("main.c", "#include <stdio.h>\n#include <windows.h>\n"
                 + "typedef struct { int x; } Point;\n"
                 + "void game_main(void) {\n"
                 + "  float speed = 1.5f;  \n"
                 + "  printf(\"ignored }\");\n"
+                + "  printf(\"%f\", 1);\n"
+                + "  // printf(\"%f\");\n"
+                + "  const char *help = \"%f\";\n"
+                + "  fopen(\"save.bin\", \"r\");\n"
                 + "  if (speed) {\n"
                 + "}\n");
         List<CCodeAnalyzer.Diagnostic> diagnostics = CCodeAnalyzer.analyze(files,
-                "gba.h,stdbool.h,stddef.h,stdint.h,stdlib.h,string.h");
-        check(has(diagnostics, "C101", CCodeAnalyzer.Severity.ERROR), "Rechaza cabeceras fuera del SDK freestanding.");
+                "gba.h,stdbool.h,stdarg.h,stddef.h,stdio.h,stdint.h,stdlib.h,string.h");
+        check(has(diagnostics, "C101", CCodeAnalyzer.Severity.ERROR), "Rechaza cabeceras ajenas al SDK freestanding.");
         check(has(diagnostics, "C201", CCodeAnalyzer.Severity.WARNING), "Advierte tipos de coma flotante no soportados.");
         check(has(diagnostics, "C202", CCodeAnalyzer.Severity.WARNING), "Advierte literales decimales de coma flotante.");
-        check(has(diagnostics, "C203", CCodeAnalyzer.Severity.WARNING), "Detecta llamadas a stdio del escritorio.");
+        check(has(diagnostics, "C203", CCodeAnalyzer.Severity.WARNING), "Detecta funciones stdio de archivos fuera de stdout.");
+        check(diagnostics.stream().filter(diagnostic -> diagnostic.code.equals("C204")).count() == 1,
+                "Advierte formatos flotantes de printf, sin leerlos desde comentarios.");
+        check(diagnostics.stream().noneMatch(diagnostic -> diagnostic.code.equals("C203")
+                        && diagnostic.message.contains("'printf'")),
+                "Permite printf porque escribe en la consola de depuración del SDK.");
         check(has(diagnostics, "C401", CCodeAnalyzer.Severity.INFO), "Linter marca espacios al final de línea.");
         check(has(diagnostics, "C107", CCodeAnalyzer.Severity.ERROR), "Detecta delimitadores sin cerrar.");
         check(!has(diagnostics, "C106", CCodeAnalyzer.Severity.ERROR), "Ignora delimitadores dentro de cadenas y comentarios.");
@@ -28,7 +37,7 @@ public final class CCodeAnalyzerHarness {
         Map<String, String> modules = new LinkedHashMap<>();
         modules.put("main.c", "#include \"actor.h\"\nvoid game_main(void) {}\n");
         modules.put("actor.c", "int actor_x(void) { return 1; }\n");
-        modules.put("actor.h", "#include <stdio.h>\nint actor_x(void);\n");
+        modules.put("actor.h", "#include <windows.h>\nint actor_x(void);\n");
         check(has(CCodeAnalyzer.analyze(modules, "gba.h"), "C101", CCodeAnalyzer.Severity.ERROR),
                 "Analiza las cabeceras del proyecto además de las unidades C.");
 

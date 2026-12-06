@@ -20,7 +20,7 @@ final class GbaCCompiler {
     private static final String SDK_ASSET = "gba-sdk";
     private static final String[] SDK_FILES = {
             "runtime.c",
-            "include/gba.h", "include/stdint.h", "include/stdbool.h", "include/stddef.h",
+            "include/gba.h", "include/stdint.h", "include/stdbool.h", "include/stddef.h", "include/stdarg.h", "include/stdio.h",
             "include/stdlib.h", "include/string.h",
             "lib/arm-libtcc1.a"
     };
@@ -36,7 +36,7 @@ final class GbaCCompiler {
             if (entry.getKey().endsWith(".c") && entry.getValue() != null && !entry.getValue().trim().isEmpty()) hasCode = true;
         }
         if (!hasCode) throw new IllegalArgumentException("Escribe código en al menos un archivo .c.");
-        File root = new File(context.getCacheDir(), "gba-studio-sdk-0.2");
+        File root = new File(context.getCacheDir(), "gba-studio-sdk-0.3");
         File include = new File(root, "include");
         File library = new File(root, "lib/arm-libtcc1.a");
         File runtime = new File(root, "runtime.c");

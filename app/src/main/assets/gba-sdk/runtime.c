@@ -1,6 +1,7 @@
 #include <gba.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 #define GBA_REG_DISPCNT (*(volatile uint16_t*)0x04000000u)
 #define GBA_REG_VCOUNT (*(volatile uint16_t*)0x04000006u)
@@ -581,7 +582,7 @@ int abs(int value) { return value < 0 ? -value : value; }
 long labs(long value) { return value < 0 ? -value : value; }
 
 #define GBA_HEAP_BASE 0x02030000u
-#define GBA_HEAP_SIZE 0x0000FC00u
+#define GBA_HEAP_SIZE 0x0000FBF8u
 struct GameAllocation {
     size_t size;
     struct GameAllocation* next;
@@ -738,7 +739,7 @@ void* realloc(void* pointer, size_t size) {
 
 #define GBA_DEBUG_SEQUENCE ((volatile uint32_t*)0x0203FBFCu)
 #define GBA_DEBUG_LOG_BASE 0x0203FC00u
-#define GBA_DEBUG_LOG_SLOTS 15u
+#define GBA_DEBUG_LOG_SLOTS 16u
 #define GBA_DEBUG_LOG_SLOT_BYTES 64u
 
 void gba_debug_log(const char* text) {
@@ -757,6 +758,206 @@ void gba_debug_log(const char* text) {
     *committed = sequence;
     *GBA_DEBUG_SEQUENCE = sequence;
 }
+
+struct GbaFormatWriter {
+    char* destination;
+    size_t capacity;
+    size_t length;
+};
+
+static void gba_format_char(struct GbaFormatWriter* writer, char value) {
+    if (writer->destination && writer->capacity && writer->length + 1u < writer->capacity)
+        writer->destination[writer->length] = value;
+    if (writer->length < 0x7FFFFFFFu) ++writer->length;
+}
+
+static void gba_format_repeat(struct GbaFormatWriter* writer, char value, int count) {
+    if (count <= 0) return;
+    if (writer->destination && writer->capacity && writer->length < writer->capacity - 1u) {
+        size_t writable = writer->capacity - 1u - writer->length;
+        if ((size_t)count < writable) writable = (size_t)count;
+        for (size_t i = 0; i < writable; ++i) writer->destination[writer->length + i] = value;
+    }
+    if ((unsigned)count > 0x7FFFFFFFu - writer->length) writer->length = 0x7FFFFFFFu;
+    else writer->length += (unsigned)count;
+}
+
+static unsigned gba_format_unsigned(char* output, uint64_t value, unsigned base, bool uppercase) {
+    const char* digits = uppercase ? "0123456789ABCDEF" : "0123456789abcdef";
+    char reverse[65];
+    unsigned count = 0;
+    do {
+        reverse[count++] = digits[value % base];
+        value /= base;
+    } while (value && count < sizeof(reverse));
+    for (unsigned i = 0; i < count; ++i) output[i] = reverse[count - i - 1u];
+    return count;
+}
+
+static void gba_format_field(struct GbaFormatWriter* writer, const char* value, unsigned length,
+        int width, bool left, char pad) {
+    int padding = width > (int)length ? width - (int)length : 0;
+    if (!left) gba_format_repeat(writer, pad, padding);
+    for (unsigned i = 0; i < length; ++i) gba_format_char(writer, value[i]);
+    if (left) gba_format_repeat(writer, ' ', padding);
+}
+
+static void gba_format_number(struct GbaFormatWriter* writer, uint64_t number, bool negative,
+        unsigned base, bool uppercase, bool alternate, bool left, bool zeroPad,
+        int width, int precision, char sign) {
+    char digits[65], prefix[3];
+    unsigned count = gba_format_unsigned(digits, number, base, uppercase);
+    unsigned prefixLength = 0;
+    if (number == 0 && precision == 0) count = 0;
+    if (negative) prefix[prefixLength++] = '-';
+    else if (sign) prefix[prefixLength++] = sign;
+    if (alternate) {
+        if (number && base == 16) { prefix[prefixLength++] = '0'; prefix[prefixLength++] = uppercase ? 'X' : 'x'; }
+        else if (number && base == 2) { prefix[prefixLength++] = '0'; prefix[prefixLength++] = uppercase ? 'B' : 'b'; }
+        else if (base == 8 && (!count || digits[0] != '0')) prefix[prefixLength++] = '0';
+    }
+    int zeros = precision > (int)count ? precision - (int)count : 0;
+    int padding = width > (int)(prefixLength + zeros + count) ? width - (int)(prefixLength + zeros + count) : 0;
+    if (!left && !(zeroPad && precision < 0)) gba_format_repeat(writer, ' ', padding);
+    for (unsigned i = 0; i < prefixLength; ++i) gba_format_char(writer, prefix[i]);
+    if (!left && zeroPad && precision < 0) gba_format_repeat(writer, '0', padding);
+    gba_format_repeat(writer, '0', zeros);
+    for (unsigned i = 0; i < count; ++i) gba_format_char(writer, digits[i]);
+    if (left) gba_format_repeat(writer, ' ', padding);
+}
+
+int vsnprintf(char* destination, size_t capacity, const char* format, va_list arguments) {
+    struct GbaFormatWriter writer = { destination, capacity, 0 };
+    if (!format) format = "(null format)";
+    while (*format) {
+        if (*format != '%') { gba_format_char(&writer, *format++); continue; }
+        ++format;
+        if (*format == '%') { gba_format_char(&writer, *format++); continue; }
+        bool left = false, plus = false, space = false, alternate = false, zeroPad = false;
+        for (;;) {
+            if (*format == '-') left = true;
+            else if (*format == '+') plus = true;
+            else if (*format == ' ') space = true;
+            else if (*format == '#') alternate = true;
+            else if (*format == '0') zeroPad = true;
+            else break;
+            ++format;
+        }
+        int width = 0, precision = -1;
+        if (*format == '*') {
+            width = va_arg(arguments, int);
+            ++format;
+            if (width < 0) { left = true; width = width == (-0x7FFFFFFF - 1) ? 0x7FFFFFFF : -width; }
+        }
+        else while (*format >= '0' && *format <= '9') { if (width < 10000) width = width * 10 + (*format - '0'); ++format; }
+        if (*format == '.') {
+            ++format;
+            precision = 0;
+            if (*format == '*') { precision = va_arg(arguments, int); ++format; if (precision < 0) precision = -1; }
+            else while (*format >= '0' && *format <= '9') { if (precision < 10000) precision = precision * 10 + (*format - '0'); ++format; }
+        }
+        enum { LEN_DEFAULT, LEN_CHAR, LEN_SHORT, LEN_LONG, LEN_LLONG, LEN_SIZE } length = LEN_DEFAULT;
+        if (*format == 'h') { ++format; length = LEN_SHORT; if (*format == 'h') { ++format; length = LEN_CHAR; } }
+        else if (*format == 'l') { ++format; length = LEN_LONG; if (*format == 'l') { ++format; length = LEN_LLONG; } }
+        else if (*format == 'z' || *format == 't') { ++format; length = LEN_SIZE; }
+        char specifier = *format ? *format++ : '\0';
+        if (specifier == 's') {
+            const char* value = va_arg(arguments, const char*);
+            if (!value) value = "(null)";
+            unsigned size = 0;
+            while (value[size] && (precision < 0 || size < (unsigned)precision)) ++size;
+            gba_format_field(&writer, value, size, width, left, ' ');
+        } else if (specifier == 'c') {
+            char value = (char)va_arg(arguments, int);
+            gba_format_field(&writer, &value, 1, width, left, ' ');
+        } else if (specifier == 'd' || specifier == 'i') {
+            int64_t value;
+            if (length == LEN_LLONG) value = va_arg(arguments, long long);
+            else if (length == LEN_LONG) value = va_arg(arguments, long);
+            else if (length == LEN_SIZE) value = va_arg(arguments, ptrdiff_t);
+            else value = va_arg(arguments, int);
+            if (length == LEN_CHAR) value = (signed char)value;
+            else if (length == LEN_SHORT) value = (short)value;
+            bool negative = value < 0;
+            uint64_t magnitude = negative ? (uint64_t)(-(value + 1)) + 1u : (uint64_t)value;
+            gba_format_number(&writer, magnitude, negative, 10, false, false, left, zeroPad,
+                    width, precision, plus ? '+' : (space ? ' ' : 0));
+        } else if (specifier == 'u' || specifier == 'o' || specifier == 'x' || specifier == 'X' || specifier == 'b' || specifier == 'B') {
+            uint64_t value;
+            if (length == LEN_LLONG) value = va_arg(arguments, unsigned long long);
+            else if (length == LEN_LONG) value = va_arg(arguments, unsigned long);
+            else if (length == LEN_SIZE) value = va_arg(arguments, size_t);
+            else if (length == LEN_CHAR || length == LEN_SHORT) value = (unsigned int)va_arg(arguments, int);
+            else value = va_arg(arguments, unsigned int);
+            if (length == LEN_CHAR) value = (unsigned char)value;
+            else if (length == LEN_SHORT) value = (unsigned short)value;
+            unsigned base = specifier == 'o' ? 8u : (specifier == 'x' || specifier == 'X') ? 16u : (specifier == 'b' || specifier == 'B') ? 2u : 10u;
+            gba_format_number(&writer, value, false, base, specifier == 'X' || specifier == 'B',
+                    alternate, left, zeroPad, width, precision, 0);
+        } else if (specifier == 'p') {
+            uintptr_t value = (uintptr_t)va_arg(arguments, void*);
+            gba_format_number(&writer, value, false, 16, false, true, left, zeroPad, width, precision, 0);
+        } else {
+            gba_format_char(&writer, '%');
+            if (specifier) gba_format_char(&writer, specifier);
+        }
+    }
+    if (capacity && destination) destination[writer.length < capacity ? writer.length : capacity - 1u] = '\0';
+    return writer.length > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)writer.length;
+}
+
+int snprintf(char* destination, size_t capacity, const char* format, ...) {
+    va_list arguments;
+    int length;
+    va_start(arguments, format);
+    length = vsnprintf(destination, capacity, format, arguments);
+    va_end(arguments);
+    return length;
+}
+
+static void gba_debug_stdout(const char* output, unsigned length) {
+    unsigned cursor = 0;
+    bool continuation = false;
+    while (cursor < length) {
+        char line[60];
+        const char* prefix = continuation ? "stdout+ " : "stdout> ";
+        unsigned lineLength = 8u;
+        bool terminatedByNewline = false;
+        memcpy(line, prefix, lineLength);
+        while (cursor < length && lineLength < 59u) {
+            char value = output[cursor++];
+            if (value == '\n') { terminatedByNewline = true; break; }
+            if (value == '\r') continue;
+            line[lineLength++] = value == '\t' ? ' ' : (unsigned char)value < 0x20u ? '?' : value;
+        }
+        while (cursor < length && output[cursor] == '\r') cursor++;
+        if (cursor < length && output[cursor] == '\n') { cursor++; terminatedByNewline = true; }
+        line[lineLength] = '\0';
+        gba_debug_log(line);
+        continuation = !terminatedByNewline && cursor < length;
+    }
+}
+
+int vprintf(const char* format, va_list arguments) {
+    char output[512];
+    int length = vsnprintf(output, sizeof(output), format, arguments);
+    unsigned stored = (unsigned)length < sizeof(output) ? (unsigned)length : sizeof(output) - 1u;
+    if (stored) gba_debug_stdout(output, stored);
+    if ((unsigned)length > stored) gba_debug_log("stdout> [salida recortada a 511 caracteres]");
+    return length;
+}
+
+int printf(const char* format, ...) {
+    va_list arguments;
+    int length;
+    va_start(arguments, format);
+    length = vprintf(format, arguments);
+    va_end(arguments);
+    return length;
+}
+
+int puts(const char* text) { return printf("%s\n", text ? text : "(null)") < 0 ? -1 : 0; }
+int putchar(int character) { return printf("%c", character) < 0 ? -1 : character; }
 
 static void gba_debug_append_char(char* output, unsigned* length, char value) {
     if (*length < 58u) output[(*length)++] = value;

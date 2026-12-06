@@ -23,7 +23,7 @@ final class GbaEmulatorView extends View {
     private static final int MAX_BREAKPOINTS = 32;
     interface Listener {
         void onEmulatorError();
-        void onDebugOutput(String output);
+        void onDebugOutput(String output, int frameNumber);
         void onDebugState(int[] state, boolean breakpointHit, String disassembly);
     }
 
@@ -241,7 +241,8 @@ final class GbaEmulatorView extends View {
             if (audioTrack != null && samples > 0) {
                 audioTrack.write(audio, 0, samples, AudioTrack.WRITE_NON_BLOCKING);
             }
-            if (debugOutput != null && !debugOutput.isEmpty()) listener.onDebugOutput(debugOutput);
+            if (debugOutput != null && !debugOutput.isEmpty()) listener.onDebugOutput(debugOutput,
+                    debugState != null && debugState.length > 18 ? debugState[18] : 0);
             listener.onDebugState(debugState, breakpointHit, disassembly);
             invalidate();
             if (continueRunning && running && !paused) scheduleFrame(0);

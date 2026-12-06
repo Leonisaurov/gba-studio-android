@@ -47,7 +47,8 @@ final class CCodeAnalyzer {
     private static final Pattern DIRECTIVE = Pattern.compile("^\\s*#\\s*(if|ifdef|ifndef|elif|else|endif)\\b");
     private static final Pattern FLOAT_TYPE = Pattern.compile("\\b(?:float|double)\\b");
     private static final Pattern FLOAT_LITERAL = Pattern.compile("\\b(?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?[fFlL]?\\b|\\b\\d+[eE][+-]?\\d+[fFlL]?\\b");
-    private static final Pattern HOST_CALL = Pattern.compile("\\b(printf|fprintf|scanf|fopen|fclose|puts|putchar)\\s*\\(");
+    private static final Pattern HOST_CALL = Pattern.compile("\\b(fprintf|fscanf|scanf|fopen|freopen|fclose|fflush|fputs|fputc|fgets|fgetc|fread|fwrite|fseek|ftell|rewind|feof|ferror|perror|tmpfile|remove|rename)\\s*\\(");
+    private static final Pattern FORMAT_CALL = Pattern.compile("\\b(?:printf|vprintf|snprintf|vsnprintf)\\s*\\(");
     private static final Pattern FUNCTION_DEFINITION = Pattern.compile(
             "(?:^|[;{}])\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\s+|[*&]\\s*)+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^;{}]*?)\\)\\s*\\{");
 
@@ -146,7 +147,8 @@ final class CCodeAnalyzer {
         Matcher floatLiteral = FLOAT_LITERAL.matcher(code);
         while (floatLiteral.find()) add(out, file, "C202", "Literal decimal flotante: usa una escala entera (por ejemplo, valor * 256).", Severity.WARNING, source, floatLiteral.start(), floatLiteral.end());
         Matcher host = HOST_CALL.matcher(code);
-        while (host.find()) add(out, file, "C203", "'" + host.group(1) + "' pertenece a stdio y no está disponible en el SDK GBA freestanding.", Severity.WARNING, source, host.start(1), host.end(1));
+        while (host.find()) add(out, file, "C203", "'" + host.group(1) + "' requiere flujos o archivos; el stdio del SDK solo escribe en la consola de depuración.", Severity.WARNING, source, host.start(1), host.end(1));
+        analyzeFloatFormatStrings(file, source, code, out);
 
         Deque<Integer> delimiters = new ArrayDeque<>();
         for (int i = 0; i < code.length(); i++) {
@@ -161,6 +163,67 @@ final class CCodeAnalyzer {
         while (!delimiters.isEmpty()) {
             int start = delimiters.removeLast();
             add(out, file, "C107", "Falta cerrar '" + code.charAt(start) + "'.", Severity.ERROR, source, start, start + 1);
+        }
+    }
+
+    private static void analyzeFloatFormatStrings(String file, String source, String code, List<Diagnostic> out) {
+        Matcher calls = FORMAT_CALL.matcher(code);
+        while (calls.find()) {
+            int start = skipTrivia(source, calls.end());
+            if (start >= source.length() || source.charAt(start) != '"') continue;
+            int end = start + 1;
+            while (end < source.length()) {
+                char value = source.charAt(end);
+                if (value == '\\' && end + 1 < source.length()) { end += 2; continue; }
+                if (value == '"') break;
+                end++;
+            }
+            addFloatFormatDiagnostics(file, source, out, start + 1, end);
+        }
+    }
+
+    private static int skipTrivia(String source, int offset) {
+        int i = offset;
+        while (i < source.length()) {
+            if (Character.isWhitespace(source.charAt(i))) { i++; continue; }
+            if (source.charAt(i) == '/' && i + 1 < source.length() && source.charAt(i + 1) == '/') {
+                i += 2;
+                while (i < source.length() && source.charAt(i) != '\n') i++;
+                continue;
+            }
+            if (source.charAt(i) == '/' && i + 1 < source.length() && source.charAt(i + 1) == '*') {
+                i += 2;
+                while (i + 1 < source.length() && !(source.charAt(i) == '*' && source.charAt(i + 1) == '/')) i++;
+                i = Math.min(source.length(), i + 2);
+                continue;
+            }
+            break;
+        }
+        return i;
+    }
+
+    private static void addFloatFormatDiagnostics(String file, String source, List<Diagnostic> out,
+                                                   int start, int end) {
+        for (int i = start; i < end;) {
+            if (source.charAt(i) != '%') { i++; continue; }
+            int percent = i++;
+            if (i < end && source.charAt(i) == '%') { i++; continue; }
+            while (i < end && "-+ #0".indexOf(source.charAt(i)) >= 0) i++;
+            while (i < end && Character.isDigit(source.charAt(i))) i++;
+            if (i < end && source.charAt(i) == '*') i++;
+            if (i < end && source.charAt(i) == '.') {
+                i++;
+                if (i < end && source.charAt(i) == '*') i++;
+                else while (i < end && Character.isDigit(source.charAt(i))) i++;
+            }
+            if (i < end && "hlztL".indexOf(source.charAt(i)) >= 0) {
+                char length = source.charAt(i++);
+                if (i < end && source.charAt(i) == length && (length == 'h' || length == 'l')) i++;
+            }
+            if (i < end && "fFeEgGaA".indexOf(source.charAt(i)) >= 0) {
+                add(out, file, "C204", "El stdout de depuración no formatea coma flotante; convierte el valor a punto fijo o imprime sus componentes enteros.", Severity.WARNING, source, percent, i + 1);
+            }
+            if (i < end) i++;
         }
     }
 

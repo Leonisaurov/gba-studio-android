@@ -17,10 +17,10 @@ static void discard_mgba_log(struct mLogger* logger, int category, enum mLogLeve
 }
 
 static int has_debug_value(struct mCore* core, uint32_t sequence, const char* expected) {
-    uint32_t count = sequence < 15u ? sequence : 15u;
+    uint32_t count = sequence < 16u ? sequence : 16u;
     for (uint32_t offset = 0; offset < count; ++offset) {
         uint32_t current = sequence - offset;
-        uint32_t slot = DEBUG_SLOTS + (current % 15u) * 64u;
+        uint32_t slot = DEBUG_SLOTS + (current % 16u) * 64u;
         char message[60] = {0};
         for (unsigned i = 0; i < sizeof(message) - 1; ++i) {
             message[i] = (char)core->busRead8(core, slot + 4u + i);
@@ -66,9 +66,9 @@ int main(int argc, char** argv) {
     }
     if (warmupFrames == 60) {
         fprintf(stderr, "El arnés no pudo iniciar el heap, el volumen SRAM, las tareas, las ventanas, arrays o estructuras: sequence=%u\n", sequence);
-        for (uint32_t offset = 0; offset < sequence && offset < 15u; ++offset) {
+        for (uint32_t offset = 0; offset < sequence && offset < 16u; ++offset) {
             uint32_t current = sequence - offset;
-            uint32_t slot = DEBUG_SLOTS + (current % 15u) * 64u;
+            uint32_t slot = DEBUG_SLOTS + (current % 16u) * 64u;
             char message[60] = {0};
             for (unsigned i = 0; i < sizeof(message) - 1; ++i) {
                 message[i] = (char)core->busRead8(core, slot + 4u + i);
@@ -99,9 +99,9 @@ int main(int argc, char** argv) {
     sequence = core->busRead32(core, DEBUG_SEQUENCE);
     if (!has_debug_value(core, sequence, "score=1") || !has_debug_value(core, sequence, "clicked=1")
             || !has_debug_value(core, sequence, "sound=1")) {
-        for (uint32_t offset = 0; offset < sequence && offset < 15u; ++offset) {
+        for (uint32_t offset = 0; offset < sequence && offset < 16u; ++offset) {
             uint32_t current = sequence - offset;
-            uint32_t slot = DEBUG_SLOTS + (current % 15u) * 64u;
+            uint32_t slot = DEBUG_SLOTS + (current % 16u) * 64u;
             char message[60] = {0};
             for (unsigned i = 0; i < sizeof(message) - 1; ++i) {
                 message[i] = (char)core->busRead8(core, slot + 4u + i);

@@ -204,7 +204,7 @@ Java_studio_gba_app_NativeGbaEmulator_nativeGetDebugState(JNIEnv* env, jobject s
     (void)self;
     struct AndroidGba* gba = (struct AndroidGba*)(intptr_t)handle;
     if (!gba) return NULL;
-    jint values[18];
+    jint values[19];
     values[0] = (jint)readRegister32(gba, "pc");
     for (unsigned i = 0; i <= 12; ++i) {
         char reg[4];
@@ -215,8 +215,9 @@ Java_studio_gba_app_NativeGbaEmulator_nativeGetDebugState(JNIEnv* env, jobject s
     values[15] = (jint)readRegister32(gba, "lr");
     values[16] = (jint)readRegister32(gba, "cpsr");
     values[17] = gba->breakpointHit ? 1 : 0;
-    jintArray state = (*env)->NewIntArray(env, 18);
-    if (state) (*env)->SetIntArrayRegion(env, state, 0, 18, values);
+    values[18] = (jint)gba->core->frameCounter(gba->core);
+    jintArray state = (*env)->NewIntArray(env, 19);
+    if (state) (*env)->SetIntArrayRegion(env, state, 0, 19, values);
     return state;
 }
 
@@ -281,14 +282,18 @@ JNIEXPORT jstring JNICALL
 Java_studio_gba_app_NativeGbaEmulator_nativeGetDebugLog(JNIEnv* env, jobject self, jlong handle) {
     (void)self;
     struct AndroidGba* gba = (struct AndroidGba*)(intptr_t)handle;
-    enum { LOG_SLOTS = 15, SLOT_BYTES = 64, TEXT_BYTES = 60 };
+    enum { LOG_SLOTS = 16, SLOT_BYTES = 64, TEXT_BYTES = 60 };
     char output[LOG_SLOTS * (TEXT_BYTES + 1) + 1];
     size_t length = 0;
     uint32_t current, first;
     if (!gba || !gba->core) return NULL;
     current = gba->core->busRead32(gba->core, 0x0203FBFCu);
     if (current == gba->debugSequence) return NULL;
-    first = current - gba->debugSequence > LOG_SLOTS ? current - (LOG_SLOTS - 1u) : gba->debugSequence + 1u;
+    uint32_t available = current - gba->debugSequence;
+    if (available > LOG_SLOTS) {
+        length = (size_t)snprintf(output, sizeof(output), "[mGBA] Se perdieron %u mensajes del búfer de consola.", available - LOG_SLOTS);
+    }
+    first = available > LOG_SLOTS ? current - (LOG_SLOTS - 1u) : gba->debugSequence + 1u;
     for (uint32_t sequence = first; sequence != current + 1u; ++sequence) {
         uint32_t slot = sequence % LOG_SLOTS;
         uint32_t address = 0x0203FC00u + slot * SLOT_BYTES;

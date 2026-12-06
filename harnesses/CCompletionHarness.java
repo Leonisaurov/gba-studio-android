@@ -107,8 +107,11 @@ public final class CCompletionHarness {
                 throw new AssertionError("No se pudieron leer las cabeceras reales del SDK", error);
             }
             check(bundledHeaders.contains("gba.h") && bundledHeaders.contains("stdint.h")
-                            && !bundledHeaders.contains("stdio.h"),
-                    "El índice ofrece las bibliotecas empacadas y excluye cabeceras que el SDK no tiene.");
+                            && bundledHeaders.contains("stdio.h") && bundledHeaders.contains("stdarg.h"),
+                    "El índice reconoce stdio limitado a depuración y stdarg del SDK.");
+            check(bundledFunctions.containsKey("printf") && bundledFunctions.containsKey("snprintf")
+                            && bundledFunctions.containsKey("puts") && bundledFunctions.containsKey("putchar"),
+                    "El autocompletado incluye la salida stdout y el formateo de diagnóstico.");
             check(bundledFunctions.containsKey("gba_camera_follow")
                             && bundledFunctions.get("gba_camera_follow").contains("unsigned world_height"),
                     "El índice extrae firmas multilinea del SDK GBA real.");

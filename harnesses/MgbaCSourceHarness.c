@@ -65,14 +65,14 @@ int main(int argc, char** argv) {
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
     uint32_t debugSequence = core->busRead32(core, 0x0203FBFCu);
-    uint32_t lastDebugSlot = 0x0203FC00u + (debugSequence % 15u) * 64u;
+    uint32_t lastDebugSlot = 0x0203FC00u + (debugSequence % 16u) * 64u;
     char debugText[60] = {0};
     for (unsigned i = 0; i < sizeof(debugText) - 1u; ++i) {
         debugText[i] = (char)core->busRead8(core, lastDebugSlot + 4u + i);
         if (!debugText[i]) break;
     }
-    if (debugSequence < 2u || strcmp(debugText, "score=12345") != 0) {
-        fprintf(stderr, "Las trazas de C no llegaron al mailbox de mGBA: seq=%u texto=%s.\n", debugSequence, debugText);
+    if (debugSequence < 7u || strcmp(debugText, "stdout> score=00123 hex=0X2A bin=0b101 char=! signed=+00042") != 0) {
+        fprintf(stderr, "La consola stdout de C no llegó al mailbox de mGBA: seq=%u texto=%s.\n", debugSequence, debugText);
         mCoreConfigDeinit(&core->config); core->deinit(core); return 1;
     }
     core->setKeys(core, 1u << 0);
