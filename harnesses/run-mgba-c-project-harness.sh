@@ -48,6 +48,24 @@ java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" 
 
 "$CC_BIN" -O2 "$ROOT_DIR/tools/gba-elf-to-rom.c" "$ROOT_DIR/app/src/main/cpp/gba_c_rom.c" \
     -o "$BUILD_DIR/gba-elf-to-rom"
+EXAMPLE_DIR="$BUILD_DIR/example-c-projects"
+rm -rf "$EXAMPLE_DIR"
+java -ea -cp "$ROOT_DIR/build/harnesses/core:$ROOT_DIR/build/harnesses/harness" \
+    studio.gba.harness.ExampleProjectHarness "$EXAMPLE_DIR"
+for SAMPLE_DIR in "$EXAMPLE_DIR"/*; do
+    [ -d "$SAMPLE_DIR" ] || continue
+    SAMPLE_NAME=${SAMPLE_DIR##*/}
+    set --
+    for SOURCE_FILE in "$SAMPLE_DIR"/*.c; do
+        [ -f "$SOURCE_FILE" ] && set -- "$@" "$SOURCE_FILE"
+    done
+    "$BUILD_DIR/gba-c-host-compiler" \
+        "$ROOT_DIR/app/src/main/assets/gba-sdk/runtime.c" \
+        "$ROOT_DIR/app/src/main/assets/gba-sdk/include" \
+        "$ROOT_DIR/app/src/main/assets/gba-sdk/lib/arm-libtcc1.a" \
+        "$SAMPLE_DIR" "$BUILD_DIR/$SAMPLE_NAME.elf" "$@"
+    "$BUILD_DIR/gba-elf-to-rom" "$BUILD_DIR/$SAMPLE_NAME.elf" "$BUILD_DIR/$SAMPLE_NAME.gba"
+done
 "$BUILD_DIR/gba-elf-to-rom" "$BUILD_DIR/c-project.elf" "$BUILD_DIR/c-project.gba"
 "$CC_BIN" -O2 -I"$SOURCE_DIR/include" -I"$BUILD_DIR/mgba-core/include" \
     "$ROOT_DIR/harnesses/MgbaCSourceHarness.c" "$BUILD_DIR/mgba-core/libmgba_core.a" \

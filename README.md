@@ -1,6 +1,6 @@
 # GBA Studio
 
-Editor Android en español para crear juegos originales de Game Boy Advance. Un proyecto vacío abre una escena vacía; las plantillas son opcionales. Los proyectos se guardan como `.gba-project` y se pueden volver a abrir en la app.
+Editor Android en español para crear juegos originales de Game Boy Advance. Un proyecto vacío abre una escena vacía; las plantillas de género son opcionales. **Explorar proyectos de ejemplo** ofrece 14 proyectos completos y editables de mapas grandes, física, arte animado, tablas, combate, eventos, código C, bloques, depuración, ventanas, audio y SRAM. Cada uno abre como una copia independiente. Los proyectos se guardan como `.gba-project` y se pueden volver a abrir en la app.
 
 ## Exportar y probar
 
@@ -46,7 +46,7 @@ Con Android SDK, NDK 27.2.12479018, CMake 3.22.1 y Java 21:
 ./gradlew assembleDebug
 ```
 
-`run-harnesses.sh` incluye `CCompletionHarness` para completado contextual (incluidos campos C), `CCodeAnalyzerHarness` para linter/diagnósticos, `DebugConsoleHarness` para canales/filtros/retención y `CBlockHarness` para el grafo visual, JSON y C generado. `run-mgba-rom-harness.sh` exporta diez ROMs y las ejecuta con mGBA. `run-mgba-c-project-harness.sh` compila módulos C y el programa generado desde bloques con TinyCC ARM, convierte ambos en ROM y ejecuta mGBA; comprueba llamadas entre módulos, dibujo, evento de pulsación única, formato `printf`/`snprintf`/`vprintf`, `puts`/`putchar` y salida stdout en el mailbox de mGBA. No necesitan Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA y TinyCC para ARM64, ARM de 32 bits y x86_64.
+`run-harnesses.sh` incluye `ExampleProjectHarness` para crear las 14 muestras, comprobar guardado y validación, exportar los proyectos visuales y compilar los bloques C; también cubre completado contextual, diagnósticos, consola y otros sistemas. `run-mgba-rom-harness.sh` exporta diez ROMs y las ejecuta con mGBA. `run-mgba-c-project-harness.sh` compila y convierte las siete muestras C y el proyecto de bloques con TinyCC ARM; además ejecuta con mGBA los proyectos de módulos C y bloques, y comprueba llamadas entre módulos, dibujo, eventos de pulsación única, formato `printf`/`snprintf`/`vprintf`, `puts`/`putchar` y stdout en la consola. No necesitan Android Studio ni un dispositivo Android. La compilación de la app incluye mGBA y TinyCC para ARM64, ARM de 32 bits y x86_64.
 
 APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 

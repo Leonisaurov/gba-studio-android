@@ -36,6 +36,7 @@ import studio.gba.core.BattleTableAdapter;
 import studio.gba.core.GameDataTable;
 import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
+import studio.gba.core.ExampleProjectCatalog;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameTile;
 import studio.gba.core.CBlockProgram;
@@ -120,6 +121,8 @@ public final class MainActivity extends Activity {
             showDashboard();
         } else if (root != null && root.getTag() != null && "templates".equals(root.getTag())) {
             showDashboard();
+        } else if (root != null && root.getTag() != null && "examples".equals(root.getTag())) {
+            showDashboard();
         } else {
             super.onBackPressed();
         }
@@ -182,6 +185,9 @@ public final class MainActivity extends Activity {
         TextView templates = actionButton("Ver plantillas de género", false);
         templates.setOnClickListener(v -> showTemplateGallery());
         content.addView(templates, spaced(0, 0, 0, 8));
+        TextView examples = actionButton("Explorar proyectos de ejemplo", true);
+        examples.setOnClickListener(v -> showExamplesGallery());
+        content.addView(examples, spaced(0, 0, 0, 8));
         TextView importProject = actionButton("Abrir archivo de proyecto", false);
         importProject.setOnClickListener(v -> startImport());
         content.addView(importProject, spaced(0, 0, 0, 18));
@@ -247,6 +253,71 @@ public final class MainActivity extends Activity {
         choose.setOnClickListener(v -> promptProjectName(template));
         option.addView(choose);
         body.addView(option, spaced(0, 0, 0, 10));
+    }
+
+    private void showExamplesGallery() {
+        project = null;
+        root = baseRoot();
+        root.setTag("examples");
+        root.setPadding(dp(16), dp(10), dp(16), dp(16));
+
+        LinearLayout top = row();
+        TextView back = actionButton("‹", false);
+        back.setTextSize(24);
+        back.setOnClickListener(v -> showDashboard());
+        top.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-2, dp(44));
+        titleParams.leftMargin = dp(12);
+        top.addView(pixelText("MUESTRAS", 8, WHITE), titleParams);
+        root.addView(top, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        LinearLayout body = column();
+        body.setPadding(0, dp(10), 0, dp(18));
+        body.addView(pixelText("PROYECTOS COMPLETOS", 11, ACCENT), spaced(0, 0, 0, 8));
+        body.addView(text("Cada muestra se abre como una copia que puedes modificar, probar o exportar. El espacio de inicio sigue vacío; estas muestras no se cargan solas.", 12, MUTED, false), spaced(0, 0, 0, 14));
+        ExampleProjectCatalog.Category lastCategory = null;
+        for (ExampleProjectCatalog.Example example : ExampleProjectCatalog.all()) {
+            if (example.category != lastCategory) {
+                lastCategory = example.category;
+                body.addView(pixelText(example.category.label, 8, MINT), spaced(0, 8, 0, 8));
+            }
+            addExampleCard(body, example);
+        }
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+    }
+
+    private void addExampleCard(LinearLayout body, ExampleProjectCatalog.Example example) {
+        LinearLayout option = card();
+        option.addView(pixelText(example.title.toUpperCase(java.util.Locale.ROOT), 7, ACCENT));
+        option.addView(text(example.summary, 12, MUTED, false), spaced(0, 8, 0, 7));
+        option.addView(text("INCLUYE  ·  " + TextUtils.join("  ·  ", example.components), 10, MINT, false), spaced(0, 0, 0, 10));
+        TextView open = actionButton("Crear copia y abrir", true);
+        open.setOnClickListener(v -> promptExampleName(example));
+        option.addView(open);
+        body.addView(option, spaced(0, 0, 0, 9));
+    }
+
+    private void promptExampleName(ExampleProjectCatalog.Example example) {
+        EditText name = editText(example.title, "Nombre del proyecto");
+        name.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("Crear copia de la muestra")
+                .setMessage("La copia incluye los archivos, escenas y recursos editables de esta demostración.")
+                .setView(name).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Crear y abrir", (dialog, which) -> {
+                    try {
+                        project = ExampleProjectCatalog.create(example.id, name.getText().toString());
+                        currentSceneId = project.getStartScene() == null ? "" : project.getStartScene().getId();
+                        selectedObjectId = null;
+                        persistProject();
+                        showEditor(0);
+                    } catch (RuntimeException invalid) {
+                        Toast.makeText(this, "No se pudo crear la muestra: " + invalid.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                }).show();
     }
 
     private void showEditor(int requestedSection) {
