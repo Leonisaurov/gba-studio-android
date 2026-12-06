@@ -48,7 +48,9 @@ final class CCompletionEngine {
             "int8_t", "int16_t", "int32_t", "int64_t", "size_t", "ptrdiff_t");
     private static final Map<String, String> COMMON_FUNCTIONS;
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
-    private static final Pattern STRUCT_BODY = Pattern.compile("(?s)\\bstruct\\s*([A-Za-z_][A-Za-z0-9_]*)?\\s*\\{([^{}]*)}\\s*([A-Za-z_][A-Za-z0-9_]*)?");
+    // ICU's java.util.regex implementation (Android) rejects a bare closing brace.
+    // Escape it explicitly instead of relying on the more permissive OpenJDK parser.
+    private static final Pattern STRUCT_BODY = Pattern.compile("(?s)\\bstruct\\s*([A-Za-z_][A-Za-z0-9_]*)?\\s*\\{([^{}]*)\\}\\s*([A-Za-z_][A-Za-z0-9_]*)?");
     private static final Pattern VARIABLE_DECLARATION = Pattern.compile("\\b(?:struct\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\*\\s*)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?=[=;,\\[])" );
     private static final Pattern FUNCTION_DECLARATION = Pattern.compile(
             "(?m)(?:^|[;{}])\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\s+|[*&]\\s*)+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^;{}]*?)\\)\\s*(?=;|\\{)");

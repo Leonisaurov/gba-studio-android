@@ -113,6 +113,12 @@ public final class MainActivity extends Activity {
         UpdateChecker.check(this, BuildConfig.VERSION_NAME);
     }
 
+    @Override protected void onDestroy() {
+        if (pendingCAnalysis != null) cAnalysisHandler.removeCallbacks(pendingCAnalysis);
+        pendingCAnalysis = null;
+        super.onDestroy();
+    }
+
     @Override public void onBackPressed() {
         if (previewMode) {
             previewMode = false;
@@ -1614,8 +1620,13 @@ public final class MainActivity extends Activity {
 
     private void compileCProject(TextView button) {
         if (compilingRom) return;
+        final GameProject sourceProject = project;
+        final String sourceSnapshot;
         final GameProject snapshot;
-        try { snapshot = codec.decode(codec.encode(project)); }
+        try {
+            sourceSnapshot = codec.encode(sourceProject);
+            snapshot = codec.decode(sourceSnapshot);
+        }
         catch (RuntimeException error) { showCodeDiagnostic(error); return; }
         compilingRom = true;
         button.setEnabled(false);
@@ -1634,15 +1645,25 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 compilingRom = false;
                 button.setEnabled(true);
+                if (!isCurrentProject(sourceProject) || !isCodeEditorVisible()) return;
+                if (!isCurrentProjectSnapshot(sourceProject, sourceSnapshot)) {
+                    if (codeDiagnosticView != null) {
+                        codeDiagnosticView.setText("El proyecto cambió durante la compilación. Vuelve a compilar la versión actual.");
+                        codeDiagnosticView.setTextColor(0xFFFFD28C);
+                        codeDiagnosticView.setVisibility(View.VISIBLE);
+                        codeDiagnosticView.setOnClickListener(null);
+                    }
+                    return;
+                }
                 if (compileFailure != null) showCodeDiagnostic(compileFailure);
                 else {
-                    if (codeDiagnosticView != null) {
+                    if (isCodeEditorVisible() && codeDiagnosticView != null) {
                         codeDiagnosticView.setText("✓ Compilación correcta · ROM de " + (romLength / (1024 * 1024)) + " MiB. Pulsa Probar para ejecutarla en mGBA.");
                         codeDiagnosticView.setTextColor(MINT);
                         codeDiagnosticView.setVisibility(View.VISIBLE);
                         codeDiagnosticView.setOnClickListener(null);
                     }
-                    Toast.makeText(this, "Compilación C correcta.", Toast.LENGTH_SHORT).show();
+                    if (isCurrentProject(sourceProject)) Toast.makeText(this, "Compilación C correcta.", Toast.LENGTH_SHORT).show();
                 }
             });
         }, "gba-c-compile-check").start();
@@ -1651,7 +1672,8 @@ public final class MainActivity extends Activity {
     private void showCodeDiagnostic(Throwable error) {
         String message = error == null || error.getMessage() == null ? "Error de compilación C." : error.getMessage();
         TextView diagnostic = codeDiagnosticView;
-        if (diagnostic == null) {
+        if (!isCodeEditorVisible() || diagnostic == null) {
+            if (isFinishing() || isDestroyed()) return;
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             return;
         }
@@ -3368,7 +3390,7 @@ public final class MainActivity extends Activity {
         source.setTextSize(13);
         source.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        form.addView(text("Reglas propias para cualquier género. Hasta 128 instrucciones por bloque y 4096 pasos por ejecución. Las etiquetas permiten saltar a todo el bloque.",
+        form.addView(text("Reglas propias para cualquier género. Hasta 128 instrucciones por bloque y 4096 pasos por ejecución. setpos y spawn usan coordenadas del mundo completo (hasta 1920×1280 px). Las etiquetas permiten saltar a todo el bloque.",
                 12, MUTED, false), spaced(0, 0, 0, 8));
         form.addView(source, spaced(0, 0, 0, 8));
         form.addView(text("set/add/sub/mul/div variable número · flag nombre on|off · toggle nombre · give objeto cantidad · move objeto dx dy · setpos objeto x y · spawn plantilla x y · remove plantilla · scene \"Nombre escena\" · if variable <op> número jump etiqueta · jump etiqueta · label etiqueta · # comentario",
@@ -3944,8 +3966,13 @@ public final class MainActivity extends Activity {
 
     private void showPreview() {
         if (compilingRom) return;
+        final GameProject sourceProject = project;
+        final String sourceSnapshot;
         final GameProject snapshot;
-        try { snapshot = codec.decode(codec.encode(project)); }
+        try {
+            sourceSnapshot = codec.encode(sourceProject);
+            snapshot = codec.decode(sourceSnapshot);
+        }
         catch (RuntimeException error) {
             Toast.makeText(this, "No se pudo preparar el proyecto: " + error.getMessage(), Toast.LENGTH_LONG).show();
             return;
@@ -3958,22 +3985,39 @@ public final class MainActivity extends Activity {
             catch (Throwable error) {
                 runOnUiThread(() -> {
                     compilingRom = false;
+                    if (!isCurrentProject(sourceProject) || !isEditorOpen()) return;
+                    if (!isCurrentProjectSnapshot(sourceProject, sourceSnapshot)) {
+                        Toast.makeText(this, "El proyecto cambió durante la compilación. Pulsa Probar otra vez.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
                     previewMode = false;
                     if (snapshot.isCModeEnabled()) showCodeDiagnostic(error);
-                    Toast.makeText(this, "No se pudo compilar la ROM: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                    else Toast.makeText(this, "No se pudo compilar la ROM: " + error.getMessage(), Toast.LENGTH_LONG).show();
                 });
                 return;
             }
             runOnUiThread(() -> {
                 compilingRom = false;
+                if (!isCurrentProject(sourceProject) || !isEditorOpen()) return;
+                if (!isCurrentProjectSnapshot(sourceProject, sourceSnapshot)) {
+                    Toast.makeText(this, "El proyecto cambió durante la compilación. Pulsa Probar otra vez.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                NativeGbaEmulator emulator = null;
                 try {
-                    NativeGbaEmulator emulator = new NativeGbaEmulator();
+                    emulator = new NativeGbaEmulator();
                     if (!emulator.open(rom)) throw new IllegalStateException("mGBA no pudo abrir la ROM compilada.");
+                    if (!isCurrentProject(sourceProject) || !isEditorOpen()
+                            || !isCurrentProjectSnapshot(sourceProject, sourceSnapshot)) {
+                        emulator.close();
+                        return;
+                    }
                     if (previewEmulator != null) previewEmulator.close();
                     previewEmulator = emulator;
                     previewMode = true;
                     renderPreview();
                 } catch (Throwable error) {
+                    if (emulator != null) emulator.close();
                     previewMode = false;
                     Toast.makeText(this, "No se pudo iniciar la ROM: " + error.getMessage(), Toast.LENGTH_LONG).show();
                 }
@@ -4455,6 +4499,24 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshEditor() { showEditor(section); }
+
+    private boolean isCurrentProject(GameProject expected) {
+        return expected != null && project == expected;
+    }
+
+    private boolean isCurrentProjectSnapshot(GameProject expected, String encodedSnapshot) {
+        if (!isCurrentProject(expected) || encodedSnapshot == null) return false;
+        try { return encodedSnapshot.equals(codec.encode(expected)); }
+        catch (RuntimeException invalidState) { return false; }
+    }
+
+    private boolean isEditorOpen() {
+        return !isFinishing() && !isDestroyed() && root != null && "editor".equals(root.getTag());
+    }
+
+    private boolean isCodeEditorVisible() {
+        return isEditorOpen() && section == 5;
+    }
 
     private GameScene currentScene() { return project == null ? null : project.findScene(currentSceneId); }
 

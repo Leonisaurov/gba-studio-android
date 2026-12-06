@@ -135,8 +135,9 @@ public final class GameScriptCompiler {
                     requireCount(words, 4, lineIndex + 1);
                     int x = number(words.get(2), lineIndex + 1);
                     int y = number(words.get(3), lineIndex + 1);
-                    if (x < 0 || x >= GameProject.SCREEN_WIDTH || y < 0 || y >= GameProject.SCREEN_HEIGHT) {
-                        fail(lineIndex + 1, "setpos usa coordenadas dentro de la pantalla 240×160.");
+                    if (x < 0 || x >= GameScene.MAX_TILE_MAP_WIDTH * GameScene.TILE_SIZE
+                            || y < 0 || y >= GameScene.MAX_TILE_MAP_HEIGHT * GameScene.TILE_SIZE) {
+                        fail(lineIndex + 1, "setpos admite coordenadas del mundo (x 0–1919, y 0–1279).");
                     }
                     pending.add(new Pending(lineIndex + 1, Op.SETPOS, name(words.get(1), lineIndex + 1), "", x, y, "", null));
                     break;
@@ -145,8 +146,9 @@ public final class GameScriptCompiler {
                     requireCount(words, 4, lineIndex + 1);
                     int x = number(words.get(2), lineIndex + 1);
                     int y = number(words.get(3), lineIndex + 1);
-                    if (x < 0 || x >= GameProject.SCREEN_WIDTH || y < 0 || y >= GameProject.SCREEN_HEIGHT) {
-                        fail(lineIndex + 1, "spawn usa coordenadas dentro de la pantalla 240×160.");
+                    if (x < 0 || x >= GameScene.MAX_TILE_MAP_WIDTH * GameScene.TILE_SIZE
+                            || y < 0 || y >= GameScene.MAX_TILE_MAP_HEIGHT * GameScene.TILE_SIZE) {
+                        fail(lineIndex + 1, "spawn admite coordenadas del mundo (x 0–1919, y 0–1279).");
                     }
                     pending.add(new Pending(lineIndex + 1, Op.SPAWN, name(words.get(1), lineIndex + 1), "", x, y, "", null));
                     break;

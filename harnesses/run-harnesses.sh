@@ -26,9 +26,17 @@ java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.BattleHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.UpdateVersionHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.RomHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.ExampleProjectHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.WorldObjectBoundsHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.ScriptWorldCoordinatesHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.BattleTypeChartValidationHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.PixelGridHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.CProjectAssetsHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.CBlockHarness
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCompletionHarness "$ROOT_DIR/app/src/main/assets/gba-sdk/include"
+java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCompletionAndroidRegexHarness
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCodeAnalyzerHarness
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.DebugConsoleHarness
+cc -std=c11 -O2 -no-pie -fno-pie -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
+    -Wno-builtin-declaration-mismatch -I"$ROOT_DIR/app/src/main/assets/gba-sdk/include" \
+    "$ROOT_DIR/harnesses/RuntimeApiHostHarness.c" -o "$BUILD_DIR/runtime-api-host-harness"
+"$BUILD_DIR/runtime-api-host-harness"

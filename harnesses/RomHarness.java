@@ -224,9 +224,17 @@ public final class RomHarness {
         GameScene scene = project.getStartScene();
         scene.setMapSize(240, 160);
         GameObject hero = GameObject.create(GameObject.Kind.HERO, 8, 72);
+        hero.setName("Hero");
         hero.setSpeed(8);
         hero.setSpritePixels("1".repeat(64));
         scene.getObjects().add(hero);
+        GameObject crate = GameObject.create(GameObject.Kind.DECORATION, 0, 0);
+        crate.setName("Caja");
+        crate.setColor("#FF0000");
+        crate.setSpritePixels("C".repeat(64));
+        scene.getObjects().add(crate);
+        scene.getEvents().add(new GameEvent(null, GameEvent.Trigger.BUTTON,
+                GameEvent.Action.RUN_SCRIPT, "A", "", "setpos Hero 1200 700\nspawn Caja 1224 700"));
         GameTile landmark = GameTile.create("Punto de referencia");
         landmark.setColor("#FF0000");
         landmark.setSpritePixels("C".repeat(64));

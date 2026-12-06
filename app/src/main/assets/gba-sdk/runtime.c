@@ -2,7 +2,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdarg.h>
 
+#ifdef GBA_RUNTIME_HOST_TEST
+static volatile uint16_t gba_test_dispcnt, gba_test_vcount, gba_test_keyinput;
+static volatile uint32_t gba_test_dma3_source, gba_test_dma3_destination;
+static volatile uint16_t gba_test_dma3_count, gba_test_dma3_control;
+static volatile uint16_t gba_test_vram[GBA_WIDTH * GBA_HEIGHT];
+static volatile uint32_t gba_test_rom_data[16], gba_test_ewram_data[16];
+static volatile uint8_t gba_test_sram[4u * 8192u];
+static unsigned char gba_test_heap[0x0000FBF8u] __attribute__((aligned(8)));
+#define GBA_REG_DISPCNT (gba_test_dispcnt)
+#define GBA_REG_VCOUNT (gba_test_vcount)
+#define GBA_REG_KEYINPUT (gba_test_keyinput)
+#define GBA_REG_DMA3_SOURCE (gba_test_dma3_source)
+#define GBA_REG_DMA3_DESTINATION (gba_test_dma3_destination)
+#define GBA_REG_DMA3_COUNT (gba_test_dma3_count)
+#define GBA_REG_DMA3_CONTROL (gba_test_dma3_control)
+#define GBA_VRAM (gba_test_vram)
+#define GBA_ROM_DATA (gba_test_rom_data)
+#define GBA_EWRAM_DATA (gba_test_ewram_data)
+#define GBA_HEAP_BASE ((uintptr_t)gba_test_heap)
+#else
 #define GBA_REG_DISPCNT (*(volatile uint16_t*)0x04000000u)
 #define GBA_REG_VCOUNT (*(volatile uint16_t*)0x04000006u)
 #define GBA_REG_KEYINPUT (*(volatile uint16_t*)0x04000130u)
@@ -13,6 +34,8 @@
 #define GBA_VRAM ((volatile uint16_t*)0x06000000u)
 #define GBA_ROM_DATA ((volatile uint32_t*)0x083C0000u)
 #define GBA_EWRAM_DATA ((volatile uint32_t*)0x02000000u)
+#define GBA_HEAP_BASE 0x02030000u
+#endif
 
 static uint32_t gba_clear_fill;
 static uint16_t gba_rect_dma_fill;
@@ -27,17 +50,20 @@ uint16_t gba_keys(void) { return (uint16_t)(~GBA_REG_KEYINPUT & 0x03FFu); }
 
 void gba_camera_follow(int* camera_x, int* camera_y, int target_x, int target_y,
         int target_width, int target_height, unsigned world_width, unsigned world_height) {
+    int64_t max_x, max_y, x, y;
     if (!camera_x || !camera_y) return;
-    int max_x = world_width > GBA_WIDTH ? (int) world_width - GBA_WIDTH : 0;
-    int max_y = world_height > GBA_HEIGHT ? (int) world_height - GBA_HEIGHT : 0;
-    int x = target_x + target_width / 2 - GBA_WIDTH / 2;
-    int y = target_y + target_height / 2 - GBA_HEIGHT / 2;
+    max_x = world_width > GBA_WIDTH ? (int64_t)world_width - GBA_WIDTH : 0;
+    max_y = world_height > GBA_HEIGHT ? (int64_t)world_height - GBA_HEIGHT : 0;
+    if (max_x > 0x7FFFFFFFLL) max_x = 0x7FFFFFFFLL;
+    if (max_y > 0x7FFFFFFFLL) max_y = 0x7FFFFFFFLL;
+    x = (int64_t)target_x + target_width / 2 - GBA_WIDTH / 2;
+    y = (int64_t)target_y + target_height / 2 - GBA_HEIGHT / 2;
     if (x < 0) x = 0;
     if (y < 0) y = 0;
     if (x > max_x) x = max_x;
     if (y > max_y) y = max_y;
-    *camera_x = x;
-    *camera_y = y;
+    *camera_x = (int)x;
+    *camera_y = (int)y;
 }
 
 void gba_clear(uint16_t color) {
@@ -90,19 +116,72 @@ void gba_rect(int x, int y, int width, int height, uint16_t color) {
     }
 }
 
+static unsigned gba_line_outcode(int64_t x, int64_t y) {
+    unsigned code = 0;
+    if (x < 0) code |= 1u;
+    else if (x >= GBA_WIDTH) code |= 2u;
+    if (y < 0) code |= 4u;
+    else if (y >= GBA_HEIGHT) code |= 8u;
+    return code;
+}
+
+/* The ratio is in [0,1], but its product can exceed signed 32-bit range. */
+static int64_t gba_line_mul_div(int64_t value, int64_t numerator, int64_t denominator) {
+    bool negative;
+    uint64_t magnitude, fraction, divisor, result;
+    if (!denominator || !numerator || !value) return 0;
+    negative = (value < 0) ^ (numerator < 0) ^ (denominator < 0);
+    magnitude = value < 0 ? (uint64_t)(-(value + 1)) + 1u : (uint64_t)value;
+    fraction = numerator < 0 ? (uint64_t)(-(numerator + 1)) + 1u : (uint64_t)numerator;
+    divisor = denominator < 0 ? (uint64_t)(-(denominator + 1)) + 1u : (uint64_t)denominator;
+    result = (magnitude * fraction) / divisor;
+    return negative ? -(int64_t)result : (int64_t)result;
+}
+
 void gba_line(int x0, int y0, int x1, int y1, uint16_t color) {
-    int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
-    int sx = x0 < x1 ? 1 : -1;
-    int dy = y1 >= y0 ? y0 - y1 : y1 - y0;
-    int sy = y0 < y1 ? 1 : -1;
-    int error = dx + dy;
+    int64_t left = x0, top = y0, right = x1, bottom = y1;
+    unsigned attempts;
+    for (attempts = 0; attempts < 8u; ++attempts) {
+        unsigned first = gba_line_outcode(left, top);
+        unsigned second = gba_line_outcode(right, bottom);
+        unsigned outside;
+        int64_t dx, dy;
+        if (!(first | second)) break;
+        if (first & second) return;
+        outside = first ? first : second;
+        dx = right - left;
+        dy = bottom - top;
+        if (outside & 4u) {
+            if (!dy) return;
+            if (first) { left += gba_line_mul_div(dx, -top, dy); top = 0; }
+            else { right = left + gba_line_mul_div(dx, -top, dy); bottom = 0; }
+        } else if (outside & 8u) {
+            if (!dy) return;
+            if (first) { left += gba_line_mul_div(dx, (GBA_HEIGHT - 1) - top, dy); top = GBA_HEIGHT - 1; }
+            else { right = left + gba_line_mul_div(dx, (GBA_HEIGHT - 1) - top, dy); bottom = GBA_HEIGHT - 1; }
+        } else if (outside & 2u) {
+            if (!dx) return;
+            if (first) { top += gba_line_mul_div(dy, (GBA_WIDTH - 1) - left, dx); left = GBA_WIDTH - 1; }
+            else { bottom = top + gba_line_mul_div(dy, (GBA_WIDTH - 1) - left, dx); right = GBA_WIDTH - 1; }
+        } else {
+            if (!dx) return;
+            if (first) { top += gba_line_mul_div(dy, -left, dx); left = 0; }
+            else { bottom = top + gba_line_mul_div(dy, -left, dx); right = 0; }
+        }
+    }
+    if (attempts == 8u || gba_line_outcode(left, top) || gba_line_outcode(right, bottom)) return;
+    int64_t dx = right >= left ? right - left : left - right;
+    int64_t sx = left < right ? 1 : -1;
+    int64_t dy = bottom >= top ? top - bottom : bottom - top;
+    int64_t sy = top < bottom ? 1 : -1;
+    int64_t error = dx + dy;
     for (;;) {
-        int twice;
-        gba_pixel(x0, y0, color);
-        if (x0 == x1 && y0 == y1) break;
+        int64_t twice;
+        gba_pixel((int)left, (int)top, color);
+        if (left == right && top == bottom) break;
         twice = error * 2;
-        if (twice >= dy) { error += dy; x0 += sx; }
-        if (twice <= dx) { error += dx; y0 += sy; }
+        if (twice >= dy) { error += dy; left += sx; }
+        if (twice <= dx) { error += dx; top += sy; }
     }
 }
 
@@ -124,27 +203,41 @@ static const unsigned char GBA_FONT[36][5] = {
     {0x06,0x49,0x49,0x29,0x1E}
 };
 
+static void gba_text_rect(int64_t x, int64_t y, int width, int height, uint16_t color) {
+    int64_t right = x + width, bottom = y + height;
+    int left_clip = x < 0 ? 0 : x >= GBA_WIDTH ? GBA_WIDTH : (int)x;
+    int top_clip = y < 0 ? 0 : y >= GBA_HEIGHT ? GBA_HEIGHT : (int)y;
+    int right_clip = right < 0 ? 0 : right >= GBA_WIDTH ? GBA_WIDTH : (int)right;
+    int bottom_clip = bottom < 0 ? 0 : bottom >= GBA_HEIGHT ? GBA_HEIGHT : (int)bottom;
+    if (left_clip < GBA_WIDTH && top_clip < GBA_HEIGHT && right_clip > left_clip && bottom_clip > top_clip)
+        gba_rect(left_clip, top_clip, right_clip - left_clip, bottom_clip - top_clip, color);
+}
+
 void gba_text(int x, int y, const char* text, uint16_t color, unsigned scale) {
-    int cursor = x;
+    int64_t cursor = x, top = y;
     if (!scale) scale = 1;
+    if (!text) return;
+    /* Larger glyphs cannot fit the 160-pixel display and made coordinate arithmetic wrap. */
+    if (scale > GBA_HEIGHT / 7u) scale = GBA_HEIGHT / 7u;
     while (*text) {
         unsigned char ch = (unsigned char)*text++;
         int glyph = -1, col, row;
+        if (cursor >= GBA_WIDTH) break;
         if (ch >= 'a' && ch <= 'z') ch = (unsigned char)(ch - 'a' + 'A');
         if (ch >= 'A' && ch <= 'Z') glyph = ch - 'A';
         else if (ch >= '0' && ch <= '9') glyph = 26 + ch - '0';
-        if (ch == ' ') { cursor += 4 * (int)scale; continue; }
+        if (ch == ' ') { cursor += 4 * (int64_t)scale; continue; }
         if (glyph >= 0) {
-            int px, py;
             if (scale == 1) {
                 for (col = 0; col < 5; ++col) {
                     unsigned char bits = GBA_FONT[glyph][col];
                     for (row = 0; row < 7; ++row, bits >>= 1) {
+                        int64_t px, py;
                         if (!(bits & 1u)) continue;
                         px = cursor + col;
-                        py = y + row;
-                        if ((unsigned)px < GBA_WIDTH && (unsigned)py < GBA_HEIGHT)
-                            GBA_VRAM[py * GBA_WIDTH + px] = color;
+                        py = top + row;
+                        if (px >= 0 && px < GBA_WIDTH && py >= 0 && py < GBA_HEIGHT)
+                            GBA_VRAM[(int)py * GBA_WIDTH + (int)px] = color;
                     }
                 }
             } else {
@@ -154,17 +247,17 @@ void gba_text(int x, int y, const char* text, uint16_t color, unsigned scale) {
                         if (GBA_FONT[glyph][col] & (1u << row))
                             for (dx = 0; dx < (int)scale; ++dx)
                                 for (dy = 0; dy < (int)scale; ++dy) {
-                                    px = cursor + col * (int)scale + dx;
-                                    py = y + row * (int)scale + dy;
-                                    if ((unsigned)px < GBA_WIDTH && (unsigned)py < GBA_HEIGHT)
-                                        GBA_VRAM[py * GBA_WIDTH + px] = color;
+                                    int64_t px = cursor + (int64_t)col * scale + dx;
+                                    int64_t py = top + (int64_t)row * scale + dy;
+                                    if (px >= 0 && px < GBA_WIDTH && py >= 0 && py < GBA_HEIGHT)
+                                        GBA_VRAM[(int)py * GBA_WIDTH + (int)px] = color;
                                 }
             }
-        } else if (ch == '.') gba_rect(cursor + scale, y + 6 * (int)scale, scale, scale, color);
-        else if (ch == '-') gba_rect(cursor + scale, y + 3 * (int)scale, 3 * (int)scale, scale, color);
-        else if (ch == ':') { gba_rect(cursor + scale, y + scale, scale, scale, color); gba_rect(cursor + scale, y + 5 * (int)scale, scale, scale, color); }
-        else if (ch == '!') { gba_rect(cursor + 2 * (int)scale, y, scale, 5 * (int)scale, color); gba_rect(cursor + 2 * (int)scale, y + 6 * (int)scale, scale, scale, color); }
-        cursor += 6 * (int)scale;
+        } else if (ch == '.') gba_text_rect(cursor + scale, top + 6 * (int64_t)scale, scale, scale, color);
+        else if (ch == '-') gba_text_rect(cursor + scale, top + 3 * (int64_t)scale, 3 * (int)scale, scale, color);
+        else if (ch == ':') { gba_text_rect(cursor + scale, top + scale, scale, scale, color); gba_text_rect(cursor + scale, top + 5 * (int64_t)scale, scale, scale, color); }
+        else if (ch == '!') { gba_text_rect(cursor + 2 * (int64_t)scale, top, scale, 5 * (int)scale, color); gba_text_rect(cursor + 2 * (int64_t)scale, top + 6 * (int64_t)scale, scale, scale, color); }
+        cursor += 6 * (int64_t)scale;
     }
 }
 
@@ -237,7 +330,14 @@ int gba_ui_checkbox(int x, int y, const char* label, int checked, int focused) {
 }
 
 void gba_ui_separator(int x, int y, int width) {
-    if (width > 0) gba_line(x, y, x + width - 1, y, GBA_RGB(11, 15, 22));
+    int64_t end;
+    int left, right;
+    if (width <= 0 || y < 0 || y >= GBA_HEIGHT) return;
+    end = (int64_t)x + width;
+    if (end <= 0 || x >= GBA_WIDTH) return;
+    left = x < 0 ? 0 : x;
+    right = end > GBA_WIDTH ? GBA_WIDTH : (int)end;
+    if (right > left) gba_line(left, y, right - 1, y, GBA_RGB(11, 15, 22));
 }
 
 void gba_ui_progress_bar(int x, int y, int width, int height, int value, int maximum) {
@@ -566,13 +666,27 @@ void gba_window_render(uint16_t desktop_color) {
 }
 
 void gba_blit(int x, int y, int width, int height, const uint16_t* pixels) {
-    int row, col;
+    int64_t left, top, right, bottom;
+    uint64_t source_pixels;
     if (!pixels || width <= 0 || height <= 0) return;
-    for (row = 0; row < height; ++row)
-        for (col = 0; col < width; ++col) {
-            uint16_t color = pixels[row * width + col];
-            if (color) gba_pixel(x + col, y + row, color);
+    source_pixels = (uint64_t)(unsigned)width * (uint64_t)(unsigned)height;
+    if (source_pixels > 0x7FFFFFFFu
+            || source_pixels > (uint64_t)(uintptr_t)~(uintptr_t)0 / sizeof(*pixels)) return;
+    left = x < 0 ? 0 : x;
+    top = y < 0 ? 0 : y;
+    right = (int64_t)x + width;
+    bottom = (int64_t)y + height;
+    if (right > GBA_WIDTH) right = GBA_WIDTH;
+    if (bottom > GBA_HEIGHT) bottom = GBA_HEIGHT;
+    if (right <= left || bottom <= top) return;
+    for (int64_t row = top; row < bottom; ++row) {
+        size_t source_row = (size_t)(row - y) * (size_t)width;
+        for (int64_t col = left; col < right; ++col) {
+            size_t source_index = source_row + (size_t)(col - x);
+            uint16_t color = pixels[source_index];
+            if (color) GBA_VRAM[(int)row * GBA_WIDTH + (int)col] = color;
         }
+    }
 }
 
 static unsigned int random_state = 0xC0FFEEu;
@@ -581,7 +695,9 @@ int rand(void) { random_state = random_state * 1103515245u + 12345u; return (int
 int abs(int value) { return value < 0 ? -value : value; }
 long labs(long value) { return value < 0 ? -value : value; }
 
+#ifndef GBA_RUNTIME_HOST_TEST
 #define GBA_HEAP_BASE 0x02030000u
+#endif
 #define GBA_HEAP_SIZE 0x0000FBF8u
 struct GameAllocation {
     size_t size;
@@ -737,8 +853,15 @@ void* realloc(void* pointer, size_t size) {
     return replacement;
 }
 
+#ifdef GBA_RUNTIME_HOST_TEST
+static volatile uint32_t gba_test_debug_sequence;
+static volatile char gba_test_debug_log[1024];
+#define GBA_DEBUG_SEQUENCE (&gba_test_debug_sequence)
+#define GBA_DEBUG_LOG_BASE ((uintptr_t)gba_test_debug_log)
+#else
 #define GBA_DEBUG_SEQUENCE ((volatile uint32_t*)0x0203FBFCu)
 #define GBA_DEBUG_LOG_BASE 0x0203FC00u
+#endif
 #define GBA_DEBUG_LOG_SLOTS 16u
 #define GBA_DEBUG_LOG_SLOT_BYTES 64u
 
@@ -994,7 +1117,11 @@ void* memmove(void* destination, const void* source, size_t count) {
     return destination;
 }
 
+#ifdef GBA_RUNTIME_HOST_TEST
+#define GBA_SAVE_MEMORY (gba_test_sram)
+#else
 #define GBA_SAVE_MEMORY ((volatile uint8_t*)0x0E000000u)
+#endif
 #define GBA_SAVE_BANK_BYTES 4096u
 #define GBA_SAVE_BANK_HEADER 16u
 #define GBA_SAVE_SLOT_BYTES (GBA_SAVE_BANK_BYTES * 2u)
@@ -1468,6 +1595,7 @@ void __aeabi_memclr(void* d, size_t n) { memset(d, 0, n); }
 void __aeabi_memclr4(void* d, size_t n) { memset(d, 0, n); }
 void __aeabi_memclr8(void* d, size_t n) { memset(d, 0, n); }
 
+#ifndef GBA_RUNTIME_HOST_TEST
 void game_main(void);
 
 /* The ROM header's tiny ARM stub sets SP before this C function is entered. */
@@ -1480,3 +1608,4 @@ void _start(void) {
     game_main();
     for (;;) gba_wait_vblank();
 }
+#endif

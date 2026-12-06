@@ -46,8 +46,14 @@ public final class ProjectValidator {
                 if (object.getWidth() < 1 || object.getHeight() < 1) {
                     issues.add(new Issue(Level.ERROR, object.getName() + " necesita un ancho y alto mayores que cero."));
                 }
-                if (object.getX() < 0 || object.getY() < 0 || object.getX() >= GameProject.SCREEN_WIDTH || object.getY() >= GameProject.SCREEN_HEIGHT) {
-                    issues.add(new Issue(Level.ERROR, object.getName() + " está fuera del área de juego."));
+                if (object.getWidth() > GameProject.SCREEN_WIDTH || object.getHeight() > GameProject.SCREEN_HEIGHT) {
+                    issues.add(new Issue(Level.ERROR, object.getName() + " supera el tamaño visible máximo de 240×160 píxeles."));
+                }
+                long objectRight = (long) object.getX() + Math.min(object.getWidth(), GameProject.SCREEN_WIDTH);
+                long objectBottom = (long) object.getY() + Math.min(object.getHeight(), GameProject.SCREEN_HEIGHT);
+                if (object.getX() < 0 || object.getY() < 0
+                        || objectRight > scene.getMapPixelWidth() || objectBottom > scene.getMapPixelHeight()) {
+                    issues.add(new Issue(Level.ERROR, object.getName() + " queda fuera de los límites del mapa de «" + scene.getName() + "»."));
                 }
                 if (object.getWalkFrames().size() > GameObject.MAX_WALK_FRAMES) {
                     issues.add(new Issue(Level.ERROR, object.getName() + " supera los dos fotogramas de caminata permitidos."));

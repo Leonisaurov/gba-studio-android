@@ -131,8 +131,10 @@ public final class GameRuntime {
         if (scene == null) return;
         GameObject object = scene.findObject(objectId);
         if (object == null) return;
-        object.setX(Math.max(0, Math.min(GameProject.SCREEN_WIDTH - object.getWidth(), object.getX() + dx)));
-        object.setY(Math.max(0, Math.min(GameProject.SCREEN_HEIGHT - object.getHeight(), object.getY() + dy)));
+        object.setX(clampWorldPosition((long) object.getX() + dx,
+                scene.getMapPixelWidth() - runtimeObjectWidth(object)));
+        object.setY(clampWorldPosition((long) object.getY() + dy,
+                scene.getMapPixelHeight() - runtimeObjectHeight(object)));
         if (autoSaveEnabled) saveSnapshot();
     }
 
@@ -453,8 +455,8 @@ public final class GameRuntime {
         if (object == null) return;
         int nextX = absolute ? x : object.getX() + x;
         int nextY = absolute ? y : object.getY() + y;
-        object.setX(Math.max(0, Math.min(GameProject.SCREEN_WIDTH - object.getWidth(), nextX)));
-        object.setY(Math.max(0, Math.min(GameProject.SCREEN_HEIGHT - object.getHeight(), nextY)));
+        object.setX(Math.max(0, Math.min(scene.getMapPixelWidth() - runtimeObjectWidth(object), nextX)));
+        object.setY(Math.max(0, Math.min(scene.getMapPixelHeight() - runtimeObjectHeight(object), nextY)));
     }
 
     private void spawnScriptObject(String templateNameOrId, int x, int y) {
@@ -464,8 +466,8 @@ public final class GameRuntime {
         if (template == null || template.getKind() == GameObject.Kind.HERO) return;
         List<GameObject> spawned = spawnedObjects.computeIfAbsent(scene.getId(), ignored -> new ArrayList<>());
         if (scene.getObjects().size() + spawned.size() >= GbaRomExporter.MAX_OBJECTS) return;
-        int boundedX = Math.max(0, Math.min(GameProject.SCREEN_WIDTH - template.getWidth(), x));
-        int boundedY = Math.max(0, Math.min(GameProject.SCREEN_HEIGHT - template.getHeight(), y));
+        int boundedX = Math.max(0, Math.min(scene.getMapPixelWidth() - runtimeObjectWidth(template), x));
+        int boundedY = Math.max(0, Math.min(scene.getMapPixelHeight() - runtimeObjectHeight(template), y));
         GameObject copy = template.copyAt(boundedX, boundedY);
         spawned.add(copy);
         spawnedTemplateIds.put(copy.getId(), template.getId());
@@ -519,6 +521,18 @@ public final class GameRuntime {
     }
 
     private static int clamp16(int value) { return Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, value)); }
+
+    private static int runtimeObjectWidth(GameObject object) {
+        return Math.max(1, Math.min(GameProject.SCREEN_WIDTH, object.getWidth()));
+    }
+
+    private static int runtimeObjectHeight(GameObject object) {
+        return Math.max(1, Math.min(GameProject.SCREEN_HEIGHT, object.getHeight()));
+    }
+
+    private static int clampWorldPosition(long value, int maximum) {
+        return (int) Math.max(0L, Math.min(Math.max(0, maximum), value));
+    }
 
     private static boolean compare(int actual, GameScriptCompiler.Comparison comparison, int expected) {
         switch (comparison) {

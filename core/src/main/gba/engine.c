@@ -1090,14 +1090,12 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
             return 1;
         }
         if (opcode == SCRIPT_SPAWN) {
-            int x = (uint16_t) operand >> 8;
-            int y = (uint16_t) operand & 0xFFu;
+            int x = keyHash != 0 ? (int) (keyHash >> 16) : (uint16_t) operand >> 8;
+            int y = keyHash != 0 ? (int) (keyHash & 0xFFFFu) : (uint16_t) operand & 0xFFu;
             const struct SceneData* scene = &game->scenes[*sceneIndex];
             if (aux < scene->objectCount && aux < *count) {
-                int maxX = SCREEN_W - objects[aux].width;
-                int maxY = SCREEN_H - objects[aux].height;
-                if (maxX < 0) maxX = 0;
-                if (maxY < 0) maxY = 0;
+                int maxX = sceneObjectMaxX(scene, objects[aux].width);
+                int maxY = sceneObjectMaxY(scene, objects[aux].height);
                 if (x > maxX) x = maxX;
                 if (y > maxY) y = maxY;
                 spawnScriptObject(game, *sceneIndex, objects, count, aux, x, y);
@@ -1118,13 +1116,17 @@ static int runScript(const struct GameData* game, unsigned* sceneIndex,
             struct SceneObject* object = &objects[objectIndex];
             int oldX = object->x;
             int oldY = object->y;
-            int x = opcode == SCRIPT_MOVE ? oldX + (int8_t) operand : ((uint16_t) operand >> 8);
-            int y = opcode == SCRIPT_MOVE ? oldY + (int8_t) ((uint16_t) operand >> 8) : ((uint16_t) operand & 0xFFu);
+            int x = opcode == SCRIPT_MOVE ? oldX + (int8_t) operand
+                    : keyHash != 0 ? (int) (keyHash >> 16) : ((uint16_t) operand >> 8);
+            int y = opcode == SCRIPT_MOVE ? oldY + (int8_t) ((uint16_t) operand >> 8)
+                    : keyHash != 0 ? (int) (keyHash & 0xFFFFu) : ((uint16_t) operand & 0xFFu);
             if (x < 0) x = 0;
             if (y < 0) y = 0;
-            if (x > SCREEN_W - object->width) x = SCREEN_W - object->width;
-            if (y > SCREEN_H - object->height) y = SCREEN_H - object->height;
             const struct SceneData* scene = &game->scenes[*sceneIndex];
+            int maxX = sceneObjectMaxX(scene, object->width);
+            int maxY = sceneObjectMaxY(scene, object->height);
+            if (x > maxX) x = maxX;
+            if (y > maxY) y = maxY;
             if (object->kind == OBJECT_HERO && collidesWithWorld(game, scene, objects, *count,
                     objectIndex, x, y, object->width, object->height, object->platformPhysics, y - oldY, oldY)) {
                 ++pc;

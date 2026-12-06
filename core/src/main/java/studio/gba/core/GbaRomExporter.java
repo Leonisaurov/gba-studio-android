@@ -695,8 +695,11 @@ public final class GbaRomExporter {
                 aux = findScriptObjectIndex(scene, instruction.key);
             }
             rom[cursor + 1] = (byte) aux;
-            int keyHash = instruction.key.isEmpty() || instruction.op == GameScriptCompiler.Op.MOVE
-                    || instruction.op == GameScriptCompiler.Op.SETPOS || instruction.op == GameScriptCompiler.Op.SPAWN
+            boolean worldPosition = instruction.op == GameScriptCompiler.Op.SETPOS
+                    || instruction.op == GameScriptCompiler.Op.SPAWN;
+            int keyHash = worldPosition
+                    ? (instruction.value << 16) | (instruction.valueY & 0xFFFF)
+                    : instruction.key.isEmpty() || instruction.op == GameScriptCompiler.Op.MOVE
                     || instruction.op == GameScriptCompiler.Op.REMOVE ? 0 : hash(instruction.key);
             write32(rom, cursor + 2, keyHash);
             int operand = instruction.value;

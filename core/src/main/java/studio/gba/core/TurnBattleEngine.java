@@ -226,7 +226,10 @@ public final class TurnBattleEngine {
     public BattleSession createBattle(List<Combatant> combatants) { return new BattleSession(combatants); }
 
     public void setEffectiveness(String attackType, String defenderType, double multiplier) {
-        if (attackType == null || defenderType == null || multiplier < 0) throw new IllegalArgumentException("Tipo y multiplicador deben ser válidos.");
+        if (attackType == null || defenderType == null || Double.isNaN(multiplier)
+                || Double.isInfinite(multiplier) || multiplier < 0) {
+            throw new IllegalArgumentException("Tipo y multiplicador deben ser válidos.");
+        }
         typeChart.put(key(attackType, defenderType), multiplier);
     }
 
