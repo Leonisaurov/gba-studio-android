@@ -9,6 +9,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.text.InputType;
 import android.text.Editable;
@@ -88,6 +90,9 @@ public final class MainActivity extends Activity {
     private GbaEmulatorView previewGameView;
     private CodeEditorView codeEditorView;
     private TextView codeDiagnosticView;
+    private LinearLayout codeDiagnosticsList;
+    private final Handler cAnalysisHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingCAnalysis;
     private LinearLayout cBlockWorkspace;
     private TextView cBlockTargetHint;
     private String cBlockDropTargetId;
@@ -448,6 +453,8 @@ public final class MainActivity extends Activity {
             }
             for (CCompletionEngine.Suggestion match : matches) {
                 TextView suggestion = actionButton(match.label, false);
+                if (!match.detail.isEmpty()) suggestion.setText(match.label + " · " + match.detail);
+                suggestion.setContentDescription(match.detail.isEmpty() ? match.label : match.label + ", tipo " + match.detail);
                 suggestion.setTextSize(10);
                 suggestion.setOnClickListener(v -> editor.completeSuggestion(match));
                 LinearLayout.LayoutParams suggestionParams = new LinearLayout.LayoutParams(-2, dp(34));
@@ -465,6 +472,13 @@ public final class MainActivity extends Activity {
         codeDiagnosticView.setBackground(drawable(0xFF351F35, 1));
         codeDiagnosticView.setVisibility(View.GONE);
         body.addView(codeDiagnosticView, spaced(0, 0, 0, 6));
+        codeDiagnosticsList = column();
+        ScrollView lintScroll = new ScrollView(this);
+        lintScroll.setFillViewport(false);
+        lintScroll.setVerticalScrollBarEnabled(true);
+        lintScroll.addView(codeDiagnosticsList, new ScrollView.LayoutParams(-1, -2));
+        lintScroll.setVisibility(View.GONE);
+        body.addView(lintScroll, new LinearLayout.LayoutParams(-1, dp(112)));
         editor.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
@@ -474,6 +488,7 @@ public final class MainActivity extends Activity {
                     refreshProjectCompletions(editor, project);
                     persistProject();
                     if (codeDiagnosticView != null) codeDiagnosticView.setVisibility(View.GONE);
+                    scheduleCAnalysis();
                 } catch (IllegalArgumentException invalid) {
                     Toast.makeText(MainActivity.this, invalid.getMessage(), Toast.LENGTH_LONG).show();
                 }
@@ -516,6 +531,7 @@ public final class MainActivity extends Activity {
         note.addView(text("Modelo", 13, ACCENT, true));
         note.addView(text("Los archivos .c se compilan juntos y comparten cabeceras. El SDK genera gba_project_assets.h con tiles, sprites y escenas: gba_draw_project_scene() dibuja el mapa y los objetos colocados; tu código decide interacciones, reglas y cambios de escena. La consola mGBA recibe gba_debug_log() y gba_debug_value(). C freestanding ARM7TDMI no tiene sistema operativo ni FPU; usa enteros o punto fijo. Incluye heap liberable, archivos SRAM y ocho tareas cooperativas por cuadro. Límites: 16 archivos, 128 KiB por archivo, 256 KiB total, 192 KiB de globales, 63 KiB de heap y 1 KiB reservado para trazas.", 11, MUTED, false), spaced(0, 5, 0, 0));
         body.addView(note, spaced(0, 10, 0, 10));
+        scheduleCAnalysis();
     }
 
     private static final class CBlockDrag {
@@ -1416,9 +1432,15 @@ public final class MainActivity extends Activity {
         java.util.LinkedHashMap<String, String> functions = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, String> projectFunctions = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, String> projectAssetFunctions = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, Map<String, String>> sdkStructures = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, Map<String, String>> projectStructures = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, String> sdkVariables = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, String> projectVariables = new java.util.LinkedHashMap<>();
         for (String source : sourceProject.getCFiles().values()) {
             projectSymbols.addAll(CCompletionEngine.extractIdentifiers(source));
             projectFunctions.putAll(CCompletionEngine.extractFunctionSignatures(source));
+            projectStructures.putAll(CCompletionEngine.extractStructureMembers(source));
+            projectVariables.putAll(CCompletionEngine.extractVariableTypes(source));
         }
         for (String filename : sourceProject.getCFiles().keySet()) {
             if (filename.toLowerCase(java.util.Locale.ROOT).endsWith(".h")) headers.add(filename);
@@ -1432,6 +1454,8 @@ public final class MainActivity extends Activity {
                 String contents = new String(output.toByteArray(), StandardCharsets.UTF_8);
                 symbols.addAll(CCompletionEngine.extractIdentifiers(contents));
                 functions.putAll(CCompletionEngine.extractFunctionSignatures(contents));
+                sdkStructures.putAll(CCompletionEngine.extractStructureMembers(contents));
+                sdkVariables.putAll(CCompletionEngine.extractVariableTypes(contents));
             } catch (Exception ignored) {
                 // A missing optional header does not disable suggestions from the bundled SDK catalog.
             }
@@ -1440,6 +1464,8 @@ public final class MainActivity extends Activity {
             String generated = studio.gba.core.GbaCProjectAssets.generate(sourceProject).header;
             projectAssetSymbols.addAll(CCompletionEngine.extractIdentifiers(generated));
             projectAssetFunctions.putAll(CCompletionEngine.extractFunctionSignatures(generated));
+            sdkStructures.putAll(CCompletionEngine.extractStructureMembers(generated));
+            sdkVariables.putAll(CCompletionEngine.extractVariableTypes(generated));
         } catch (RuntimeException ignored) {
             // Keep the built-in SDK completions even for projects with oversized artwork.
         }
@@ -1448,16 +1474,70 @@ public final class MainActivity extends Activity {
         editor.addIncludeHeaders(headers);
         editor.setProjectCompletionIndex(projectSymbols, projectFunctions);
         editor.setProjectAssetIndex(projectAssetSymbols, projectAssetFunctions);
+        editor.setSdkTypeIndex(sdkStructures, sdkVariables);
+        editor.setProjectTypeIndex(projectStructures, projectVariables);
     }
 
     private void refreshProjectCompletions(CodeEditorView editor, GameProject sourceProject) {
         java.util.LinkedHashSet<String> symbols = new java.util.LinkedHashSet<>();
         java.util.LinkedHashMap<String, String> functions = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, Map<String, String>> structures = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, String> variableTypes = new java.util.LinkedHashMap<>();
         for (String source : sourceProject.getCFiles().values()) {
             symbols.addAll(CCompletionEngine.extractIdentifiers(source));
             functions.putAll(CCompletionEngine.extractFunctionSignatures(source));
+            structures.putAll(CCompletionEngine.extractStructureMembers(source));
+            variableTypes.putAll(CCompletionEngine.extractVariableTypes(source));
         }
         editor.setProjectCompletionIndex(symbols, functions);
+        editor.setProjectTypeIndex(structures, variableTypes);
+    }
+
+    private void scheduleCAnalysis() {
+        if (pendingCAnalysis != null) cAnalysisHandler.removeCallbacks(pendingCAnalysis);
+        pendingCAnalysis = this::analyzeCProject;
+        cAnalysisHandler.postDelayed(pendingCAnalysis, 360);
+    }
+
+    private void analyzeCProject() {
+        if (codeDiagnosticsList == null || project == null || project.isCBlocksEnabled()) return;
+        List<CCodeAnalyzer.Diagnostic> diagnostics = CCodeAnalyzer.analyze(project.getCFiles(),
+                "gba.h,stdbool.h,stddef.h,stdint.h,stdlib.h,string.h");
+        codeDiagnosticsList.removeAllViews();
+        TextView heading = text("ANÁLISIS C · " + diagnostics.size() + " aviso(s)", 9, MINT, true);
+        codeDiagnosticsList.addView(heading, spaced(0, 0, 0, 3));
+        CodeEditorView activeEditor = codeEditorView;
+        if (activeEditor != null) {
+            List<CCodeAnalyzer.Diagnostic> activeFile = new ArrayList<>();
+            for (CCodeAnalyzer.Diagnostic diagnostic : diagnostics) if (diagnostic.file.equals(selectedCFile)) activeFile.add(diagnostic);
+            activeEditor.setDiagnostics(activeFile);
+        }
+        if (diagnostics.isEmpty()) {
+            codeDiagnosticsList.addView(text("✓ Sin problemas de sintaxis o compatibilidad detectados.", 10, MINT, false), spaced(0, 0, 0, 2));
+        } else {
+            int count = Math.min(12, diagnostics.size());
+            for (int i = 0; i < count; i++) {
+                CCodeAnalyzer.Diagnostic item = diagnostics.get(i);
+                int color = item.severity == CCodeAnalyzer.Severity.ERROR ? 0xFFFF9184
+                        : item.severity == CCodeAnalyzer.Severity.WARNING ? 0xFFFFCB73 : MUTED;
+                TextView row = text(item.severity + "  " + item.code + "  " + item.file + ":" + item.line + ":" + item.column + "  " + item.message, 10, color, false);
+                row.setPadding(dp(4), dp(4), dp(4), dp(4));
+                row.setOnClickListener(v -> {
+                    selectedCFile = item.file;
+                    showEditor(5);
+                    if (codeEditorView != null) codeEditorView.post(() -> {
+                        String source = codeEditorView.getText().toString();
+                        int lineStart = offsetForLine(source, item.line);
+                        codeEditorView.requestFocus();
+                        codeEditorView.setSelection(Math.min(source.length(), lineStart + Math.max(0, item.column - 1)));
+                    });
+                });
+                codeDiagnosticsList.addView(row, spaced(0, 0, 0, 2));
+            }
+            if (diagnostics.size() > count) codeDiagnosticsList.addView(text("… y " + (diagnostics.size() - count) + " más. Compila para obtener el diagnóstico completo de TinyCC.", 9, MUTED, false));
+        }
+        View parent = (View) codeDiagnosticsList.getParent();
+        parent.setVisibility(View.VISIBLE);
     }
 
     private void compileCProject(TextView button) {
@@ -1534,6 +1614,65 @@ public final class MainActivity extends Activity {
             });
             diagnostic.setText(message + "\nToca para abrir " + filename + ", línea " + line + ".");
             break;
+        }
+    }
+
+    private void promptGbaBreakpoint(GbaEmulatorView game, TextView button) {
+        EditText address = editText("08000100", "Dirección hexadecimal, por ejemplo 08000100");
+        address.setSingleLine(true);
+        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        new AlertDialog.Builder(this).setTitle("Breakpoint de CPU GBA").setMessage("Dirección ARM/Thumb (sin 0x también se acepta).")
+                .setView(address).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Añadir / quitar", (dialog, which) -> {
+                    try {
+                        int value = parseGbaAddress(address.getText().toString());
+                        if (!game.toggleBreakpoint(value)) {
+                            Toast.makeText(this, "El depurador admite hasta 32 breakpoints.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        button.setText(game.hasBreakpoint(value) ? "− BP " + String.format(java.util.Locale.ROOT, "%08X", value) : "＋ Breakpoint");
+                        Toast.makeText(this, "Breakpoint " + (game.hasBreakpoint(value) ? "activado" : "quitado")
+                                + " · 0x" + String.format(java.util.Locale.ROOT, "%08X", value), Toast.LENGTH_SHORT).show();
+                    } catch (IllegalArgumentException invalid) {
+                        Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+    }
+
+    private void promptGbaMemoryRead(GbaEmulatorView game) {
+        LinearLayout form = column();
+        EditText address = editText("02000000", "Dirección hexadecimal, por ejemplo 02000000");
+        address.setSingleLine(true);
+        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        Spinner width = new Spinner(this);
+        width.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Byte · 8 bits", "Halfword · 16 bits", "Word · 32 bits"}));
+        form.addView(address, spaced(0, 5, 0, 4));
+        form.addView(width, spaced(0, 0, 0, 3));
+        new AlertDialog.Builder(this).setTitle("Leer memoria mGBA").setMessage("Lectura de bus en la dirección elegida.")
+                .setView(form).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Leer", (dialog, which) -> {
+                    try {
+                        int location = parseGbaAddress(address.getText().toString());
+                        int bytes = width.getSelectedItemPosition() == 0 ? 1 : width.getSelectedItemPosition() == 1 ? 2 : 4;
+                        game.readMemory(location, bytes, value -> Toast.makeText(this,
+                                String.format(java.util.Locale.ROOT, "[0x%08X] = 0x%0" + (bytes * 2) + "X", location, value),
+                                Toast.LENGTH_LONG).show());
+                    } catch (IllegalArgumentException invalid) {
+                        Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+    }
+
+    private static int parseGbaAddress(String text) {
+        String value = text == null ? "" : text.trim().replace("_", "");
+        if (value.startsWith("0x") || value.startsWith("0X")) value = value.substring(2);
+        try {
+            long parsed = Long.parseLong(value, 16);
+            if (value.isEmpty() || parsed > 0x0FFFFFFFL) throw new NumberFormatException();
+            return (int) parsed;
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("Escribe una dirección hexadecimal entre 00000000 y 0FFFFFFF.");
         }
     }
 
@@ -3797,6 +3936,14 @@ public final class MainActivity extends Activity {
         debugConsole.setTypeface(Typeface.MONOSPACE);
         debugConsole.setPadding(dp(8), dp(5), dp(8), dp(5));
         debugConsole.setBackground(drawable(0xFF120E20, 1));
+        TextView registersView = text("PC 00000000  ·  CPSR 00000000\nr0 00000000  r1 00000000  r2 00000000  r3 00000000\nr4 00000000  r5 00000000  r6 00000000  r7 00000000\nSP 00000000  ·  LR 00000000", 8, 0xFFBFB3D8, false);
+        registersView.setTypeface(Typeface.MONOSPACE);
+        registersView.setPadding(dp(8), dp(5), dp(8), dp(5));
+        registersView.setBackground(drawable(0xFF120E20, 1));
+        TextView instructionView = text("ASM · pausa para mostrar la instrucción actual", 8, 0xFF98C7FF, false);
+        instructionView.setTypeface(Typeface.MONOSPACE);
+        instructionView.setPadding(dp(8), dp(5), dp(8), dp(5));
+        instructionView.setBackground(drawable(0xFF120E20, 1));
         GbaEmulatorView game = new GbaEmulatorView(this, previewEmulator, new GbaEmulatorView.Listener() {
             @Override public void onEmulatorError() {
                 previewMode = false;
@@ -3818,6 +3965,22 @@ public final class MainActivity extends Activity {
                     }
                 }
                 debugConsole.setText(debugLines.toString());
+            }
+
+            @Override public void onDebugState(int[] state, boolean breakpointHit, String disassembly) {
+                if (state == null || state.length < 17) return;
+                String values = String.format(java.util.Locale.ROOT,
+                        "PC %08X  ·  CPSR %08X%s\nr0 %08X  r1 %08X  r2 %08X  r3 %08X\nr4 %08X  r5 %08X  r6 %08X  r7 %08X\nSP %08X  ·  LR %08X",
+                        state[0], state[16], (state[16] & (1 << 5)) != 0 ? " · THUMB" : " · ARM",
+                        state[1], state[2], state[3], state[4], state[5], state[6], state[7], state[8], state[14], state[15]);
+                if (!TextUtils.equals(registersView.getText(), values)) registersView.setText(values);
+                String asm = disassembly == null || disassembly.isEmpty()
+                        ? "ASM · pausa para mostrar la instrucción actual" : "ASM · " + disassembly;
+                if (!TextUtils.equals(instructionView.getText(), asm)) instructionView.setText(asm);
+                if (breakpointHit) {
+                    String stop = String.format(java.util.Locale.ROOT, "⏸ Breakpoint alcanzado · PC 0x%08X", state[0]);
+                    debugConsole.setText(stop + (debugLines.length() == 0 ? "" : "\n" + debugLines));
+                }
             }
         });
         previewGameView = game;
@@ -3844,6 +4007,12 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams stepParams = new LinearLayout.LayoutParams(-2, dp(32));
             stepParams.leftMargin = dp(5);
             debugTools.addView(step, stepParams);
+            TextView instruction = actionButton("▸ Instr", false);
+            instruction.setTextSize(9);
+            instruction.setOnClickListener(v -> { game.setPaused(true); game.stepInstruction(); });
+            LinearLayout.LayoutParams instructionParams = new LinearLayout.LayoutParams(-2, dp(32));
+            instructionParams.leftMargin = dp(5);
+            debugTools.addView(instruction, instructionParams);
             TextView resume = actionButton("▶ Seguir", true);
             resume.setTextSize(9);
             resume.setOnClickListener(v -> game.setPaused(false));
@@ -3851,6 +4020,21 @@ public final class MainActivity extends Activity {
             resumeParams.leftMargin = dp(5);
             debugTools.addView(resume, resumeParams);
             debugger.addView(debugTools);
+            LinearLayout memoryTools = row();
+            memoryTools.setGravity(Gravity.CENTER_VERTICAL);
+            TextView breakpoint = actionButton("＋ Breakpoint", false);
+            breakpoint.setTextSize(9);
+            breakpoint.setOnClickListener(v -> promptGbaBreakpoint(game, breakpoint));
+            memoryTools.addView(breakpoint, new LinearLayout.LayoutParams(0, dp(32), 1));
+            TextView inspect = actionButton("⌕ Memoria", false);
+            inspect.setTextSize(9);
+            inspect.setOnClickListener(v -> promptGbaMemoryRead(game));
+            LinearLayout.LayoutParams inspectParams = new LinearLayout.LayoutParams(0, dp(32), 1);
+            inspectParams.leftMargin = dp(5);
+            memoryTools.addView(inspect, inspectParams);
+            debugger.addView(memoryTools, spaced(0, 4, 0, 0));
+            debugger.addView(registersView, spaced(0, 4, 0, 0));
+            debugger.addView(instructionView, spaced(0, 3, 0, 0));
             debugger.addView(debugConsole, spaced(0, 4, 0, 0));
             root.addView(debugger, spaced(0, 1, 0, 6));
         }

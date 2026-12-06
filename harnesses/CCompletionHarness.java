@@ -74,6 +74,23 @@ public final class CCompletionHarness {
         check(!CCompletionEngine.extractIdentifiers("// comentarioSecreto\nconst int velocidad = 2;").contains("comentarioSecreto"),
                 "Ignora palabras de comentarios al indexar el proyecto.");
 
+        String typedSource = "typedef struct Actor { int x; unsigned hp; uint16_t energy[4]; } Actor;\nActor hero;\nActor *target;";
+        Map<String, Map<String, String>> structures = CCompletionEngine.extractStructureMembers(typedSource);
+        Map<String, String> variableTypes = CCompletionEngine.extractVariableTypes(typedSource);
+        check(structures.containsKey("Actor") && structures.get("Actor").containsKey("hp")
+                        && "unsigned".equals(structures.get("Actor").get("hp")),
+                "Indexa campos y tipos de estructuras typedef para autocompletado contextual.");
+        check("Actor".equals(variableTypes.get("hero")) && "Actor".equals(variableTypes.get("target")),
+                "Indexa variables y punteros de estructuras del proyecto.");
+        List<CCompletionEngine.Suggestion> members = CCompletionEngine.suggest("hero.h", 6,
+                Collections.emptySet(), Collections.emptyMap(), Collections.emptyList(), structures, variableTypes);
+        check(find(members, "hp") != null && find(members, "x") == null,
+                "Filtra autocompletado de miembros por prefijo después del operador punto.");
+        List<CCompletionEngine.Suggestion> pointerMembers = CCompletionEngine.suggest("target->ene", 11,
+                Collections.emptySet(), Collections.emptyMap(), Collections.emptyList(), structures, variableTypes);
+        check(find(pointerMembers, "energy") != null,
+                "Autocompleta miembros por flecha en punteros a estructuras.");
+
         if (args.length == 1) {
             Path sdkInclude = Path.of(args[0]);
             java.util.LinkedHashSet<String> bundledHeaders = new LinkedHashSet<>();

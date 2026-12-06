@@ -18,13 +18,19 @@ import java.util.regex.Pattern;
 final class CCompletionEngine {
     static final class Suggestion {
         final String label;
+        final String detail;
         final int replaceStart;
         final int replaceEnd;
         final String insertion;
         final int cursorOffset;
 
         Suggestion(String label, int replaceStart, int replaceEnd, String insertion, int cursorOffset) {
+            this(label, "", replaceStart, replaceEnd, insertion, cursorOffset);
+        }
+
+        Suggestion(String label, String detail, int replaceStart, int replaceEnd, String insertion, int cursorOffset) {
             this.label = label;
+            this.detail = detail == null ? "" : detail;
             this.replaceStart = replaceStart;
             this.replaceEnd = replaceEnd;
             this.insertion = insertion;
@@ -42,6 +48,8 @@ final class CCompletionEngine {
             "int8_t", "int16_t", "int32_t", "int64_t", "size_t", "ptrdiff_t");
     private static final Map<String, String> COMMON_FUNCTIONS;
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+    private static final Pattern STRUCT_BODY = Pattern.compile("(?s)\\bstruct\\s*([A-Za-z_][A-Za-z0-9_]*)?\\s*\\{([^{}]*)}\\s*([A-Za-z_][A-Za-z0-9_]*)?");
+    private static final Pattern VARIABLE_DECLARATION = Pattern.compile("\\b(?:struct\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\*\\s*)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?=[=;,\\[])" );
     private static final Pattern FUNCTION_DECLARATION = Pattern.compile(
             "(?m)(?:^|[;{}])\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\s+|[*&]\\s*)+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^;{}]*?)\\)\\s*(?=;|\\{)");
     private static final Set<String> CONTROL_WORDS = new LinkedHashSet<>(Arrays.asList(
@@ -91,6 +99,14 @@ final class CCompletionEngine {
 
     static List<Suggestion> suggest(CharSequence source, int requestedCursor, Collection<String> symbols,
                                      Map<String, String> functionSignatures, Collection<String> headers) {
+        return suggest(source, requestedCursor, symbols, functionSignatures, headers,
+                Collections.emptyMap(), Collections.emptyMap());
+    }
+
+    static List<Suggestion> suggest(CharSequence source, int requestedCursor, Collection<String> symbols,
+                                     Map<String, String> functionSignatures, Collection<String> headers,
+                                     Map<String, Map<String, String>> structureMembers,
+                                     Map<String, String> variableTypes) {
         String text = source == null ? "" : source.toString();
         int cursor = Math.max(0, Math.min(requestedCursor, text.length()));
         int lineStart = text.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1;
@@ -108,6 +124,21 @@ final class CCompletionEngine {
         int end = cursor;
         while (end < text.length() && isIdentifierPart(text.charAt(end))) end++;
         String prefix = text.substring(start, cursor);
+        String memberType = memberTypeBefore(text, start, structureMembers, variableTypes);
+        if (memberType != null) {
+            Map<String, String> fields = structureMembers == null ? null : structureMembers.get(memberType);
+            if (fields == null) return Collections.emptyList();
+            List<String> names = new ArrayList<>(fields.keySet());
+            names.removeIf(name -> !name.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT)));
+            names.sort(Comparator.comparing((String item) -> !item.startsWith(prefix))
+                    .thenComparing(String::compareToIgnoreCase));
+            List<Suggestion> members = new ArrayList<>();
+            for (String name : names) {
+                members.add(new Suggestion(name, fields.get(name), start, end, name, name.length()));
+                if (members.size() == 20) break;
+            }
+            return members;
+        }
         if (prefix.isEmpty()) return Collections.emptyList();
 
         LinkedHashSet<String> candidates = new LinkedHashSet<>();
@@ -231,6 +262,68 @@ final class CCompletionEngine {
             result.put(name, name + "(" + parameters + ")");
         }
         return result;
+    }
+
+    static Map<String, Map<String, String>> extractStructureMembers(String source) {
+        Map<String, Map<String, String>> result = new LinkedHashMap<>();
+        if (source == null || source.isEmpty()) return result;
+        String code = stripCommentsAndStrings(source);
+        Matcher bodies = STRUCT_BODY.matcher(code);
+        while (bodies.find()) {
+            String tag = bodies.group(1);
+            String alias = bodies.group(3);
+            LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+            for (String declaration : bodies.group(2).split(";")) {
+                String clean = declaration.trim();
+                if (clean.isEmpty() || clean.contains("(") && clean.contains(")")) continue;
+                Matcher ids = IDENTIFIER.matcher(clean.replaceAll("\\[[^]]*]", " "));
+                String field = null;
+                while (ids.find()) field = ids.group();
+                if (field == null || KEYWORDS.contains(field)) continue;
+                String type = clean.substring(0, Math.max(0, clean.lastIndexOf(field))).trim();
+                if (type.isEmpty()) continue;
+                fields.put(field, type.replaceAll("\\s+", " "));
+            }
+            if (!fields.isEmpty()) {
+                if (tag != null && !tag.isEmpty()) result.put(tag, fields);
+                if (alias != null && !alias.isEmpty()) result.put(alias, fields);
+            }
+        }
+        return result;
+    }
+
+    static Map<String, String> extractVariableTypes(String source) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (source == null || source.isEmpty()) return result;
+        Matcher declarations = VARIABLE_DECLARATION.matcher(stripCommentsAndStrings(source));
+        while (declarations.find()) {
+            String type = declarations.group(1);
+            if (KEYWORDS.contains(type) || CONTROL_WORDS.contains(type)) continue;
+            result.put(declarations.group(2), type);
+        }
+        return result;
+    }
+
+    private static String memberTypeBefore(String text, int identifierStart,
+                                           Map<String, Map<String, String>> structureMembers,
+                                           Map<String, String> variableTypes) {
+        int operatorEnd = identifierStart;
+        while (operatorEnd > 0 && Character.isWhitespace(text.charAt(operatorEnd - 1))) operatorEnd--;
+        int variableEnd = operatorEnd;
+        if (variableEnd == 0) return null;
+        int variableStart;
+        if (text.charAt(variableEnd - 1) == '.') variableEnd--;
+        else if (variableEnd >= 2 && text.charAt(variableEnd - 1) == '>' && text.charAt(variableEnd - 2) == '-') variableEnd -= 2;
+        else return null;
+        while (variableEnd > 0 && Character.isWhitespace(text.charAt(variableEnd - 1))) variableEnd--;
+        variableStart = variableEnd;
+        while (variableStart > 0 && isIdentifierPart(text.charAt(variableStart - 1))) variableStart--;
+        if (variableStart == variableEnd) return null;
+        String variable = text.substring(variableStart, variableEnd);
+        String type = variableTypes == null ? null : variableTypes.get(variable);
+        if (type == null && structureMembers != null && structureMembers.containsKey(variable)) type = variable;
+        if (type != null && type.startsWith("struct ")) type = type.substring("struct ".length()).trim();
+        return structureMembers != null && structureMembers.containsKey(type) ? type : null;
     }
 
     private static String parameterList(String signature) {

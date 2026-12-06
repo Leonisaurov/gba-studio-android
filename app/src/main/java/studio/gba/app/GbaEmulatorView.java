@@ -14,11 +14,17 @@ import android.os.HandlerThread;
 import android.view.KeyEvent;
 import android.view.View;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.function.IntConsumer;
+
 /** 240 × 160 pixel output driven by frames from the bundled mGBA core. */
 final class GbaEmulatorView extends View {
+    private static final int MAX_BREAKPOINTS = 32;
     interface Listener {
         void onEmulatorError();
         void onDebugOutput(String output);
+        void onDebugState(int[] state, boolean breakpointHit, String disassembly);
     }
 
     private final NativeGbaEmulator emulator;
@@ -37,6 +43,7 @@ final class GbaEmulatorView extends View {
     private volatile boolean paused;
     private volatile int pressedKeys;
     private int audioSamples;
+    private final Set<Integer> breakpoints = new LinkedHashSet<>();
 
     GbaEmulatorView(Context context, NativeGbaEmulator emulator, Listener listener) {
         super(context);
@@ -55,12 +62,72 @@ final class GbaEmulatorView extends View {
         pressedKeys = down ? (pressedKeys | key) : (pressedKeys & ~key);
     }
 
-    void setPaused(boolean value) { paused = value; }
+    void setPaused(boolean value) {
+        paused = value;
+        if (value) refreshDebugState();
+    }
     boolean isPaused() { return paused; }
 
     void stepFrame() {
         if (!running || !paused || emulationHandler == null) return;
         emulationHandler.post(() -> runEmulationFrame(false));
+    }
+
+    void stepInstruction() {
+        if (!running || !paused || emulationHandler == null) return;
+        emulationHandler.post(() -> {
+            emulator.setKeys(pressedKeys);
+            if (!emulator.stepInstruction(pixels)) {
+                running = false;
+                uiHandler.post(listener::onEmulatorError);
+                return;
+            }
+            int[] state = emulator.getDebugState();
+            String disassembly = emulator.getDisassembly();
+            uiHandler.post(() -> {
+                if (!running) return;
+                listener.onDebugState(state, false, disassembly);
+                invalidate();
+            });
+        });
+    }
+
+    boolean toggleBreakpoint(int address) {
+        if (breakpoints.contains(address)) breakpoints.remove(address);
+        else {
+            if (breakpoints.size() >= MAX_BREAKPOINTS) return false;
+            breakpoints.add(address);
+        }
+        int[] addresses = new int[breakpoints.size()];
+        int index = 0;
+        for (Integer item : breakpoints) addresses[index++] = item;
+        if (emulationHandler != null) emulationHandler.post(() -> {
+            emulator.setBreakpoints(addresses);
+            publishDebugState(false);
+        });
+        return true;
+    }
+
+    boolean hasBreakpoint(int address) { return breakpoints.contains(address); }
+
+    void readMemory(int address, int width, IntConsumer callback) {
+        if (emulationHandler == null) return;
+        emulationHandler.post(() -> {
+            int value = emulator.readMemory(address, width);
+            uiHandler.post(() -> callback.accept(value));
+        });
+    }
+
+    private void refreshDebugState() {
+        if (emulationHandler != null) emulationHandler.post(() -> publishDebugState(false));
+    }
+
+    private void publishDebugState(boolean hit) {
+        int[] state = emulator.getDebugState();
+        String disassembly = emulator.getDisassembly();
+        uiHandler.post(() -> {
+            if (running) listener.onDebugState(state, hit, disassembly);
+        });
     }
 
     @Override protected void onAttachedToWindow() {
@@ -160,6 +227,10 @@ final class GbaEmulatorView extends View {
             uiHandler.post(listener::onEmulatorError);
             return;
         }
+        int[] debugState = emulator.getDebugState();
+        boolean breakpointHit = debugState != null && debugState.length > 17 && debugState[17] != 0;
+        if (breakpointHit) paused = true;
+        String disassembly = paused ? emulator.getDisassembly() : "";
         audioSamples = emulator.pullAudio(audio);
         String debugOutput = emulator.pullDebugLog();
         int samples = audioSamples;
@@ -171,6 +242,7 @@ final class GbaEmulatorView extends View {
                 audioTrack.write(audio, 0, samples, AudioTrack.WRITE_NON_BLOCKING);
             }
             if (debugOutput != null && !debugOutput.isEmpty()) listener.onDebugOutput(debugOutput);
+            listener.onDebugState(debugState, breakpointHit, disassembly);
             invalidate();
             if (continueRunning && running && !paused) scheduleFrame(0);
         });

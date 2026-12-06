@@ -9,6 +9,7 @@ import android.text.Editable;
 import android.text.Spannable;
 import android.text.TextWatcher;
 import android.text.style.BackgroundColorSpan;
+import android.text.style.CharacterStyle;
 import android.text.style.ForegroundColorSpan;
 import android.util.AttributeSet;
 import android.view.Gravity;
@@ -22,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.LinkedHashMap;
 
 /** Small, dependency-free C editor for the Android GBA tool. */
 final class CodeEditorView extends EditText {
@@ -52,6 +54,10 @@ final class CodeEditorView extends EditText {
     private final java.util.LinkedHashMap<String, String> functionSignatures = new java.util.LinkedHashMap<>();
     private final java.util.LinkedHashMap<String, String> projectFunctionSignatures = new java.util.LinkedHashMap<>();
     private final java.util.LinkedHashMap<String, String> projectAssetFunctionSignatures = new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<String, Map<String, String>> sdkStructureMembers = new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<String, Map<String, String>> projectStructureMembers = new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<String, String> sdkVariableTypes = new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<String, String> projectVariableTypes = new java.util.LinkedHashMap<>();
     private final Handler highlightHandler = new Handler(Looper.getMainLooper());
     private final Runnable highlightTask = () -> applyColors(getText());
     private SuggestionsListener suggestionsListener;
@@ -158,6 +164,36 @@ final class CodeEditorView extends EditText {
         if (signatures != null) projectAssetFunctionSignatures.putAll(signatures);
         projectAssetCompletionSymbols.addAll(projectAssetFunctionSignatures.keySet());
         updateSuggestions();
+    }
+
+    void setSdkTypeIndex(Map<String, Map<String, String>> structures, Map<String, String> variables) {
+        sdkStructureMembers.clear();
+        if (structures != null) sdkStructureMembers.putAll(structures);
+        sdkVariableTypes.clear();
+        if (variables != null) sdkVariableTypes.putAll(variables);
+        updateSuggestions();
+    }
+
+    void setProjectTypeIndex(Map<String, Map<String, String>> structures, Map<String, String> variables) {
+        projectStructureMembers.clear();
+        if (structures != null) projectStructureMembers.putAll(structures);
+        projectVariableTypes.clear();
+        if (variables != null) projectVariableTypes.putAll(variables);
+        updateSuggestions();
+    }
+
+    void setDiagnostics(List<CCodeAnalyzer.Diagnostic> diagnostics) {
+        Editable editable = getText();
+        for (DiagnosticSpan span : editable.getSpans(0, editable.length(), DiagnosticSpan.class)) editable.removeSpan(span);
+        if (diagnostics == null) return;
+        for (CCodeAnalyzer.Diagnostic diagnostic : diagnostics) {
+            if (diagnostic.end <= diagnostic.start || diagnostic.start >= editable.length()) continue;
+            int start = Math.max(0, diagnostic.start);
+            int end = Math.min(editable.length(), diagnostic.end);
+            int tint = diagnostic.severity == CCodeAnalyzer.Severity.ERROR ? 0xFFFF7777
+                    : diagnostic.severity == CCodeAnalyzer.Severity.WARNING ? 0xFFFFC45C : 0xFF7ED7C5;
+            editable.setSpan(new DiagnosticSpan(tint), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
     }
 
     void attachLineNumbers(TextView lineNumbers) {
@@ -332,7 +368,12 @@ final class CodeEditorView extends EditText {
         java.util.LinkedHashMap<String, String> signatures = new java.util.LinkedHashMap<>(functionSignatures);
         signatures.putAll(projectAssetFunctionSignatures);
         signatures.putAll(projectFunctionSignatures);
-        currentSuggestions = CCompletionEngine.suggest(getText(), cursor, symbols, signatures, includeHeaders);
+        Map<String, Map<String, String>> structures = new LinkedHashMap<>(sdkStructureMembers);
+        structures.putAll(projectStructureMembers);
+        Map<String, String> variables = new LinkedHashMap<>(sdkVariableTypes);
+        variables.putAll(projectVariableTypes);
+        currentSuggestions = CCompletionEngine.suggest(getText(), cursor, symbols, signatures, includeHeaders,
+                structures, variables);
         if (suggestionsListener != null) suggestionsListener.onSuggestions(currentSuggestions);
     }
 
@@ -391,5 +432,14 @@ final class CodeEditorView extends EditText {
 
     private static final class CurrentLineSpan extends BackgroundColorSpan {
         CurrentLineSpan(int color) { super(color); }
+    }
+
+    private static final class DiagnosticSpan extends CharacterStyle {
+        private final int color;
+        DiagnosticSpan(int color) { this.color = color; }
+        @Override public void updateDrawState(android.text.TextPaint paint) {
+            paint.setColor(color);
+            paint.setUnderlineText(true);
+        }
     }
 }

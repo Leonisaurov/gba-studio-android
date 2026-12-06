@@ -28,6 +28,11 @@ final class NativeGbaEmulator {
 
     void setKeys(int keys) { if (handle != 0) nativeSetKeys(handle, keys); }
     boolean step(int[] pixels) { return handle != 0 && nativeStep(handle, pixels); }
+    boolean stepInstruction(int[] pixels) { return handle != 0 && nativeStepInstruction(handle, pixels); }
+    int[] getDebugState() { return handle == 0 ? null : nativeGetDebugState(handle); }
+    String getDisassembly() { return handle == 0 ? "" : nativeGetDisassembly(handle); }
+    void setBreakpoints(int[] addresses) { if (handle != 0) nativeSetBreakpoints(handle, addresses); }
+    int readMemory(int address, int width) { return handle == 0 ? 0 : nativeReadMemory(handle, address, width); }
     int pullAudio(short[] output) { return handle == 0 ? 0 : nativePullAudio(handle, output); }
     String pullDebugLog() { return handle == 0 ? null : nativeGetDebugLog(handle); }
     int getAudioRate() { return handle == 0 ? 32768 : nativeGetAudioRate(handle); }
@@ -48,6 +53,11 @@ final class NativeGbaEmulator {
     private native void nativeClose(long handle);
     private native void nativeSetKeys(long handle, int keys);
     private native boolean nativeStep(long handle, int[] outputArgb);
+    private native boolean nativeStepInstruction(long handle, int[] outputArgb);
+    private native int[] nativeGetDebugState(long handle);
+    private native String nativeGetDisassembly(long handle);
+    private native void nativeSetBreakpoints(long handle, int[] addresses);
+    private native int nativeReadMemory(long handle, int address, int width);
     private native int nativePullAudio(long handle, short[] output);
     private native String nativeGetDebugLog(long handle);
     private native int nativeGetAudioRate(long handle);

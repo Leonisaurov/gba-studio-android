@@ -9,14 +9,21 @@
 
 #include <mgba/core/core.h>
 #include <mgba/gba/core.h>
+#include <mgba/internal/arm/decoder.h>
 #include <mgba/core/blip_buf.h>
 #include <mgba-util/vfs.h>
 #include <libtcc.h>
 #include "gba_c_rom.h"
 
+/* The bundled mGBA target builds its decoder with USE_DEBUGGERS; expose that
+ * optional declaration to this JNI target, which intentionally stays minimal. */
+extern int ARMDisassemble(const struct ARMInstructionInfo* info, struct ARMCore* cpu,
+        const struct mDebuggerSymbols* symbols, uint32_t pc, char* buffer, int length);
+
 #define GBA_WIDTH 240
 #define GBA_HEIGHT 160
 #define AUDIO_CAPACITY 8192
+#define MAX_DEBUG_BREAKPOINTS 32
 
 struct AndroidGba {
     struct mCore* core;
@@ -28,6 +35,11 @@ struct AndroidGba {
     unsigned audioWrite;
     unsigned sampleRate;
     uint32_t debugSequence;
+    uint32_t breakpoints[MAX_DEBUG_BREAKPOINTS];
+    uint32_t breakpointCount;
+    uint32_t skipBreakpointPc;
+    bool skipBreakpointOnce;
+    bool breakpointHit;
     bool configInitialized;
     bool coreInitialized;
 };
@@ -44,6 +56,60 @@ static void postAudioFrame(struct mAVStream* stream, int16_t left, int16_t right
     gba->audio[2 * gba->audioWrite] = left;
     gba->audio[2 * gba->audioWrite + 1] = right;
     gba->audioWrite = next;
+}
+
+static uint32_t readRegister32(struct AndroidGba* gba, const char* name) {
+    int32_t value = 0;
+    if (!gba || !gba->core->readRegister(gba->core, name, &value)) return 0;
+    return (uint32_t)value;
+}
+
+static uint32_t currentPc(const struct AndroidGba* gba) {
+    const struct ARMCore* cpu = (const struct ARMCore*)gba->core->cpu;
+    return (uint32_t)cpu->gprs[ARM_PC];
+}
+
+static bool hasBreakpoint(const struct AndroidGba* gba, uint32_t pc) {
+    uint32_t normalized = pc & ~1u;
+    for (uint32_t i = 0; i < gba->breakpointCount; ++i) {
+        if ((gba->breakpoints[i] & ~1u) == normalized) return true;
+    }
+    return false;
+}
+
+static void runFrameWithBreakpoints(struct AndroidGba* gba) {
+    if (!gba->breakpointCount) {
+        gba->core->runFrame(gba->core);
+        gba->breakpointHit = false;
+        return;
+    }
+    uint32_t frame = gba->core->frameCounter(gba->core);
+    gba->breakpointHit = false;
+    for (uint32_t instructions = 0; instructions < 1500000u
+            && gba->core->frameCounter(gba->core) == frame; ++instructions) {
+        uint32_t pc = currentPc(gba);
+        bool skip = gba->skipBreakpointOnce && ((pc & ~1u) == (gba->skipBreakpointPc & ~1u));
+        gba->skipBreakpointOnce = false;
+        if (!skip && hasBreakpoint(gba, pc)) {
+            gba->breakpointHit = true;
+            gba->skipBreakpointPc = pc;
+            gba->skipBreakpointOnce = true;
+            return;
+        }
+        gba->core->step(gba->core);
+    }
+}
+
+static void copyPixelsToJava(JNIEnv* env, struct AndroidGba* gba, jintArray output) {
+    jint frame[GBA_WIDTH * GBA_HEIGHT];
+    for (unsigned i = 0; i < GBA_WIDTH * GBA_HEIGHT; ++i) {
+        uint32_t c = gba->pixels[i];
+        uint32_t red = c & 0xFFu;
+        uint32_t green = (c >> 8) & 0xFFu;
+        uint32_t blue = (c >> 16) & 0xFFu;
+        frame[i] = (jint)(0xFF000000u | (red << 16) | (green << 8) | blue);
+    }
+    (*env)->SetIntArrayRegion(env, output, 0, GBA_WIDTH * GBA_HEIGHT, frame);
 }
 
 static void destroy(struct AndroidGba* gba) {
@@ -116,17 +182,99 @@ Java_studio_gba_app_NativeGbaEmulator_nativeStep(JNIEnv* env, jobject self, jlon
     (void) self;
     struct AndroidGba* gba = (struct AndroidGba*) (intptr_t) handle;
     if (!gba || !output || (*env)->GetArrayLength(env, output) < GBA_WIDTH * GBA_HEIGHT) return JNI_FALSE;
-    gba->core->runFrame(gba->core);
-    jint frame[GBA_WIDTH * GBA_HEIGHT];
-    for (unsigned i = 0; i < GBA_WIDTH * GBA_HEIGHT; ++i) {
-        uint32_t c = gba->pixels[i];
-        uint32_t red = c & 0xFFu;
-        uint32_t green = (c >> 8) & 0xFFu;
-        uint32_t blue = (c >> 16) & 0xFFu;
-        frame[i] = (jint) (0xFF000000u | (red << 16) | (green << 8) | blue);
-    }
-    (*env)->SetIntArrayRegion(env, output, 0, GBA_WIDTH * GBA_HEIGHT, frame);
+    runFrameWithBreakpoints(gba);
+    copyPixelsToJava(env, gba, output);
     return (*env)->ExceptionCheck(env) ? JNI_FALSE : JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_studio_gba_app_NativeGbaEmulator_nativeStepInstruction(JNIEnv* env, jobject self, jlong handle, jintArray output) {
+    (void)self;
+    struct AndroidGba* gba = (struct AndroidGba*)(intptr_t)handle;
+    if (!gba || !output || (*env)->GetArrayLength(env, output) < GBA_WIDTH * GBA_HEIGHT) return JNI_FALSE;
+    gba->skipBreakpointOnce = false;
+    gba->breakpointHit = false;
+    gba->core->step(gba->core);
+    copyPixelsToJava(env, gba, output);
+    return (*env)->ExceptionCheck(env) ? JNI_FALSE : JNI_TRUE;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_studio_gba_app_NativeGbaEmulator_nativeGetDebugState(JNIEnv* env, jobject self, jlong handle) {
+    (void)self;
+    struct AndroidGba* gba = (struct AndroidGba*)(intptr_t)handle;
+    if (!gba) return NULL;
+    jint values[18];
+    values[0] = (jint)readRegister32(gba, "pc");
+    for (unsigned i = 0; i <= 12; ++i) {
+        char reg[4];
+        snprintf(reg, sizeof(reg), "r%u", i);
+        values[i + 1] = (jint)readRegister32(gba, reg);
+    }
+    values[14] = (jint)readRegister32(gba, "sp");
+    values[15] = (jint)readRegister32(gba, "lr");
+    values[16] = (jint)readRegister32(gba, "cpsr");
+    values[17] = gba->breakpointHit ? 1 : 0;
+    jintArray state = (*env)->NewIntArray(env, 18);
+    if (state) (*env)->SetIntArrayRegion(env, state, 0, 18, values);
+    return state;
+}
+
+JNIEXPORT jstring JNICALL
+Java_studio_gba_app_NativeGbaEmulator_nativeGetDisassembly(JNIEnv* env, jobject self, jlong handle) {
+    (void)self;
+    struct AndroidGba* gba = (struct AndroidGba*)(intptr_t)handle;
+    if (!gba || !gba->core->cpu) return NULL;
+    struct ARMCore* cpu = (struct ARMCore*)gba->core->cpu;
+    struct ARMInstructionInfo instructionInfo;
+    char decoded[112] = {0};
+    char output[160];
+    uint32_t pc = readRegister32(gba, "pc");
+    if (cpu->executionMode == MODE_THUMB) {
+        uint16_t opcode = (uint16_t)cpu->prefetch[0];
+        ARMDecodeThumb(opcode, &instructionInfo);
+        ARMDisassemble(&instructionInfo, cpu, gba->core->symbolTable, pc, decoded, sizeof(decoded));
+        snprintf(output, sizeof(output), "%08X  %04X  %s", pc, opcode, decoded);
+    } else {
+        uint32_t opcode = cpu->prefetch[0];
+        ARMDecodeARM(opcode, &instructionInfo);
+        ARMDisassemble(&instructionInfo, cpu, gba->core->symbolTable, pc, decoded, sizeof(decoded));
+        snprintf(output, sizeof(output), "%08X  %08X  %s", pc, opcode, decoded);
+    }
+    return (*env)->NewStringUTF(env, output);
+}
+
+JNIEXPORT void JNICALL
+Java_studio_gba_app_NativeGbaEmulator_nativeSetBreakpoints(JNIEnv* env, jobject self, jlong handle, jintArray addresses) {
+    (void)self;
+    struct AndroidGba* gba = (struct AndroidGba*)(intptr_t)handle;
+    if (!gba) return;
+    gba->breakpointCount = 0;
+    gba->breakpointHit = false;
+    gba->skipBreakpointOnce = false;
+    if (!addresses) return;
+    jsize count = (*env)->GetArrayLength(env, addresses);
+    if (count > MAX_DEBUG_BREAKPOINTS) count = MAX_DEBUG_BREAKPOINTS;
+    jint values[MAX_DEBUG_BREAKPOINTS];
+    (*env)->GetIntArrayRegion(env, addresses, 0, count, values);
+    if ((*env)->ExceptionCheck(env)) return;
+    for (jsize i = 0; i < count; ++i) {
+        uint32_t address = (uint32_t)values[i] & 0x0FFFFFFFu;
+        bool duplicate = false;
+        for (uint32_t j = 0; j < gba->breakpointCount; ++j) if ((gba->breakpoints[j] & ~1u) == (address & ~1u)) duplicate = true;
+        if (!duplicate && gba->breakpointCount < MAX_DEBUG_BREAKPOINTS) gba->breakpoints[gba->breakpointCount++] = address;
+    }
+}
+
+JNIEXPORT jint JNICALL
+Java_studio_gba_app_NativeGbaEmulator_nativeReadMemory(JNIEnv* env, jobject self, jlong handle, jint address, jint width) {
+    (void)env; (void)self;
+    struct AndroidGba* gba = (struct AndroidGba*)(intptr_t)handle;
+    if (!gba || (width != 1 && width != 2 && width != 4)) return 0;
+    uint32_t normalized = (uint32_t)address & 0x0FFFFFFFu;
+    if (width == 1) return (jint)gba->core->busRead8(gba->core, normalized);
+    if (width == 2) return (jint)gba->core->busRead16(gba->core, normalized);
+    return (jint)gba->core->busRead32(gba->core, normalized);
 }
 
 JNIEXPORT jstring JNICALL
