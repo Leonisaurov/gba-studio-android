@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # APKC compiles the integrated Studio Java code. Native code is unchanged at
-# the reference tag and is reused from that exact Studio artifact.
+# the reference tag and is reused by default from that Studio artifact.
+# The isolated suite can substitute a validated x86_64 candidate for QA only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${STUDIO_REFERENCE_APK:?Local official GBA-Studio-v0.47.0.apk}"
@@ -41,6 +42,13 @@ with zipfile.ZipFile(apk) as src:
         dst=out/name
         dst.parent.mkdir(parents=True,exist_ok=True)
         dst.write_bytes(src.read(name))
+import os
+candidate=os.environ.get("STUDIO_QA_X86_NATIVE")
+if candidate:
+    lib=Path(candidate).read_bytes()
+    if lib[:5] != b"\x7fELF\x02" or lib[18:20] != b"\x3e\x00":
+        raise SystemExit("Unexpected QA-only x86_64 ELF")
+    (out/"lib/x86_64/libgbaemulator.so").write_bytes(lib)
     if src.read("studio/gba/core/gba-engine.bin") != (out/"assets/studio-engine/gba-engine.bin").read_bytes():
         raise SystemExit("Original engine resource does not match source")
 ns="http://schemas.android.com/apk/res/android"
@@ -69,12 +77,16 @@ bt="$sdk/build-tools/${ANDROID_BUILD_TOOLS_VERSION:-35.0.0}"
 java -jar "$bt/lib/apksigner.jar" verify --verbose "$dst/build/app.apk"
 python3 - "$reference" "$dst" <<'PY'
 from pathlib import Path
-import sys, zipfile
+import os, sys, zipfile
 reference, out = Path(sys.argv[1]), Path(sys.argv[2])
 with zipfile.ZipFile(reference) as old, zipfile.ZipFile(out/"build/app.apk") as new:
     libs={name for name in old.namelist() if name.startswith("lib/") and name.endswith(".so")}
     assert libs == {name for name in new.namelist() if name.startswith("lib/") and name.endswith(".so")}
-    assert all(old.read(name)==new.read(name) for name in libs)
+    candidate=os.environ.get("STUDIO_QA_X86_NATIVE")
+    x86="lib/x86_64/libgbaemulator.so"
+    for name in libs:
+        expected=Path(candidate).read_bytes() if candidate and name==x86 else old.read(name)
+        assert new.read(name)==expected
     assert new.read("assets/studio-engine/gba-engine.bin")==old.read("studio/gba/core/gba-engine.bin")
     assert {"AndroidManifest.xml","resources.arsc","classes.dex"} <= set(new.namelist())
     assert not any(name.endswith((".gba",".sav",".bps",".jks",".p12")) for name in new.namelist())

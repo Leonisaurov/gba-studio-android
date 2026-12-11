@@ -46,6 +46,27 @@ printf '%s  %s\n' 10d12d308c32a195fa7c52f554c7e3a691cea44c2cc02fd8ecac663a4b353e
 "$bt/apksigner" verify "$STUDIO_REFERENCE_APK"
 cd "$root"
 bash tools/build-gba-engine.sh
+# Shadow-only x86_64 candidate: keep the public release and product source intact.
+native_src="$root/app/src/main/cpp"
+test "$(git -C "$native_src/mgba" rev-parse HEAD)" = 26b7884bc25a5933960f3cdcd98bac1ae14d42e2
+cp -a "$native_src" "$tmp/native"
+python3 - "$tmp/native/gba_emulator.c" <<'PY_NATIVE'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+install = "    gba->core->setAVStream(gba->core, &gba->av);\n"
+reset = "    gba->core->reset(gba->core);\n    return (jlong)"
+assert s.count(install) == s.count(reset) == 1 and s.index(install) < s.index(reset)
+p.write_text(s.replace(install, "").replace(reset, reset.replace("    return", install + "    return")))
+PY_NATIVE
+cmake="$sdk/cmake/3.22.1/bin/cmake"
+"$cmake" -S "$tmp/native" -B "$tmp/native-build" \
+    -DCMAKE_TOOLCHAIN_FILE="$sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=26 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release
+"$cmake" --build "$tmp/native-build" --target gbaemulator --parallel 2
+export STUDIO_QA_X86_NATIVE="$tmp/native-build/libgbaemulator.so"
+test -s "$STUDIO_QA_X86_NATIVE"
 set +x
 export STUDIO_QA_KEYSTORE="$tmp/disposable.p12" STUDIO_QA_KEY_ALIAS=studioqa
 export STUDIO_QA_KEY_PASS="$(openssl rand -hex 32)"
@@ -96,7 +117,7 @@ if ! timeout 150 adb -s emulator-5558 shell am instrument -w -r \
     [[ "$(grep -Fxc 'INSTRUMENTATION_RESULT: studio_apkc=STUDIO_APKC_V051_C_AND_BLOCKS_OK' "$tmp/instrumentation.log")" != 1 ]] ||
     [[ "$(grep -Fxc 'INSTRUMENTATION_CODE: -1' "$tmp/instrumentation.log")" != 1 ]] ||
     [[ "$(grep -c '^INSTRUMENTATION_CODE:' "$tmp/instrumentation.log")" != 1 ]]; then
-    timeout 8 adb -s emulator-5558 logcat -d -s -t 180 StudioApkcQA:I AndroidRuntime:E || true
+    timeout 8 adb -s emulator-5558 logcat -d -t 180 -s StudioApkcQA:I AndroidRuntime:E || true
     timeout 8 adb -s emulator-5558 logcat -b crash -d -t 100 || true
     exit 1
 fi
