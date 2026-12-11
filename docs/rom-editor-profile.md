@@ -58,3 +58,18 @@ structural view. The preview depicts only the room's static background, not
 sprites, camera movement or a live game frame. The Android build and host
 harness use generated fixtures only; the independent mGBA comparison used a
 local cartridge copy and did not store or upload game images.
+
+### Experimental collision proof (host only, not enabled in Studio)
+
+The typed export proves one action for the exact profiled bedroom: set the
+collision field from clear to blocked at cell (8, 7), using the original
+coordinate and raw cell value. No graphic, elevation, or event is edited.
+This first host path is deliberately not connected to the UI. A broader
+interactive policy needs route and entry checks before export.
+
+The synthetic map harness checks both relocated layouts and refuses stale
+cells, event locations, invalid geometry, and occupied collision fields.
+Run `harnesses/run-fangame-harness.sh /path/to/authorized-rev1.gba` locally
+for the optional exact-cart check. It verifies that replay changes one bit,
+refuses an output alias, and removes all temporary files. Do not supply a
+commercial cartridge to hosted CI.

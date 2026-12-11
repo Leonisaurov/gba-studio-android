@@ -188,6 +188,26 @@ public final class FireRedMapReaderHarness {
                "BACKGROUND:1,1", "BACKGROUND:11,1")), "retail events match pinned decomp");
     }
 
+    private static void collision(File f,Fixture fixture) throws IOException {
+        Files.write(f.toPath(),fixture.rom);
+        RomMapView map=FireRedMapReader.readSchema(f,BASE+fixture.header,"Synthetic");
+        long layout=BASE+fixture.layout;
+        try(RandomAccessFile raf=new RandomAccessFile(f,"r")){
+            int raw=map.cell(4,5).raw;
+            FireRedMapReader.CollisionEdit e=FireRedMapReader.prepareCollision(raf,map,layout,4,5,raw);
+            expect(e.offset==fixture.grid+2L*(5*fixture.w+4) && (e.replacement^e.original)==0x0400,
+                    "single collision bit and structural offset");
+            for(int[] bad:new int[][]{{4,5,raw^1},{-1,0,0},{0,0,0x03ff},
+                {5,0,map.cell(5,0).raw},{2,1,map.cell(2,1).raw},{3,4,map.cell(3,4).raw},
+                {5,6,map.cell(5,6).raw},{7,2,map.cell(7,2).raw}}){
+                try{FireRedMapReader.prepareCollision(raf,map,layout,bad[0],bad[1],bad[2]);
+                    throw new AssertionError("ineligible collision edit accepted");}
+                catch(IOException expected){checks++;}
+            }
+        }
+        expect(Arrays.equals(Files.readAllBytes(f.toPath()),fixture.rom),"planning does not write the ROM");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
@@ -200,6 +220,8 @@ public final class FireRedMapReaderHarness {
             negatives(file, shapeA);
             negatives(file, shapeB);
             profileRefusal(file, shapeB);
+            collision(file,shapeA);
+            collision(file,shapeB);
         } finally {
             Files.deleteIfExists(file.toPath());
         }
