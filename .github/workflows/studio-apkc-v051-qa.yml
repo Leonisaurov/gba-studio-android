@@ -1,0 +1,58 @@
+name: Studio APKC 0.51.0 editor QA
+'on':
+  workflow_dispatch:
+  push:
+    branches: [studio-apkc-v051-qa]
+permissions:
+  contents: read
+concurrency:
+  group: studio-apkc-v051-qa
+  cancel-in-progress: false
+jobs:
+  editor:
+    if: github.repository == 'Leonisaurov/gba-studio-android' && github.ref == 'refs/heads/studio-apkc-v051-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      STUDIO_EXACT_SOURCE: aacefcad228f19df5c71693d120099d0824e6e4a
+      STUDIO_NATIVE_SOURCE: cb63f62ac0e618a0a2e5a01c6ce45690b00c1532
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify source and prepare isolated SDK
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if ! git cat-file -e "$STUDIO_EXACT_SOURCE^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$STUDIO_EXACT_SOURCE"
+          fi
+          git fetch --no-tags --depth=1 origin "$STUDIO_NATIVE_SOURCE"
+          test "$(git diff --name-only "$STUDIO_EXACT_SOURCE" HEAD | grep -Ev '^(harnesses/apkc-android/|[.]github/workflows/studio-apkc-v051-qa[.]yml$)' || true)" = ''
+          git diff --quiet "$STUDIO_NATIVE_SOURCE" -- app/src/main/cpp core/src/main/gba app/src/main/java/studio/gba/app/NativeGbaEmulator.java
+          if git ls-files harnesses/apkc-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then
+            exit 1
+          fi
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-studio-apkc-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          for i in {1..20}; do test -r /dev/kvm && test -w /dev/kvm && break; sleep 1; done
+          test -r /dev/kvm && test -w /dev/kvm
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          sdk="$RUNNER_TEMP/studio-apkc-sdk"
+          runner_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"
+          mkdir -p "$sdk/cmdline-tools"
+          cp -aL --reflink=auto "$runner_sdk/cmdline-tools/latest" "$sdk/cmdline-tools/latest"
+          test -s "$runner_sdk/licenses/android-sdk-license"
+          cp -a "$runner_sdk/licenses" "$sdk/licenses"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" 'platform-tools' 'emulator' \
+            'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' \
+            'system-images;android-35;default;x86_64'
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+
+      - name: Compile exact source with APKC and exercise the editor on AOSP
+        run: |
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          bash harnesses/apkc-android/run.sh

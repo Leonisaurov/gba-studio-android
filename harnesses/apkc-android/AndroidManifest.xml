@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="studio.gba.app.romqa.test">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <application android:allowBackup="false" android:label="Studio APKC CI fixture" />
+    <instrumentation android:name="studio.gba.qa.StudioApkcRunner"
+                     android:targetPackage="studio.gba.app.romqa" />
+</manifest>
