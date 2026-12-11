@@ -11,6 +11,7 @@ JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}java
     "$ROOT/core/src/main/java/studio/gba/core/RomMapView.java" \
     "$ROOT/core/src/main/java/studio/gba/core/BedroomCollisionDraft.java" \
     "$ROOT/core/src/main/java/studio/gba/core/FireRedMapReader.java" \
+    "$ROOT/core/src/main/java/studio/gba/core/MapCollisionPolicy.java" \
     "$ROOT/core/src/main/java/studio/gba/core/FireRedRasterReader.java" \
     "$ROOT/core/src/main/java/studio/gba/core/FireRedStaticRaster.java" \
     "$ROOT/harnesses/FireRedMapReaderHarness.java"

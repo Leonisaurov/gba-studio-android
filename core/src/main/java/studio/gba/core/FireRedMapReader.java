@@ -102,21 +102,20 @@ public final class FireRedMapReader {
 
     /** A UI hint, not authorization: export rechecks the original ROM and selected bytes. */
     public static boolean canPreviewBedroomCollision(RomMapView map, RomMapView.Cell cell) {
-        if(map.width!=12||map.height!=9||cell.x!=8||cell.y!=7||!cell.defined||cell.collision!=0)
-            return false;
-        for(RomMapView.Overlay overlay:map.overlays)
-            if(overlay.inMap&&overlay.x==cell.x&&overlay.y==cell.y)return false;
-        return true;
+        if(map.width!=12||map.height!=9||cell==null)return false;
+        int x=cell.x,y=cell.y;
+        // Structural discovery is broader than the engine A/B evidence allowed for export.
+        if(!((x==8&&y==7)||(x==9&&y==6)) || map.cell(x,y)!=cell)return false;
+        return new MapCollisionPolicy(map,6,6).canBlock(x,y);
     }
 
-    /** A provisional single-cell edit for the exact original layout; never writes input. */
+    /** One eligible cell per patch for the exact original layout; never writes input. */
     public static CollisionEdit planBedroomCollision(File rom, int x, int y, int seenRaw) throws IOException {
         try (RandomAccessFile file=open(rom)) {
             if(!exactRev1(file)) throw new IOException("Se requiere Rojo Fuego USA revisión 1 sin modificar.");
             RomMapView map=decode(file,PALLET_BEDROOM,"Pueblo Paleta · Habitación 2F");
-            // Only the interior cell selected for the first movement proof.
-            // A broader map-edit policy should prove it preserves reachable exits.
-            if(map.width!=12||map.height!=9||x!=8||y!=7)
+            if(x<0||y<0||x>=map.width||y>=map.height||
+                    !canPreviewBedroomCollision(map,map.cell(x,y)))
                 throw new IOException("La celda está fuera de la zona experimental.");
             return prepareCollision(file,map,0x082d536cL,x,y,seenRaw);
         }
