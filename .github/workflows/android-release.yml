@@ -4,18 +4,56 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Exact current main commit to publish
+        type: string
+        required: true
+
+concurrency:
+  group: studio-public-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   build-and-release:
+    if: github.repository == 'Leonisaurov/gba-studio-android'
     runs-on: ubuntu-latest
     steps:
       - name: Check out tagged source
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release source and version
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version=$(sed -nE "s/^[[:space:]]*versionName '([0-9]+[.][0-9]+[.][0-9]+)'$/\1/p" app/build.gradle)
+          code=$(sed -nE 's/^[[:space:]]*versionCode ([0-9]+)$/\1/p' app/build.gradle)
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && "$code" =~ ^[0-9]+$ ]]
+          tag="v$version"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test "$EXPECTED_COMMIT" = "$GITHUB_SHA"
+            test "$(git rev-parse refs/remotes/origin/main)" = "$GITHUB_SHA"
+            if git show-ref --verify --quiet "refs/tags/$tag"; then
+              echo 'Release tag already exists; refusing to replace it.' >&2
+              exit 1
+            fi
+          else
+            test "$GITHUB_REF" = "refs/tags/$tag"
+            git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+          fi
+          printf 'STUDIO_TAG=%s\nSTUDIO_VERSION=%s\nSTUDIO_CODE=%s\n' "$tag" "$version" "$code" >> "$GITHUB_ENV"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -37,6 +75,14 @@ jobs:
       - name: Run Java project and editor harnesses
         run: ./harnesses/run-harnesses.sh
 
+      - name: Run ROM editor, compiled-patch and viewport harnesses
+        run: |
+          ./harnesses/run-fangame-harness.sh
+          ./harnesses/run-compiled-bps-harness.sh
+          ./harnesses/run-gba-code-inspector-harness.sh
+          ./harnesses/run-firered-map-harness.sh
+          ./harnesses/run-map-viewport-harness.sh
+
       - name: Run exported ROM in mGBA
         run: ./harnesses/run-mgba-rom-harness.sh
 
@@ -55,11 +101,46 @@ jobs:
           ANDROID_KEY_ALIAS: androiddebugkey
           ANDROID_KEY_PASSWORD: android
 
-      - name: Name APK for this version
-        run: cp app/build/outputs/apk/release/app-release.apk "GBA-Studio-${GITHUB_REF_NAME}.apk"
+      - name: Verify package, version and stable production signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="GBA-Studio-${STUDIO_TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/studio-certs.txt"
+          test "$(grep -Fc 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/studio-certs.txt")" = 1
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 37ec0da8c9879d671d857378ed753f88bbc262a4c525120a6cfd9c871294dbca' "$RUNNER_TEMP/studio-certs.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/studio-badging.txt"
+          grep -F "package: name='studio.gba.app' versionCode='$STUDIO_CODE' versionName='$STUDIO_VERSION'" "$RUNNER_TEMP/studio-badging.txt"
+          if unzip -Z1 "$apk" | grep -Ei '\.(gba|agb|sav|bps|ups|ips|p12|jks|keystore|pem|key|pk8)$' >/dev/null; then
+            echo 'APK contains an unexpected cartridge, patch or key.' >&2
+            exit 1
+          fi
+          sha256sum "$apk" > "$apk.sha256"
 
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: GBA-Studio-${{ github.ref_name }}.apk
+      - name: Stage and publish the verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+          apk="GBA-Studio-${STUDIO_TAG}.apk"
+          notes=()
+          if [[ -f "docs/releases/$STUDIO_TAG.md" ]]; then
+            notes=(--notes-file "docs/releases/$STUDIO_TAG.md")
+          else
+            notes=(--generate-notes)
+          fi
+          gh release create "$STUDIO_TAG" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "GBA Studio $STUDIO_TAG" --draft "${notes[@]}"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -se --arg tag "$STUDIO_TAG" --arg name "$apk" --arg sum "$apk.sha256" \
+              --arg sha "sha256:$(cut -d' ' -f1 "$apk.sha256")" \
+              'any(.[][]; .tag_name == $tag and .draft and
+                any(.assets[]; .name == $name and .state == "uploaded" and .digest == $sha and .size > 0) and
+                any(.assets[]; .name == $sum and .state == "uploaded" and .size > 0))'
+          gh release edit "$STUDIO_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

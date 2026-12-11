@@ -24,6 +24,7 @@ java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.ProjectHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.RuntimeHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.BattleHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.UpdateVersionHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.UpdateReleaseAssetHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.RomHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.ExampleProjectHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.WorldObjectBoundsHarness

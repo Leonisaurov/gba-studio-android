@@ -79,7 +79,13 @@ APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Versiones Android
 
-La app consulta al abrir los tags y releases públicos de GitHub. Si encuentra una versión más nueva, muestra un aviso con un enlace a sus notas y archivos. Al subir un tag `vMAJOR.MINOR.PATCH`, el workflow compila y publica el APK de esa versión.
+La app consulta al abrir los releases públicos de GitHub. Solo avisa si hay
+un release estable nuevo con su APK listo, y desde el aviso se puede abrir
+la descarga y confirmar la instalación en Android. Para publicar desde
+`main`, ejecutar el workflow **Android release** con el commit exacto
+y las versiones aumentadas en `app/build.gradle`. El CI verifica el APK y
+su firma, lo carga al borrador y solo entonces publica. Los tags de
+release preexistentes siguen siendo compatibles con el flujo anterior.
 
 Las APK de release se firman intencionalmente con la clave Android debug de `signing/gba-studio-debug.keystore` (alias y contraseñas estándar `androiddebugkey`/`android`). La clave privada está versionada deliberadamente para que GitHub Actions firme todas las releases con la misma identidad, sin secretos de firma; cualquier persona con acceso al repositorio puede usarla para firmar otra APK con esa identidad. Es una clave para desarrollo y pruebas, no se debe usar para Google Play ni se considera una identidad de producción. Las releases antiguas `v0.2.0` y `v0.3.0` tienen certificados debug distintos; las siguientes releases mantienen la firma de `v0.4.0`.
 
