@@ -31,7 +31,7 @@ final class BuildConfig {
 JAVA
 python3 - "$reference" "$dst" <<'PY'
 from pathlib import Path
-import sys, xml.etree.ElementTree as ET, zipfile
+import os, sys, xml.etree.ElementTree as ET, zipfile
 apk, out = Path(sys.argv[1]), Path(sys.argv[2])
 with zipfile.ZipFile(apk) as src:
     expected={f"lib/{abi}/libgbaemulator.so" for abi in ("arm64-v8a","armeabi-v7a","x86_64")}
@@ -42,15 +42,14 @@ with zipfile.ZipFile(apk) as src:
         dst=out/name
         dst.parent.mkdir(parents=True,exist_ok=True)
         dst.write_bytes(src.read(name))
-import os
+    if src.read("studio/gba/core/gba-engine.bin") != (out/"assets/studio-engine/gba-engine.bin").read_bytes():
+        raise SystemExit("Original engine resource does not match source")
 candidate=os.environ.get("STUDIO_QA_X86_NATIVE")
 if candidate:
     lib=Path(candidate).read_bytes()
     if lib[:5] != b"\x7fELF\x02" or lib[18:20] != b"\x3e\x00":
         raise SystemExit("Unexpected QA-only x86_64 ELF")
     (out/"lib/x86_64/libgbaemulator.so").write_bytes(lib)
-    if src.read("studio/gba/core/gba-engine.bin") != (out/"assets/studio-engine/gba-engine.bin").read_bytes():
-        raise SystemExit("Original engine resource does not match source")
 ns="http://schemas.android.com/apk/res/android"
 def a(name): return "{"+ns+"}"+name
 ET.register_namespace("android",ns)
