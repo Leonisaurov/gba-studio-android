@@ -40,8 +40,7 @@ no ROM, table bytes or private material are required by this documentation.
 Studio's common canvas can display the literal geometry of the bedroom on
 2F in Pallet Town for the exact English FireRed Rev 1 fingerprint above.
 This is a 12×9 layout with 16px metatiles, one warp and three background
-events. It is a structural view, not a raster of the game's graphics,
-and editing is not enabled.
+events. Editing is not enabled.
 
 For this one profile a local reference build of pret at
 [ce6406d](https://github.com/pret/pokefirered/tree/ce6406d8c2eaf46d543c8a2606de0c3cb1951982)
@@ -52,3 +51,10 @@ layout and event pointers matched their linked symbols. A host check then
 imported the authorized ROM and verified the dimensions and event markers
 against the pinned source. The app does not ship the ROM bytes or use
 search heuristics to enable other revisions.
+
+The optional static preview uses the same read-only canvas and keeps event
+markers and cell inspection. Unsupported raster data falls back to the
+structural view. The preview depicts only the room's static background, not
+sprites, camera movement or a live game frame. The Android build and host
+harness use generated fixtures only; the independent mGBA comparison used a
+local cartridge copy and did not store or upload game images.

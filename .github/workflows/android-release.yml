@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'v*'
+    branches:
+      - main
+    paths:
+      - app/build.gradle
   workflow_dispatch:
     inputs:
       expected_commit:
@@ -20,7 +24,10 @@ permissions:
 
 jobs:
   build-and-release:
-    if: github.repository == 'Leonisaurov/gba-studio-android'
+    if: >-
+      github.repository == 'Leonisaurov/gba-studio-android' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') ||
+      (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Studio v')))
     runs-on: ubuntu-latest
     steps:
       - name: Check out tagged source
@@ -45,6 +52,19 @@ jobs:
             test "$GITHUB_REF" = refs/heads/main
             test "$EXPECTED_COMMIT" = "$GITHUB_SHA"
             test "$(git rev-parse refs/remotes/origin/main)" = "$GITHUB_SHA"
+            if git show-ref --verify --quiet "refs/tags/$tag"; then
+              echo 'Release tag already exists; refusing to replace it.' >&2
+              exit 1
+            fi
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            test "$(git rev-parse refs/remotes/origin/main)" = "$GITHUB_SHA"
+            test "$(git log -1 --format=%s "$GITHUB_SHA")" = "Release Studio $tag"
+            git diff --name-only "${GITHUB_SHA}^" "$GITHUB_SHA" | grep -Fx 'app/build.gradle'
+            git diff --name-only "${GITHUB_SHA}^" "$GITHUB_SHA" | grep -Fx "docs/releases/$tag.md"
+            old_code=$(git show "${GITHUB_SHA}^:app/build.gradle" |
+              sed -nE 's/^[[:space:]]*versionCode ([0-9]+)$/\1/p')
+            test "$code" -gt "$old_code"
+            test -s "docs/releases/$tag.md"
             if git show-ref --verify --quiet "refs/tags/$tag"; then
               echo 'Release tag already exists; refusing to replace it.' >&2
               exit 1
@@ -82,6 +102,7 @@ jobs:
           ./harnesses/run-gba-code-inspector-harness.sh
           ./harnesses/run-firered-map-harness.sh
           ./harnesses/run-map-viewport-harness.sh
+          ./harnesses/run-firered-raster-harness.sh
 
       - name: Run exported ROM in mGBA
         run: ./harnesses/run-mgba-rom-harness.sh
@@ -125,7 +146,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           fi
           apk="GBA-Studio-${STUDIO_TAG}.apk"

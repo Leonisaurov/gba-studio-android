@@ -10,5 +10,7 @@ JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}java
 "$JAVA" -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -d "$OUT" \
     "$ROOT/core/src/main/java/studio/gba/core/RomMapView.java" \
     "$ROOT/core/src/main/java/studio/gba/core/FireRedMapReader.java" \
+    "$ROOT/core/src/main/java/studio/gba/core/FireRedRasterReader.java" \
+    "$ROOT/core/src/main/java/studio/gba/core/FireRedStaticRaster.java" \
     "$ROOT/harnesses/FireRedMapReaderHarness.java"
 "$JAVA" -Xmx24m -cp "$OUT" studio.gba.core.FireRedMapReaderHarness "$@"
