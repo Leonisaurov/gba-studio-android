@@ -1,0 +1,115 @@
+name: Studio QA stock Android SAF
+'on':
+  workflow_dispatch:
+    inputs:
+      project_bps:
+        description: Also exercise standalone ROM export and project BPS replay
+        type: boolean
+        default: false
+  push:
+    branches: [studio-rom-saf-lab]
+permissions:
+  contents: read
+concurrency:
+  group: studio-rom-saf-lab
+  cancel-in-progress: false
+jobs:
+  stock-saf:
+    if: >-
+      github.repository == 'Leonisaurov/gba-studio-android' &&
+      github.ref == 'refs/heads/studio-rom-saf-lab' &&
+      (github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[run studio-saf]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      STUDIO_PROJECT_BPS: ${{ (github.event_name == 'workflow_dispatch' && inputs.project_bps) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[include project-bps]')) }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage pinned Android QA build with public native reference and disposable signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor a4507b1 HEAD
+          # The pre-existing public debug key is not an input to APKC.
+          test "$(git rev-parse HEAD:signing/gba-studio-debug.keystore)" = d0e51d183165272d236b6e346b6e77a2ba0078de
+          if git ls-tree -r --name-only HEAD -- . |
+            grep -vxF 'signing/gba-studio-debug.keystore' |
+            grep -Ei '\.(gba|agb|gb|gbc|sav|srm|ss[0-9]|state|bps|ups|ips|p12|pfx|jks|keystore|pem|key|pk8)$'; then
+            echo 'Refusing tracked cartridge, patch, save, or private signing inputs.' >&2
+            exit 1
+          fi
+          python3 -B tools/smoke-studio-rom-saf.py --self-test
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}" PATH="${JAVA_HOME_21_X64:?}/bin:$PATH"
+          tmp="$RUNNER_TEMP/studio-rom-saf"
+          mkdir "$tmp" "$tmp/tool" "$tmp/sdk"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          runner_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"
+          export ANDROID_SDK_ROOT="$tmp/sdk" ANDROID_HOME="$tmp/sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          cp -aL --reflink=auto "$runner_sdk/cmdline-tools/latest" "$ANDROID_HOME/cmdline-tools/latest"
+          test -s "$runner_sdk/licenses/android-sdk-license"
+          cp -a "$runner_sdk/licenses" "$ANDROID_HOME/licenses"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-35;default;x86_64'
+          (
+            cd "$tmp/tool"
+            curl -fsSL --retry 3 https://go.dev/dl/go1.26.11.linux-amd64.tar.gz -o go.tar.gz
+            echo '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec  go.tar.gz' | sha256sum -c -
+            tar -xzf go.tar.gz
+            curl -fsSL --retry 3 https://codeload.github.com/Leonisaurov/apkc/tar.gz/e7bfd01bdd76f829fe6a714dabb0749298efb629 -o apkc.tar.gz
+            echo '4171e36d6277399c862d4c0beb028af7ca9e90cc15e99270398de36fb8f5ed64  apkc.tar.gz' | sha256sum -c -
+            mkdir src
+            tar -xf apkc.tar.gz -C src --strip-components=1
+            cd src; GOTOOLCHAIN=local ../go/bin/go build -mod=readonly -trimpath -buildvcs=false -o ../apkc .
+          )
+          export APKC_BIN="$tmp/tool/apkc" STUDIO_REFERENCE_APK="$tmp/reference.apk"
+          curl -fsSL --retry 3 https://github.com/Leonisaurov/gba-studio-android/releases/download/v0.47.0/GBA-Studio-v0.47.0.apk -o "$STUDIO_REFERENCE_APK"
+          export STUDIO_QA_KEYSTORE="$tmp/ephemeral.p12" STUDIO_QA_KEY_ALIAS=studio-lab STUDIO_QA_KEY_PASS
+          STUDIO_QA_KEY_PASS="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          trap 'rm -f -- "$STUDIO_QA_KEYSTORE"' EXIT
+          keytool -genkeypair -keyalg RSA -keysize 2048 -alias "$STUDIO_QA_KEY_ALIAS" -dname CN=StudioDisposableSAF \
+            -validity 2 -storetype PKCS12 -keystore "$STUDIO_QA_KEYSTORE" -storepass:env STUDIO_QA_KEY_PASS >/dev/null 2>&1
+          bash tools/build-rom-editor-apkc-qa.sh | tee "$tmp/build.log"
+          apk="$(sed -n 's/^Verified QA APK: //p' "$tmp/build.log")"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" > "$tmp/badging"
+          grep -Fq "package: name='studio.gba.app.romqa' " "$tmp/badging"
+          grep -Fq "versionName='0.47.0-romqa.2'" "$tmp/badging"
+          if grep -Fq "android.permission.INTERNET" "$tmp/badging"; then echo 'QA should be offline'; exit 1; fi
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nSTUDIO_SAF_APK=%s\n' "$ANDROID_HOME" "$ANDROID_HOME" "$apk" >> "$GITHUB_ENV"
+      - name: Exercise real Studio UI and stock Android SAF on one disposable AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp="$RUNNER_TEMP/studio-rom-saf"
+          sdk="${ANDROID_SDK_ROOT:?}" adb="${ANDROID_SDK_ROOT:?}/platform-tools/adb"
+          export ANDROID_USER_HOME="$tmp/android" ANDROID_AVD_HOME="$tmp/android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          if "$adb" devices | grep -Eq '^emulator-[0-9]+[[:space:]]'; then
+            echo 'Refusing existing emulator'; exit 1
+          fi
+          trap 'timeout 6 "$adb" -s emulator-5558 emu kill >/dev/null 2>&1 || true; rm -rf -- "$tmp"' EXIT
+          printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name studio-saf-lab --package 'system-images;android-35;default;x86_64' --device pixel_2
+          "$sdk/emulator/emulator" -avd studio-saf-lab -port 5558 -accel on -gpu swiftshader_indirect \
+            -no-window -noaudio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 2048 >"$tmp/emulator.log" 2>&1 &
+          pid=$!
+          for i in {1..90}; do
+            if [[ "$(timeout 3 "$adb" -s emulator-5558 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 && \
+                  "$(timeout 3 "$adb" -s emulator-5558 shell am get-started-user-state 0 2>/dev/null | tr -d '\r' || true)" == RUNNING_UNLOCKED ]]; then break; fi
+            kill -0 "$pid" 2>/dev/null || { tail -30 "$tmp/emulator.log"; exit 1; }
+            sleep 2
+          done
+          flags=()
+          if [[ "${STUDIO_PROJECT_BPS:-false}" == true ]]; then flags+=(--project-bps); fi
+          timeout 540 python3 -B tools/smoke-studio-rom-saf.py --disposable-avd --serial emulator-5558 \
+            --adb "$adb" --apk "$STUDIO_SAF_APK" "${flags[@]}"
