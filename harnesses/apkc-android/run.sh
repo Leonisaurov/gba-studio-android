@@ -90,7 +90,13 @@ adb -s emulator-5558 shell wm dismiss-keyguard
 ! adb -s emulator-5558 shell pm list packages studio.gba.app | grep -q '^package:'
 timeout 90 adb -s emulator-5558 install --no-streaming "$apk"
 timeout 90 adb -s emulator-5558 install --no-streaming -t "$tmp/test/test.apk"
-timeout 150 adb -s emulator-5558 shell am instrument -w \
-    studio.gba.app.romqa.test/studio.gba.qa.StudioApkcRunner | tr -d '\r' | tee "$tmp/instrumentation.log"
-grep -Fx STUDIO_APKC_V051_C_AND_BLOCKS_OK "$tmp/instrumentation.log"
-grep -Fx 'INSTRUMENTATION_CODE: -1' "$tmp/instrumentation.log"
+adb -s emulator-5558 logcat -b crash -c
+if ! timeout 150 adb -s emulator-5558 shell am instrument -w -r \
+    studio.gba.app.romqa.test/studio.gba.qa.StudioApkcRunner | tr -d '\r' | tee "$tmp/instrumentation.log" ||
+    [[ "$(grep -Fxc 'INSTRUMENTATION_RESULT: studio_apkc=STUDIO_APKC_V051_C_AND_BLOCKS_OK' "$tmp/instrumentation.log")" != 1 ]] ||
+    [[ "$(grep -Fxc 'INSTRUMENTATION_CODE: -1' "$tmp/instrumentation.log")" != 1 ]] ||
+    [[ "$(grep -c '^INSTRUMENTATION_CODE:' "$tmp/instrumentation.log")" != 1 ]]; then
+    timeout 8 adb -s emulator-5558 logcat -d -s -t 180 StudioApkcQA:I AndroidRuntime:E || true
+    timeout 8 adb -s emulator-5558 logcat -b crash -d -t 100 || true
+    exit 1
+fi

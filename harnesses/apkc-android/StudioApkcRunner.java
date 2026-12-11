@@ -18,14 +18,16 @@ public final class StudioApkcRunner extends Instrumentation {
         int status = Activity.RESULT_CANCELED;
         try {
             require(APP.equals(getTargetContext().getPackageName()), "not the isolated APKC target");
+            android.util.Log.i("StudioApkcQA", "launch editor");
             editor = startActivitySync(new Intent().setClassName(APP, "studio.gba.app.MainActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitForIdleSync();
             exercise(editor);
-            result.putString("stream", "\nSTUDIO_APKC_V051_C_AND_BLOCKS_OK\n");
+            result.putString("studio_apkc", "STUDIO_APKC_V051_C_AND_BLOCKS_OK");
             status = Activity.RESULT_OK;
         } catch (Throwable failure) {
-            result.putString("stream", "\n" + android.util.Log.getStackTraceString(failure) + "\n");
+            android.util.Log.e("StudioApkcQA", "editor check failed", failure);
+            result.putString("studio_apkc_error", failure.getClass().getName());
         } finally {
             if (editor != null) {
                 final Activity closing = editor;
@@ -62,12 +64,14 @@ public final class StudioApkcRunner extends Instrumentation {
 
         for (String id : new String[]{"c-multifile", "c-blocks"}) {
             Object submission = example.invoke(null, id, "APKC " + id);
+            android.util.Log.i("StudioApkcQA", "compile " + id);
             byte[] rom = (byte[])editorCompile.invoke(activity, submission);
             require(rom != null && rom.length >= 0xc0 && (rom[0xb2] & 255) == 0x96,
                     "bad authored cartridge header " + id);
             Object emulator = createNative.newInstance();
             int[] frame = new int[240 * 160];
             try {
+                android.util.Log.i("StudioApkcQA", "run " + id);
                 require(Boolean.TRUE.equals(open.invoke(emulator, (Object)rom)), "native open " + id);
                 step(step, emulator, frame, 12);
                 if ("c-multifile".equals(id)) {
