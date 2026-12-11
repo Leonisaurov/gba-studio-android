@@ -208,6 +208,35 @@ public final class FireRedMapReaderHarness {
         expect(Arrays.equals(Files.readAllBytes(f.toPath()),fixture.rom),"planning does not write the ROM");
     }
 
+    private static void draft(File file,Fixture fixture) throws IOException {
+        Files.write(file.toPath(),fixture.rom);
+        RomMapView map=FireRedMapReader.readSchema(file,BASE+fixture.header,"Synthetic");
+        BedroomCollisionDraft ui=new BedroomCollisionDraft(map);
+        expect(!ui.canBlock()&&ui.pending()==null,"initial dialog cannot export");
+        ui.select(map.cell(7,7));ui.block();
+        expect(ui.pending()==null,"another cell cannot be edited");
+        ui.select(map.cell(8,7));
+        expect(ui.canBlock(),"verified coordinate can be staged");
+        ui.block();
+        expect(!ui.canBlock()&&ui.pending()==map.cell(8,7),"export gated by explicit staging");
+        ui.select(map.cell(10,2));ui.block();
+        expect(ui.pending()==map.cell(8,7),"inspection cannot replace the staged edit");
+        ui.undo();
+        expect(ui.pending()==null&&!ui.canBlock(),"undo removes overlay and export authorization");
+        ui.select(map.cell(8,7));ui.block();
+        try(RandomAccessFile rom=new RandomAccessFile(file,"r")){
+            RomMapView.Cell exported=ui.pending();
+            FireRedMapReader.CollisionEdit plan=FireRedMapReader.prepareCollision(
+                rom,map,BASE+fixture.layout,exported.x,exported.y,exported.raw);
+            expect((plan.original^plan.replacement)==0x0400,"stage reaches typed edit unchanged");
+        }
+        try {
+            FireRedMapReader.planBedroomCollision(file,8,7,ui.pending().raw);
+            throw new AssertionError("production accepted synthetic map");
+        } catch(IOException expected) { checks++; }
+        expect(Arrays.equals(fixture.rom,Files.readAllBytes(file.toPath())),"draft never writes source");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
@@ -222,6 +251,7 @@ public final class FireRedMapReaderHarness {
             profileRefusal(file, shapeB);
             collision(file,shapeA);
             collision(file,shapeB);
+            draft(file,shapeA);
         } finally {
             Files.deleteIfExists(file.toPath());
         }

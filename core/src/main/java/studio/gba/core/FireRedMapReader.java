@@ -100,6 +100,15 @@ public final class FireRedMapReader {
         }
     }
 
+    /** A UI hint, not authorization: export rechecks the original ROM and selected bytes. */
+    public static boolean canPreviewBedroomCollision(RomMapView map, RomMapView.Cell cell) {
+        if(map.width!=12||map.height!=9||cell.x!=8||cell.y!=7||!cell.defined||cell.collision!=0)
+            return false;
+        for(RomMapView.Overlay overlay:map.overlays)
+            if(overlay.inMap&&overlay.x==cell.x&&overlay.y==cell.y)return false;
+        return true;
+    }
+
     /** A provisional single-cell edit for the exact original layout; never writes input. */
     public static CollisionEdit planBedroomCollision(File rom, int x, int y, int seenRaw) throws IOException {
         try (RandomAccessFile file=open(rom)) {

@@ -20,6 +20,7 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import studio.gba.core.GbaCodeInspector;
+import studio.gba.core.BedroomCollisionDraft;
 import studio.gba.core.FireRedMapReader;
 import studio.gba.core.RomMapView;
 import studio.gba.app.PixelCanvasView;
@@ -36,6 +37,7 @@ public final class EditorActivity extends Activity {
     private static final long ROM_LIMIT=32L*1024*1024;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private File original, pendingPatch;
+    private String pendingPatchName;
     private Uri selectedRom;
     private List<FangameEditor.Species> species=Collections.emptyList();
     private TextView status;
@@ -102,7 +104,7 @@ public final class EditorActivity extends Activity {
     private void select(String action,int request){
         Intent intent=new Intent(action).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);
         if(request==OPEN) intent.setType("*/*");
-        else intent.putExtra(Intent.EXTRA_TITLE,"mi-fangame.bps");
+        else intent.putExtra(Intent.EXTRA_TITLE,pendingPatchName);
         try{startActivityForResult(intent,request);}
         catch(android.content.ActivityNotFoundException unavailable){
             drop(pendingPatch); pendingPatch=null; controls(false); status.setText("No hay un selector de archivos disponible.");
@@ -187,16 +189,58 @@ public final class EditorActivity extends Activity {
                     body.setOrientation(LinearLayout.VERTICAL);
                     body.setPadding(dp(18),dp(6),dp(18),dp(10));
                     body.addView(text(map.width+" × "+map.height+(background==null
-                        ?" · Solo lectura · Vista de estructura"
-                        :" · Solo lectura · Fondo estático"),14));
+                        ?" · Vista de estructura"
+                        :" · Fondo estático"),14));
                     TextView detail=text("■ Escalera   ● Evento · Toca una celda para inspeccionarla.",14);
                     detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                     PixelCanvasView view=new PixelCanvasView(this);
-                    view.setRomMap(map,background,cell->detail.setText("Celda "+cell.x+", "+cell.y+
-                        " · Metatile "+cell.metatileId+" · Altura "+cell.elevation+" · Colisión "+cell.collision));
+                    Button block=new Button(this);
+                    Button undo=new Button(this); undo.setText("Deshacer");
+                    final AlertDialog[] dialogRef={null};
+                    BedroomCollisionDraft draft=new BedroomCollisionDraft(map);
+                    Runnable refresh=()->{
+                        RomMapView.Cell cell=draft.selected();
+                        block.setText("Bloquear paso");
+                        block.setEnabled(draft.canBlock());
+                        undo.setEnabled(draft.pending()!=null);
+                        if(dialogRef[0]!=null)
+                            dialogRef[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.pending()!=null);
+                        view.setRomCollisionPreview(draft.pending());
+                        if(cell==null){
+                            detail.setText("■ Escalera   ● Evento · Toca (8, 7) para editar esa celda.");
+                            return;
+                        }
+                        detail.setText("Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
+                            " · Altura "+cell.elevation+" · Colisión "+cell.collision+
+                            (draft.pending()!=null?" · Borrador: paso bloqueado en (8, 7)":""));
+                    };
+                    view.setRomMap(map,background,cell->{draft.select(cell);refresh.run();});
                     body.addView(view,new LinearLayout.LayoutParams(-1,-2));
                     body.addView(detail);
-                    new AlertDialog.Builder(this).setTitle(map.label).setView(body).setPositiveButton("Cerrar",null).show();
+                    LinearLayout actions=new LinearLayout(this);
+                    actions.addView(block,new LinearLayout.LayoutParams(0,-2,1));
+                    actions.addView(undo,new LinearLayout.LayoutParams(0,-2,1));
+                    body.addView(actions);
+                    ScrollView mapScroll=new ScrollView(this); mapScroll.addView(body);
+                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle(map.label)
+                        .setView(mapScroll).setNegativeButton("Cerrar",null)
+                        .setPositiveButton("Exportar BPS",null).create();
+                    block.setOnClickListener(v->{draft.block();refresh.run();});
+                    undo.setOnClickListener(v->{draft.undo();refresh.run();});
+                    dialog.setOnShowListener(unused->{
+                        Button exportButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                        dialogRef[0]=dialog;
+                        refresh.run();
+                        exportButton.setOnClickListener(v->{
+                            RomMapView.Cell cell=draft.pending();
+                            if(cell==null||busy||original!=base)return;
+                            dialog.dismiss();
+                            stagePatch("colision-habitacion.bps",
+                                target->FangameEditor.exportBedroomCollision(base,cell.x,cell.y,cell.raw,target));
+                        });
+                    });
+                    refresh.run();
+                    dialog.show();
                 });
             }catch(IOException failure){
                 String message=error("No se leyó el mapa",failure);
@@ -260,16 +304,23 @@ public final class EditorActivity extends Activity {
         String wanted=name.getText().toString().trim();
         if(wanted.isEmpty()){name.setError("Escribe un nombre.");return;}
         final File base=original; final int id=species.get(selected).id;
+        stagePatch("mi-fangame.bps",target->FangameEditor.exportSpeciesRename(base,id,wanted,target));
+    }
+
+    private interface PatchWriter { void write(File target) throws IOException; }
+
+    private void stagePatch(String suggestedName,PatchWriter writer){
         controls(true);status.setText("Generando y verificando el parche…");
         worker.execute(()->{
             File staged=null;
             try {
                 staged=File.createTempFile("export-",".bps",getCacheDir());
-                FangameEditor.exportSpeciesRename(base,id,wanted,staged);
+                writer.write(staged);
                 final File patch=staged; staged=null;
                 runOnUiThread(()->{
                     if(closed){drop(patch);return;}
                     pendingPatch=patch;
+                    pendingPatchName=suggestedName;
                     select(Intent.ACTION_CREATE_DOCUMENT,SAVE);
                 });
             }catch(IOException|IllegalArgumentException problem){
