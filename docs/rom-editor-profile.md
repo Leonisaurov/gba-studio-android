@@ -82,3 +82,19 @@ The Android API 35 interaction lab exercised the shared canvas, undo and the
 system file picker with generated data only (GitHub Actions 48755023587).
 That lab verified a BPS read back from the picker; it did not claim retail
 Android gameplay. The release build does not include its fixture activity.
+
+### Structural candidate filter (lab only)
+
+Given a profile-owned entry coordinate, the filter takes only defined,
+collision-clear cells at the entry elevation. It excludes the border and
+the entry, events and their cardinal approaches. It removes one candidate
+in a search starting at the entry and rejects the edit if any other cell
+reachable in the original graph disappears. Candidate discovery does not
+authorize an export and cannot be applied independently to multiple edits;
+a second edit must be checked against the already changed draft.
+
+This is not game movement emulation. Equal-height adjacency omits terrain
+behavior, coordinates used by scripts, and forced or directional movement.
+A new candidate needs a movement check against the actual game engine
+before enabling it in Studio. No profile, ROM admission or app UI changes
+in this experiment. The harness uses only generated maps.
