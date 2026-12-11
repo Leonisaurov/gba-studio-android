@@ -34,3 +34,11 @@ Studio uses the independently published
 [Rev 1 cartridge SHA-256](https://gbhwdb.gekkio.fi/cartridges/AGB-BPRE-1/fexcollects-1.html)
 for admission. Its SHA-1 in the same dump report matches the pret reference;
 no ROM, table bytes or private material are required by this documentation.
+
+## Map projection
+
+The host-only decoder validates relocatable map headers, metatiles and event
+positions; its tiles are 16 pixels wide. It is not a graphic renderer and does
+not certify any retail root address. Its public cartridge gate refuses a map
+without a verified root, even on known Rev 1. Keep it read-only until Studio's
+common canvas and an exact profile are connected.

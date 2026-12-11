@@ -1,0 +1,185 @@
+package studio.gba.core;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A bounded FireRed layout reader. It does not search for maps, read scripts,
+ * expand graphics, execute ROM code or modify the original cartridge.
+ */
+public final class FireRedMapReader {
+    private static final long BASE = 0x08000000L;
+    private static final int MAX_LENGTH = 32 * 1024 * 1024;
+    private static final int HEADER_LENGTH = 192;
+    private static final int REV1_LENGTH = 16 * 1024 * 1024;
+    // Published ARM ABI: pret/pokefirered at ce6406d, include/global.fieldmap.h.
+    // A matching struct definition is independent from its retail address.
+    private static final int MAP_HEADER = 28, MAP_LAYOUT = 28, MAP_EVENTS = 20;
+    private static final int MAX_AXIS = 256;
+    private static final String REV1_SHA256 = "729041b940afe031302d630fdbe57c0c145f3f7b6d9b8eca5e98678d0ca4d059";
+
+    public static final class Inspection {
+        public final boolean supported;
+        public final String reason;
+        public final RomMapView map;
+
+        private Inspection(String reason, RomMapView map) {
+            this.supported = map != null;
+            this.reason = reason;
+            this.map = map;
+        }
+    }
+
+    private FireRedMapReader() {}
+
+    /** Exact profile or an explicit refusal; an unknown image never picks a root. */
+    public static Inspection inspect(File rom) throws IOException {
+        try (RandomAccessFile file = open(rom)) {
+            if (!exactRev1(file)) {
+                return new Inspection("Se requiere Pokémon Rojo Fuego USA original, revisión 1.", null);
+            }
+            return new Inspection("La raíz de mapa de esta edición aún no está verificada.", null);
+        }
+    }
+
+    // Host harness entry point for synthetic layouts, absent from normal cartridge admission.
+    static RomMapView readSchema(File rom, long mapHeaderAddress, String label) throws IOException {
+        try (RandomAccessFile file = open(rom)) {
+            return decode(file, mapHeaderAddress, label);
+        }
+    }
+
+    private static RandomAccessFile open(File rom) throws IOException {
+        if (rom == null || !rom.isFile()) throw new IOException("Elige un archivo GBA local.");
+        return new RandomAccessFile(rom, "r");
+    }
+
+    private static boolean exactRev1(RandomAccessFile file) throws IOException {
+        if (file.length() != REV1_LENGTH) return false;
+        byte[] h = new byte[HEADER_LENGTH];
+        file.seek(0);
+        file.readFully(h);
+        int check = 0x19;
+        for (int i = 0xa0; i <= 0xbd; i++) check += h[i] & 255;
+        if ((check & 255) != 0 || (h[0xb2] & 255) != 0x96 || h[0xbc] != 1 ||
+            h[0xac] != 'B' || h[0xad] != 'P' || h[0xae] != 'R' || h[0xaf] != 'E') return false;
+        final MessageDigest hash;
+        try {
+            hash = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 no disponible.", e);
+        }
+        file.seek(0);
+        byte[] buffer = new byte[8192];
+        int n;
+        while ((n = file.read(buffer)) != -1) hash.update(buffer, 0, n);
+        byte[] actual = hash.digest();
+        byte[] expected = new byte[actual.length];
+        for (int i = 0; i < expected.length; i++) {
+            expected[i] = (byte) Integer.parseInt(REV1_SHA256.substring(i * 2, i * 2 + 2), 16);
+        }
+        return MessageDigest.isEqual(actual, expected);
+    }
+
+    private static RomMapView decode(RandomAccessFile file, long anchor, String label) throws IOException {
+        long length = file.length();
+        if (length < HEADER_LENGTH || length > MAX_LENGTH) throw new IOException("Longitud de ROM fuera de rango.");
+        List<Span> used = new ArrayList<>(8);
+        byte[] header = read(file, length, anchor, MAP_HEADER, 4, used, "cabecera de mapa");
+        long eventsAddress = u32(header, 4);
+        byte[] layout = read(file, length, u32(header, 0), MAP_LAYOUT, 4, used, "disposición");
+        long width = u32(layout, 0), height = u32(layout, 4);
+        if (width == 0 || height == 0 || width > MAX_AXIS || height > MAX_AXIS) {
+            throw new IOException("Las dimensiones del mapa están fuera del límite del visor.");
+        }
+        int w = (int) width, h = (int) height;
+        byte[] grid = read(file, length, u32(layout, 12), 2 * w * h, 2, used, "cuadrícula");
+        List<RomMapView.Cell> cells = new ArrayList<>(w * h);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            cells.add(new RomMapView.Cell(x, y, u16(grid, 2 * (y * w + x))));
+        }
+        List<RomMapView.Overlay> overlays = new ArrayList<>();
+        if (eventsAddress != 0) {
+            byte[] events = read(file, length, eventsAddress, MAP_EVENTS, 4, used, "tabla de eventos");
+            overlays(file, length, used, events, w, h, overlays);
+        }
+        RomMapView.Metadata metadata = new RomMapView.Metadata(u16(header, 18), u16(header, 16),
+            u8(header, 20), u8(header, 23), u8(header, 22), header[26], u8(header, 27), u8(header, 21) != 0);
+        return new RomMapView(label, w, h, metadata, cells, overlays);
+    }
+
+    private static void overlays(RandomAccessFile file, long length, List<Span> used, byte[] events,
+                                 int width, int height, List<RomMapView.Overlay> out) throws IOException {
+        final int[] stride = {24, 8, 16, 12};
+        final String[] names = {"objetos", "salidas", "coordenadas", "fondo"};
+        for (int i = 0; i < stride.length; i++) {
+            int count = u8(events, i);
+            if (count == 0) continue;
+            byte[] rows = read(file, length, u32(events, 4 + i * 4), count * stride[i], i == 1 ? 2 : 4, used, names[i]);
+            for (int n = 0; n < count; n++) {
+                int p = n * stride[i], x, y;
+                Integer elev, localId = null, graphics = null, type = null;
+                Integer group = null, map = null, warp = null, trigger = null, index = null;
+                if (i == 0) {
+                    localId = u8(rows, p);
+                    graphics = u8(rows, p + 1);
+                    type = u8(rows, p + 2);
+                    x = (short) u16(rows, p + 4);
+                    y = (short) u16(rows, p + 6);
+                    elev = type == 0 ? u8(rows, p + 8) : null; // other kinds use a union
+                } else if (i == 1) {
+                    x = (short) u16(rows, p);
+                    y = (short) u16(rows, p + 2);
+                    elev = u8(rows, p + 4);
+                    warp = u8(rows, p + 5);
+                    map = u8(rows, p + 6);
+                    group = u8(rows, p + 7);
+                } else {
+                    x = u16(rows, p);
+                    y = u16(rows, p + 2);
+                    elev = u8(rows, p + 4);
+                    if (i == 2) {
+                        trigger = u16(rows, p + 6);
+                        index = u16(rows, p + 8);
+                    } else {
+                        type = u8(rows, p + 5);
+                    }
+                }
+                out.add(new RomMapView.Overlay(RomMapView.OverlayKind.values()[i], x, y,
+                    x >= 0 && x < width && y >= 0 && y < height, elev, localId, graphics, type,
+                    group, map, warp, trigger, index));
+            }
+        }
+    }
+
+    private static byte[] read(RandomAccessFile file, long length, long address, int size, int align,
+                               List<Span> used, String label) throws IOException {
+        long offset = address - BASE;
+        if (size <= 0 || offset < HEADER_LENGTH || offset > length - size || (offset & (align - 1)) != 0) {
+            throw new IOException("Puntero o tramo inválido: " + label + ".");
+        }
+        long end = offset + size;
+        for (Span span : used) if (offset < span.end && span.start < end) {
+            throw new IOException("Las estructuras del mapa se solapan: " + label + ".");
+        }
+        byte[] bytes = new byte[size];
+        file.seek(offset);
+        file.readFully(bytes);
+        used.add(new Span(offset, end));
+        return bytes;
+    }
+
+    private static final class Span {
+        final long start, end;
+        Span(long start, long end) { this.start = start; this.end = end; }
+    }
+
+    private static int u8(byte[] b, int p) { return b[p] & 255; }
+    private static int u16(byte[] b, int p) { return u8(b, p) | u8(b, p + 1) << 8; }
+    private static long u32(byte[] b, int p) { return u16(b, p) | ((long) u16(b, p + 2) << 16); }
+}

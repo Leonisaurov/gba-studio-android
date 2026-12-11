@@ -1,0 +1,193 @@
+package studio.gba.core;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.function.Consumer;
+
+/** Synthetic structures matching the published FireRed ARM ABI, not retail data. */
+public final class FireRedMapReaderHarness {
+    private static final int BASE = 0x08000000;
+    private static int checks;
+
+    private static void expect(boolean ok, String why) {
+        checks++;
+        if (!ok) throw new AssertionError(why);
+    }
+
+    private static void half(byte[] b, int p, int v) {
+        b[p] = (byte) v;
+        b[p + 1] = (byte) (v >> 8);
+    }
+
+    private static void word(byte[] b, int p, int v) {
+        half(b, p, v);
+        half(b, p + 2, v >> 16);
+    }
+
+    private static void cartridgeHeader(byte[] b, int revision) {
+        b[0xb2] = (byte) 0x96;
+        b[0xac] = 'B'; b[0xad] = 'P'; b[0xae] = 'R'; b[0xaf] = 'E';
+        b[0xbc] = (byte) revision;
+        int sum = 0x19;
+        for (int i = 0xa0; i <= 0xbc; i++) sum += b[i] & 255;
+        b[0xbd] = (byte) -sum;
+    }
+
+    private static final class Fixture {
+        final byte[] rom = new byte[0x1400];
+        final int header, layout, grid, events, object, warp, coord, bg, w, h;
+
+        Fixture(boolean moved, int w, int h) {
+            this.w = w; this.h = h;
+            this.header = moved ? 0x284 : 0x180;
+            this.layout = moved ? 0x320 : 0x200;
+            this.grid = moved ? 0x91e : 0x800;
+            this.events = moved ? 0x518 : 0x340;
+            this.object = moved ? 0x530 : 0x400;
+            this.warp = moved ? 0x5a2 : 0x500;
+            this.coord = moved ? 0x600 : 0x550;
+            this.bg = moved ? 0x640 : 0x5a0;
+            cartridgeHeader(rom, 1);
+            word(rom, header, BASE + layout); word(rom, header + 4, BASE + events);
+            half(rom, header + 16, 0x173); half(rom, header + 18, 0x107);
+            rom[header + 20] = 42; rom[header + 21] = 1; rom[header + 22] = 5;
+            rom[header + 23] = 9; rom[header + 26] = -3; rom[header + 27] = 6;
+            word(rom, layout, w); word(rom, layout + 4, h);
+            word(rom, layout + 12, BASE + grid);
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+                half(rom, grid + 2 * (w * y + x), (x + 17 * y) | ((x & 3) << 10) | ((y & 15) << 12));
+            half(rom, grid, 0x03ff);
+            half(rom, grid + 2, 0x07ff);
+            rom[events] = 2; rom[events + 1] = 1; rom[events + 2] = 1; rom[events + 3] = 1;
+            word(rom, events + 4, BASE + object); word(rom, events + 8, BASE + warp);
+            word(rom, events + 12, BASE + coord); word(rom, events + 16, BASE + bg);
+            rom[object] = 4; rom[object + 1] = 87;
+            half(rom, object + 4, 2); half(rom, object + 6, 1); rom[object + 8] = 3;
+            rom[object + 24] = 5; rom[object + 25] = 99; rom[object + 26] = (byte) 255;
+            half(rom, object + 28, -2); half(rom, object + 30, 0); rom[object + 32] = 11;
+            half(rom, warp, 3); half(rom, warp + 2, 4);
+            rom[warp + 4] = 2; rom[warp + 5] = 0; rom[warp + 6] = 8; rom[warp + 7] = 17;
+            half(rom, coord, 5); half(rom, coord + 2, 6);
+            rom[coord + 4] = 1; half(rom, coord + 6, 0x40d2); half(rom, coord + 8, 0xdd00);
+            half(rom, bg, 7); half(rom, bg + 2, 2); rom[bg + 4] = 9; rom[bg + 5] = 7;
+            word(rom, bg + 8, 0x87654321); // overlay kind only, never interpreted as a script
+        }
+    }
+
+    private static void positive(File f, Fixture x) throws IOException {
+        Files.write(f.toPath(), x.rom);
+        RomMapView view = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic");
+        expect(view.width == x.w && view.height == x.h && view.cellPixelSize == 16, "map geometry");
+        expect(view.label.equals("Synthetic") && view.overlays.size() == 5 && view.cells.size() == x.w * x.h,
+               "map model lengths");
+        for (int y = 0; y < x.h; y++) for (int r = 0; r < x.w; r++) {
+            RomMapView.Cell cell = view.cell(r, y);
+            int raw = y == 0 && r == 0 ? 0x3ff : y == 0 && r == 1 ? 0x7ff :
+                      (r + 17 * y) | ((r & 3) << 10) | ((y & 15) << 12);
+            expect(cell.raw == raw && cell.x == r && cell.y == y && cell.metatileId == (raw & 1023) &&
+                cell.collision == (raw >> 10 & 3) && cell.elevation == (raw >> 12) &&
+                cell.defined == (raw != 0x3ff), "map block fields");
+        }
+        RomMapView.Metadata m = view.metadata;
+        expect(m.musicId == 0x173 && m.layoutId == 0x107 && m.regionId == 42 && m.cave &&
+               m.weather == 5 && m.mapType == 9 && m.floor == -3 && m.battleType == 6, "map header values");
+        RomMapView.Overlay normal = view.overlays.get(0), clone = view.overlays.get(1);
+        expect(normal.kind == RomMapView.OverlayKind.OBJECT && normal.localId == 4 &&
+               normal.graphicsId == 87 && normal.x == 2 && normal.y == 1 && normal.elevation == 3 &&
+               normal.inMap, "object metadata");
+        expect(clone.kind == RomMapView.OverlayKind.OBJECT && clone.x == -2 && !clone.inMap &&
+               clone.eventType == 255 && clone.elevation == null, "clone is not a normal object");
+        RomMapView.Overlay warp = view.overlays.get(2), coord = view.overlays.get(3), bg = view.overlays.get(4);
+        expect(warp.kind == RomMapView.OverlayKind.WARP && warp.x == 3 && warp.y == 4 && warp.elevation == 2 &&
+               warp.destinationMapGroup == 17 && warp.destinationMapNumber == 8 && warp.destinationWarpId == 0,
+               "warp destination");
+        expect(coord.kind == RomMapView.OverlayKind.COORDINATE && coord.trigger == 0x40d2 &&
+               coord.index == 0xdd00 && coord.inMap, "coordinate event");
+        expect(bg.kind == RomMapView.OverlayKind.BACKGROUND && bg.eventType == 7 && bg.elevation == 9 &&
+               bg.destinationMapGroup == null && bg.localId == null && bg.inMap, "background metadata only");
+        try {
+            view.cells.clear();
+            throw new AssertionError("cells mutable");
+        } catch (UnsupportedOperationException expected) { checks++; }
+        try {
+            view.overlays.clear();
+            throw new AssertionError("overlays mutable");
+        } catch (UnsupportedOperationException expected) { checks++; }
+        try {
+            view.cell(x.w, 0);
+            throw new AssertionError("horizontal coordinate must not alias next row");
+        } catch (IndexOutOfBoundsException expected) { checks++; }
+        expect(Arrays.equals(x.rom, Files.readAllBytes(f.toPath())), "preview modified ROM");
+
+        byte[] noEvents = x.rom.clone();
+        word(noEvents, x.header + 4, 0);
+        Files.write(f.toPath(), noEvents);
+        expect(FireRedMapReader.readSchema(f, BASE + x.header, "Empty").overlays.isEmpty(),
+               "null event table must not suppress map");
+        Arrays.fill(noEvents, x.events, x.events + 4, (byte) 0);
+        word(noEvents, x.header + 4, BASE + x.events);
+        Files.write(f.toPath(), noEvents);
+        expect(FireRedMapReader.readSchema(f, BASE + x.header, "Empty").overlays.isEmpty(),
+               "zero counts must not traverse event arrays");
+    }
+
+    private static void rejected(File f, Fixture x, Consumer<byte[]> change) throws IOException {
+        byte[] damaged = x.rom.clone();
+        change.accept(damaged);
+        Files.write(f.toPath(), damaged);
+        try {
+            FireRedMapReader.readSchema(f, BASE + x.header, "Bad");
+            throw new AssertionError("malformed or aliased layout admitted");
+        } catch (IOException expected) { checks++; }
+        expect(Arrays.equals(damaged, Files.readAllBytes(f.toPath())), "rejection wrote ROM bytes");
+    }
+
+    private static void negatives(File f, Fixture x) throws IOException {
+        rejected(f, x, b -> word(b, x.header, 0));
+        rejected(f, x, b -> word(b, x.header, 0x02000100));
+        rejected(f, x, b -> word(b, x.header, BASE + x.layout + 1));
+        rejected(f, x, b -> word(b, x.header, BASE + x.header));
+        rejected(f, x, b -> word(b, x.header + 4, BASE + x.events + 2));
+        rejected(f, x, b -> word(b, x.layout, -1));
+        rejected(f, x, b -> word(b, x.layout, 257));
+        rejected(f, x, b -> word(b, x.layout + 4, 0));
+        rejected(f, x, b -> word(b, x.layout + 4, 0x40000000));
+        rejected(f, x, b -> word(b, x.layout + 12, BASE + 0x1400 - 2));
+        rejected(f, x, b -> word(b, x.layout + 12, BASE + x.grid + 1));
+        rejected(f, x, b -> word(b, x.layout + 12, BASE + x.layout));
+        rejected(f, x, b -> word(b, x.events + 4, BASE + x.grid));
+        rejected(f, x, b -> word(b, x.events + 8, 0));
+        rejected(f, x, b -> word(b, x.events + 12, BASE + x.bg));
+        rejected(f, x, b -> b[x.events] = (byte) 255);
+    }
+
+    private static void profileRefusal(File f, Fixture x) throws IOException {
+        Files.write(f.toPath(), x.rom);
+        expect(FireRedMapReader.inspect(f).map == null, "fixture cannot become a public profile");
+        // Make the size/header look like Rev 1 without copying private ROM bytes.
+        try (RandomAccessFile sparse = new RandomAccessFile(f, "rw")) {
+            sparse.setLength(16 * 1024 * 1024);
+        }
+        FireRedMapReader.Inspection inspected = FireRedMapReader.inspect(f);
+        expect(!inspected.supported && inspected.map == null, "forged Rev 1 header must not bind a map");
+    }
+
+    public static void main(String[] args) throws IOException {
+        File file = File.createTempFile("firered-map-fixture", ".gba");
+        try {
+            Fixture shapeA = new Fixture(false, 12, 9);
+            Fixture shapeB = new Fixture(true, 16, 16);
+            positive(file, shapeA);
+            positive(file, shapeB);
+            negatives(file, shapeA);
+            negatives(file, shapeB);
+            profileRefusal(file, shapeB);
+        } finally {
+            Files.deleteIfExists(file.toPath());
+        }
+        System.out.println("PASS FireRed map schema: " + checks + " geometry, overlay and refusal checks");
+    }
+}

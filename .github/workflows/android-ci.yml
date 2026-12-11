@@ -30,6 +30,7 @@ jobs:
           ./harnesses/run-fangame-harness.sh
           ./harnesses/run-compiled-bps-harness.sh
           ./harnesses/run-gba-code-inspector-harness.sh
+          ./harnesses/run-firered-map-harness.sh
       - name: Run exported ROM in mGBA
         run: ./harnesses/run-mgba-rom-harness.sh
       - name: Build Android APK
