@@ -25,7 +25,7 @@ cp core/src/main/resources/studio/gba/core/gba-engine.bin "$dst/assets/studio-en
 cat > "$dst/src/studio/gba/app/BuildConfig.java" <<'JAVA'
 package studio.gba.app;
 final class BuildConfig {
-    static final String VERSION_NAME = "0.47.0-romqa";
+    static final String VERSION_NAME = "0.47.0-romqa.2";
 }
 JAVA
 python3 - "$reference" "$dst" <<'PY'
@@ -49,8 +49,8 @@ ET.register_namespace("android",ns)
 tree=ET.parse("app/src/main/AndroidManifest.xml")
 root=tree.getroot()
 root.set("package","studio.gba.app.romqa")
-root.set(a("versionCode"),"1")
-root.set(a("versionName"),"0.47.0-romqa")
+root.set(a("versionCode"),"2")
+root.set(a("versionName"),"0.47.0-romqa.2")
 root.insert(0,ET.Element("uses-sdk",{a("minSdkVersion"):"26",a("targetSdkVersion"):"35"}))
 for element in root.findall("uses-permission"):
     if element.get(a("name"))=="android.permission.INTERNET": root.remove(element)

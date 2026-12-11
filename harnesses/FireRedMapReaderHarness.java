@@ -175,7 +175,22 @@ public final class FireRedMapReaderHarness {
         expect(!inspected.supported && inspected.map == null, "forged Rev 1 header must not bind a map");
     }
 
+    private static void exactRetail(File rom) throws IOException {
+        RomMapView map = FireRedMapReader.inspect(rom).map;
+        expect(map != null && map.width == 12 && map.height == 9, "FireRed Rev1 Pallet bedroom dimensions");
+        expect(map.cells.size() == 108 && map.overlays.size() == 4, "exact layout and event counts");
+        java.util.Set<String> markers = new java.util.HashSet<>();
+        for (RomMapView.Overlay event : map.overlays) {
+            expect(event.inMap, "retail marker inside map");
+            markers.add(event.kind + ":" + event.x + "," + event.y);
+        }
+        expect(markers.equals(java.util.Set.of("WARP:10,2", "BACKGROUND:6,5",
+               "BACKGROUND:1,1", "BACKGROUND:11,1")), "retail events match pinned decomp");
+    }
+
     public static void main(String[] args) throws IOException {
+        if (args.length == 1) exactRetail(new File(args[0]));
+        else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
         File file = File.createTempFile("firered-map-fixture", ".gba");
         try {
             Fixture shapeA = new Fixture(false, 12, 9);

@@ -37,8 +37,18 @@ no ROM, table bytes or private material are required by this documentation.
 
 ## Map projection
 
-The host-only decoder validates relocatable map headers, metatiles and event
-positions; its tiles are 16 pixels wide. It is not a graphic renderer and does
-not certify any retail root address. Its public cartridge gate refuses a map
-without a verified root, even on known Rev 1. Keep it read-only until Studio's
-common canvas and an exact profile are connected.
+Studio's common canvas can display the literal geometry of the bedroom on
+2F in Pallet Town for the exact English FireRed Rev 1 fingerprint above.
+This is a 12×9 layout with 16px metatiles, one warp and three background
+events. It is a structural view, not a raster of the game's graphics,
+and editing is not enabled.
+
+For this one profile a local reference build of pret at
+[ce6406d](https://github.com/pret/pokefirered/tree/ce6406d8c2eaf46d543c8a2606de0c3cb1951982)
+matched the whole published retail SHA-256. The linked ELF .rodata section
+matched the stock ROM span byte for byte. The symbol `gMapGroups` resolved
+through group 4, index 1, as listed in `data/maps/map_groups.json`. Both the
+layout and event pointers matched their linked symbols. A host check then
+imported the authorized ROM and verified the dimensions and event markers
+against the pinned source. The app does not ship the ROM bytes or use
+search heuristics to enable other revisions.

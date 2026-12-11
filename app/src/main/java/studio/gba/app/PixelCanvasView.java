@@ -13,6 +13,7 @@ import studio.gba.core.GameScene;
 import studio.gba.core.GameTile;
 import studio.gba.core.MapViewport;
 import studio.gba.core.PixelGrid;
+import studio.gba.core.RomMapView;
 import studio.gba.core.SpritePalette;
 
 /** Vista pixelada que conserva la proporción de la pantalla GBA. */
@@ -27,6 +28,9 @@ public final class PixelCanvasView extends View {
     }
 
     private final Paint paint = new Paint();
+    public interface CellSelection { void selected(RomMapView.Cell cell); }
+    private RomMapView romMap;
+    private CellSelection romSelection;
     private GameScene scene;
     private GameProject project;
     private String selectedId;
@@ -55,12 +59,26 @@ public final class PixelCanvasView extends View {
 
     void setScene(GameScene scene, GameProject project, String selectedId, Listener listener,
                   int cameraX, int cameraY) {
+        this.romMap = null;
+        this.romSelection = null;
         this.scene = scene;
         this.project = project;
         this.selectedId = selectedId;
         this.listener = listener;
         this.cameraX = Math.max(0, cameraX);
         this.cameraY = Math.max(0, cameraY);
+        invalidate();
+    }
+
+    /** Displays structure only; never routes ROM touches to the editable scene. */
+    public void setRomMap(RomMapView map, CellSelection selection) {
+        scene = null;
+        project = null;
+        listener = null;
+        cameraX = cameraY = 0;
+        romMap = java.util.Objects.requireNonNull(map);
+        romSelection = selection;
+        setContentDescription("Mapa de estructura: " + map.label);
         invalidate();
     }
 
@@ -73,6 +91,12 @@ public final class PixelCanvasView extends View {
     }
 
     private MapViewport viewport() {
+        if (romMap != null) {
+            float fit = Math.min(1f, Math.min(
+                    GameProject.SCREEN_WIDTH / (float) (romMap.width * romMap.cellPixelSize),
+                    GameProject.SCREEN_HEIGHT / (float) (romMap.height * romMap.cellPixelSize)));
+            return MapViewport.forRomMap(romMap, getWidth(), getHeight(), 0, 0, fit);
+        }
         return MapViewport.of(getWidth(), getHeight(), cameraX, cameraY, GameScene.TILE_SIZE, 1f);
     }
 
@@ -81,6 +105,11 @@ public final class PixelCanvasView extends View {
         MapViewport viewport = viewport();
         canvas.save();
         canvas.scale(viewport.viewScaleX(), viewport.viewScaleY());
+        if (romMap != null) {
+            drawRomStructure(canvas, viewport);
+            canvas.restore();
+            return;
+        }
         canvas.drawColor(color(scene == null ? "#17122A" : scene.getBackgroundColor()));
         drawBackdrop(canvas);
         if (scene != null) {
@@ -91,6 +120,34 @@ public final class PixelCanvasView extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0x15000000);
         for (int y = 1; y < GameProject.SCREEN_HEIGHT; y += 3) canvas.drawRect(0, y, GameProject.SCREEN_WIDTH, y + 1, paint);
+        canvas.restore();
+    }
+
+    private void drawRomStructure(Canvas canvas, MapViewport viewport) {
+        canvas.drawColor(0xFF17122A);
+        MapViewport.Cells cells = viewport.visibleCells(romMap.width, romMap.height);
+        float edge = viewport.gridStep();
+        paint.setStyle(Paint.Style.FILL);
+        for (int y=cells.firstRow; y<cells.endRow; y++) for (int x=cells.firstColumn; x<cells.endColumn; x++) {
+            RomMapView.Cell cell = romMap.cell(x,y);
+            int tone = 42 + Math.min(8, cell.elevation) * 6;
+            paint.setColor(!cell.defined ? 0xFF292332 :
+                cell.collision == 0 ? android.graphics.Color.rgb(tone, tone+16, tone+30) : 0xFF715553);
+            float l = viewport.logicalX(x * viewport.cellPixels), t = viewport.logicalY(y * viewport.cellPixels);
+            canvas.drawRect(l, t, l+edge, t+edge, paint);
+        }
+        for (RomMapView.Overlay mark : romMap.overlays) {
+            if (!mark.inMap) continue;
+            float x = viewport.logicalX((mark.x + .5f) * viewport.cellPixels);
+            float y = viewport.logicalY((mark.y + .5f) * viewport.cellPixels);
+            paint.setColor(mark.kind == RomMapView.OverlayKind.WARP ? 0xFFFFBE4A :
+                mark.kind == RomMapView.OverlayKind.BACKGROUND ? 0xFF52DAC7 : 0xFFC8AFEF);
+            if (mark.kind == RomMapView.OverlayKind.WARP) canvas.drawRect(x-edge/5, y-edge/5, x+edge/5, y+edge/5, paint);
+            else canvas.drawCircle(x,y,edge/5,paint);
+        }
+        canvas.save();
+        canvas.clipRect(0,0,romMap.width*edge,romMap.height*edge);
+        drawGrid(canvas,viewport);
         canvas.restore();
     }
 
@@ -168,6 +225,22 @@ public final class PixelCanvasView extends View {
     }
 
     @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+        if (romMap != null) {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                downViewX = event.getX(); downViewY = event.getY();
+            } else if (action == android.view.MotionEvent.ACTION_UP && romSelection != null
+                    && !PixelGrid.movedPastTouchSlop(downViewX, downViewY, event.getX(), event.getY(), touchSlop)) {
+                MapViewport view = viewport();
+                int x = view.columnAtWorld(view.worldX(event.getX()));
+                int y = view.rowAtWorld(view.worldY(event.getY()));
+                if (x >= 0 && y >= 0 && x < romMap.width && y < romMap.height) {
+                    performClick();
+                    romSelection.selected(romMap.cell(x,y));
+                }
+            }
+            return true;
+        }
         if (scene == null || listener == null) return false;
         MapViewport viewport = viewport();
         float pixelX = viewport.worldX(event.getX());

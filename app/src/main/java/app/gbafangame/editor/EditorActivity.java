@@ -19,6 +19,9 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import studio.gba.core.GbaCodeInspector;
+import studio.gba.core.FireRedMapReader;
+import studio.gba.core.RomMapView;
+import studio.gba.app.PixelCanvasView;
 import java.io.*;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -37,7 +40,7 @@ public final class EditorActivity extends Activity {
     private TextView status;
     private Spinner chooser;
     private EditText name;
-    private Button open, export, code;
+    private Button open, export, code, mapButton;
     private boolean busy;
     private volatile boolean closed;
 
@@ -76,6 +79,8 @@ public final class EditorActivity extends Activity {
         export=new Button(this); export.setText("Exportar parche BPS"); panel.addView(export);
         code=new Button(this); code.setText("Ver código ARM/Thumb"); panel.addView(code);
         code.setOnClickListener(v->showCode());
+        mapButton=new Button(this); mapButton.setText("Ver mapa de estructura"); panel.addView(mapButton);
+        mapButton.setOnClickListener(v->showRomMap());
         open.setOnClickListener(v->select(Intent.ACTION_OPEN_DOCUMENT,OPEN));
         export.setOnClickListener(v->makePatch());
         controls(false);
@@ -86,6 +91,8 @@ public final class EditorActivity extends Activity {
         open.setEnabled(!running); chooser.setEnabled(ready&&!running);
         name.setEnabled(ready&&!running); export.setEnabled(ready&&!running);
         code.setEnabled(original!=null&&!running);
+        mapButton.setEnabled(ready&&!running);
+        mapButton.setVisibility(ready?View.VISIBLE:View.GONE);
         code.setVisibility(original!=null?View.VISIBLE:View.GONE);
         chooser.setVisibility(ready?View.VISIBLE:View.GONE);
         name.setVisibility(ready?View.VISIBLE:View.GONE);
@@ -155,6 +162,41 @@ public final class EditorActivity extends Activity {
             }finally{drop(local);}
         });
     }
+    private void showRomMap(){
+        File base=original;
+        if(base==null||busy)return;
+        controls(true);
+        worker.execute(()->{
+            try {
+                FireRedMapReader.Inspection result=FireRedMapReader.inspect(base);
+                runOnUiThread(()->{
+                    if(closed)return;
+                    controls(false);
+                    if(!result.supported){
+                        status.setText(result.reason);
+                        return;
+                    }
+                    RomMapView map=result.map;
+                    LinearLayout body=new LinearLayout(this);
+                    body.setOrientation(LinearLayout.VERTICAL);
+                    body.setPadding(dp(18),dp(6),dp(18),dp(10));
+                    body.addView(text(map.width+" × "+map.height+" · Solo lectura, sin gráficos del juego",14));
+                    TextView detail=text("■ Escalera   ● Evento · Toca una celda para inspeccionarla.",14);
+                    detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                    PixelCanvasView view=new PixelCanvasView(this);
+                    view.setRomMap(map,cell->detail.setText("Celda "+cell.x+", "+cell.y+
+                        " · Metatile "+cell.metatileId+" · Altura "+cell.elevation+" · Colisión "+cell.collision));
+                    body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+                    body.addView(detail);
+                    new AlertDialog.Builder(this).setTitle(map.label).setView(body).setPositiveButton("Cerrar",null).show();
+                });
+            }catch(IOException failure){
+                String message=error("No se leyó el mapa",failure);
+                runOnUiThread(()->{if(!closed){controls(false);status.setText(message);}});
+            }
+        });
+    }
+
     private void showCode(){
         File base=original;
         if(base==null||busy)return;

@@ -15,8 +15,11 @@ verificar la revisión completa; no se sobrescribe la ROM. El parche se
 reaplica localmente antes de ofrecer Guardar. No incluye ROMs, parches
 comerciales ni permisos adicionales. **Ver código ARM/Thumb** es un visor
 estático en solo lectura: muestra instrucciones reconocidas y destinos
-directos, sin ejecutar ni asumir que cada byte sea una instrucción. Aún no
-edita mapas o eventos ni reconstruye C original.
+directos, sin ejecutar ni asumir que cada byte sea una instrucción.
+**Ver mapa de estructura** abre la habitación de Pueblo Paleta en el
+mismo lienzo de Studio, con metatiles, altura, colisión y marcadores
+estáticos. Es una vista de solo lectura, no una reproducción de los
+gráficos del juego, edición de mapas/eventos ni reconstrucción del C original.
 
 En un proyecto de Studio que ya compila, **Exportar → Exportar BPS con
 una ROM base** usa la misma compilación que **Exportar ROM**. Si no tienes

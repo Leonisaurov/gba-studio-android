@@ -21,6 +21,8 @@ public final class FireRedMapReader {
     // A matching struct definition is independent from its retail address.
     private static final int MAP_HEADER = 28, MAP_LAYOUT = 28, MAP_EVENTS = 20;
     private static final int MAX_AXIS = 256;
+    // Map group 4 / map 1, bound to REV1_SHA256. See docs/rom-editor-profile.md.
+    private static final long PALLET_BEDROOM = 0x08350ddcL;
     private static final String REV1_SHA256 = "729041b940afe031302d630fdbe57c0c145f3f7b6d9b8eca5e98678d0ca4d059";
 
     public static final class Inspection {
@@ -43,7 +45,8 @@ public final class FireRedMapReader {
             if (!exactRev1(file)) {
                 return new Inspection("Se requiere Pokémon Rojo Fuego USA original, revisión 1.", null);
             }
-            return new Inspection("La raíz de mapa de esta edición aún no está verificada.", null);
+            return new Inspection("Mapa de estructura · no incluye gráficos del juego",
+                decode(file, PALLET_BEDROOM, "Pueblo Paleta · Habitación 2F"));
         }
     }
 
