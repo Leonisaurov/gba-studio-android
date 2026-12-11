@@ -50,6 +50,16 @@ public final class FireRedMapReader {
         }
     }
 
+    /** Static local background data only; never captures the running game or modifies a ROM. */
+    public static FireRedRasterReader.Inspection inspectRaster(File rom) throws IOException {
+        try (RandomAccessFile file = open(rom)) {
+            if (!exactRev1(file)) throw new IOException("Se requiere Pokémon Rojo Fuego USA original, revisión 1.");
+            return FireRedRasterReader.decode(file,
+                    decode(file, PALLET_BEDROOM, "Pueblo Paleta · Habitación 2F"),
+                    PALLET_BEDROOM, 0x082d536cL, 640, 24, 0x2400, 0x394);
+        }
+    }
+
     // Host harness entry point for synthetic layouts, absent from normal cartridge admission.
     static RomMapView readSchema(File rom, long mapHeaderAddress, String label) throws IOException {
         try (RandomAccessFile file = open(rom)) {

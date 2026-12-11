@@ -37,6 +37,7 @@ public final class FireRedStaticRasterHarness {
         put(tiles,1,0,0,1);
         put(tiles,1,1,0,2);
         put(tiles,640,2,3,1);
+        put(tiles,640,0,0,1); // overlap upper and lower at origin
         put(tiles,1023,5,6,1);
         put(tiles,20,7,7,1);
         put(tiles,0,5,6,2); // prove engine tile 0 differs from always-transparent.
@@ -69,7 +70,7 @@ public final class FireRedStaticRasterHarness {
             raster.render(id,out,24,22);
             for(int y=0;y<19;y++) for(int x=0;x<22;x++)
                 if(y<1||y>=17||x<2||x>=18)expect(out[y*22+x]==SENTINEL,"viewport boundary");
-            expect(at(out,0,0)==RED && at(out,1,0)==BLUE,"little-nibble order");
+            expect(at(out,0,0)==WHITE && at(out,1,0)==BLUE,"hardware priority and little-nibble order");
             expect(at(out,15,0)==RED && at(out,14,0)==BLUE,"horizontal flip");
             expect(at(out,0,15)==RED && at(out,1,15)==BLUE,"vertical flip");
             expect(at(out,15,15)==RED && at(out,14,15)==BLUE,"both flips");
@@ -79,7 +80,7 @@ public final class FireRedStaticRasterHarness {
         }
         Arrays.fill(out,SENTINEL); raster.render(1023,out,24,22);
         for(int y=0;y<16;y++) for(int x=0;x<16;x++)
-            expect(at(out,x,y)==(x%8==2 && y%8==3?WHITE:
+            expect(at(out,x,y)==((x%8==2 && y%8==3 || x%8==0 && y%8==0)?WHITE:
                 x%8==5&&y%8==6?BLUE:BLACK),"secondary cell full color pattern");
         noWrite(out,()->raster.render(3,out,24,22),"invalid layer");
         noWrite(out,()->raster.render(4,out,24,22),"unavailable palette, even final descriptor");

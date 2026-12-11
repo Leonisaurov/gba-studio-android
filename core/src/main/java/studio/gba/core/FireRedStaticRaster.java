@@ -75,8 +75,8 @@ public final class FireRedStaticRaster {
             int lower = bank.metatiles[pos + q] & 0xffff;
             int upper = bank.metatiles[pos + 4 + q] & 0xffff;
             int bg3 = type == 0 ? 0x3014 : lower;
-            int bg2 = type == 1 ? 0 : upper;
-            int bg1 = type == 0 ? lower : type == 1 ? upper : 0;
+            int bg2 = type == 0 ? lower : type == 1 ? upper : 0;
+            int bg1 = type == 1 ? 0 : upper;
             int row = offset + (q >>> 1) * 8 * stride + (q & 1) * 8;
             for (int y = 0; y < 8; y++) {
                 for (int x = 0; x < 8; x++) {
