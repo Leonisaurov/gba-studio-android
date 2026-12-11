@@ -32,7 +32,11 @@ final class GbaCCompiler {
         if (sourceFiles == null || sourceFiles.isEmpty()) throw new IllegalArgumentException("Añade un archivo .c al proyecto.");
         boolean hasCode = false;
         for (Map.Entry<String, String> entry : sourceFiles.entrySet()) {
-            validateSourceName(entry.getKey());
+            String filename = entry.getKey();
+            // Only the visual compiler may populate this reserved compilation unit.
+            boolean generatedBlockUnit = project.isCBlocksEnabled()
+                    && "blocks_generated.c".equals(filename) && project.getCFile(filename) == null;
+            if (!generatedBlockUnit) validateSourceName(filename);
             if (entry.getKey().endsWith(".c") && entry.getValue() != null && !entry.getValue().trim().isEmpty()) hasCode = true;
         }
         if (!hasCode) throw new IllegalArgumentException("Escribe código en al menos un archivo .c.");

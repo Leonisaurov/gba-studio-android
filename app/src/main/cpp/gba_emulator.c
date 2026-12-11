@@ -151,7 +151,6 @@ Java_studio_gba_app_NativeGbaEmulator_nativeOpen(JNIEnv* env, jobject self, jbyt
     mCoreLoadForeignConfig(gba->core, &gba->core->config);
     gba->av.audioRateChanged = audioRateChanged;
     gba->av.postAudioFrame = postAudioFrame;
-    gba->core->setAVStream(gba->core, &gba->av);
 
     struct VFile* vf = VFileFromConstMemory(gba->rom, (size_t) romSize);
     if (!vf || !gba->core->loadROM(gba->core, vf)) {
@@ -161,6 +160,8 @@ Java_studio_gba_app_NativeGbaEmulator_nativeOpen(JNIEnv* env, jobject self, jbyt
     }
     gba->core->setVideoBuffer(gba->core, (color_t*) gba->pixels, GBA_WIDTH);
     gba->core->reset(gba->core);
+    /* reset initializes the audio interval read by setAVStream. */
+    gba->core->setAVStream(gba->core, &gba->av);
     return (jlong) (intptr_t) gba;
 }
 
