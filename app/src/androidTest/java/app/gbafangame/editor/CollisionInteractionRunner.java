@@ -3,6 +3,8 @@ package app.gbafangame.editor;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -13,6 +15,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Button;
 import java.io.File;
 import java.io.InputStream;
@@ -73,8 +76,17 @@ public final class CollisionInteractionRunner extends Instrumentation {
         check(block.isEnabled()&&!undo.isEnabled()&&!export.isEnabled(),"undo buttons");
         check(sample(canvas)==initial,"undo did not clear overlay");
         click(block);
+        UiAutomation automation=getUiAutomation();
+        AccessibilityServiceInfo info=automation.getServiceInfo();
+        info.flags|=AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS|
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        automation.setServiceInfo(info);
         click(export);
-        waitFor(()->clickPickerSave(getUiAutomation().getRootInActiveWindow()),"DocumentsUI Save");
+        try {
+            waitFor(()->clickPickerSave(automation),"DocumentsUI Save");
+        } catch(AssertionError timeout) {
+            throw new AssertionError(timeout.getMessage()+"; "+pickerSummary(automation),timeout);
+        }
         waitFor(()->fixture.exports==1&&find(fixture.getWindow().getDecorView(),
             android.widget.TextView.class,"Parche guardado. No se cambió tu ROM.")!=null,"SAF write");
         File patch=File.createTempFile("saf-readback-", ".bps",fixture.getCacheDir());
@@ -96,16 +108,60 @@ public final class CollisionInteractionRunner extends Instrumentation {
         }
     }
 
-    private boolean clickPickerSave(AccessibilityNodeInfo node) {
-        if(node==null||node.getPackageName()==null||
-                !node.getPackageName().toString().endsWith("documentsui"))return false;
+    private static boolean isPicker(AccessibilityNodeInfo node) {
+        if(node==null||node.getPackageName()==null)return false;
+        String pkg=node.getPackageName().toString();
+        return pkg.equals("com.android.documentsui")||pkg.equals("com.google.android.documentsui");
+    }
+
+    private boolean clickPickerSave(UiAutomation automation) {
+        // The soft keyboard may be the active window while the picker remains visible.
+        for(AccessibilityWindowInfo window:automation.getWindows()) {
+            AccessibilityNodeInfo root=window.getRoot();
+            if(isPicker(root)&&clickPickerSaveNode(root))return true;
+        }
+        AccessibilityNodeInfo root=automation.getRootInActiveWindow();
+        return isPicker(root)&&clickPickerSaveNode(root);
+    }
+
+    private boolean clickPickerSaveNode(AccessibilityNodeInfo node) {
+        if(node==null)return false;
         CharSequence label=node.getText();
         String id=node.getViewIdResourceName();
-        if(node.isEnabled()&&node.isClickable()&&(("Save".contentEquals(label==null?"":label))||
-                (id!=null&&id.endsWith(":id/action_menu_save"))))
+        // AOSP SaveFragment uses android.R.id.button1 and the theme may capitalize its text.
+        // Match only an actual button inside a validated system DocumentsUI window.
+        if(node.isEnabled()&&node.isClickable()&&node.isVisibleToUser()&&
+                (("android.widget.Button".contentEquals(
+                    node.getClassName()==null?"":node.getClassName())&&label!=null&&
+                    "save".equalsIgnoreCase(label.toString().trim()))||
+                "android:id/button1".equals(id)||(id!=null&&id.endsWith(":id/action_menu_save"))))
             return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        for(int i=0;i<node.getChildCount();i++)if(clickPickerSave(node.getChild(i)))return true;
+        for(int i=0;i<node.getChildCount();i++)if(clickPickerSaveNode(node.getChild(i)))return true;
         return false;
+    }
+
+    private String pickerSummary(UiAutomation automation) {
+        StringBuilder out=new StringBuilder("windows=");
+        AccessibilityNodeInfo active=automation.getRootInActiveWindow();
+        out.append("active:").append(active==null?"none":active.getPackageName()).append(';');
+        for(AccessibilityWindowInfo window:automation.getWindows()) {
+            AccessibilityNodeInfo root=window.getRoot();
+            if(root==null)continue;
+            out.append(' ').append(root.getPackageName()).append('/').append(window.getType());
+            if(isPicker(root))summarizePicker(root,out,new int[]{80});
+        }
+        return out.toString();
+    }
+
+    private void summarizePicker(AccessibilityNodeInfo node,StringBuilder out,int[] remaining) {
+        if(node==null||remaining[0]--<=0)return;
+        String id=node.getViewIdResourceName();
+        if(id!=null||node.isClickable())
+            out.append(" [").append(id).append('/').append(node.getClassName())
+               .append(" enabled=").append(node.isEnabled()).append(" visible=")
+               .append(node.isVisibleToUser()).append(']');
+        for(int i=0;i<node.getChildCount()&&remaining[0]>0;i++)
+            summarizePicker(node.getChild(i),out,remaining);
     }
 
     private static <T extends View> T find(View view,Class<T> type,String label) {
