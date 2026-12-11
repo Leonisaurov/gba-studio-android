@@ -1019,12 +1019,24 @@ public final class GbaRomExporter {
         }
     }
 
+    /** Optional Android asset fallback for packagers that omit JVM resources. */
+    public interface BundledEngineSource { InputStream open() throws IOException; }
+    private static volatile BundledEngineSource bundledEngine;
+    public static void setBundledEngineSource(BundledEngineSource source) { bundledEngine = source; }
+
+    private static InputStream openEngine() throws IOException {
+        InputStream resource = GbaRomExporter.class.getResourceAsStream("/studio/gba/core/gba-engine.bin");
+        if (resource != null) return resource;
+        BundledEngineSource fallback = bundledEngine;
+        return fallback == null ? null : fallback.open();
+    }
+
     private static byte[] loadEngine() {
         byte[] loaded = engine;
         if (loaded != null) return loaded;
         synchronized (GbaRomExporter.class) {
             if (engine != null) return engine;
-            try (InputStream input = GbaRomExporter.class.getResourceAsStream("/studio/gba/core/gba-engine.bin")) {
+            try (InputStream input = openEngine()) {
                 if (input == null) throw new IllegalStateException("Falta el runtime GBA. Ejecuta tools/build-gba-engine.sh.");
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buffer = new byte[4096];

@@ -1,0 +1,259 @@
+package app.gbafangame.editor;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputFilter;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import studio.gba.core.GbaCodeInspector;
+import java.io.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class EditorActivity extends Activity {
+    private static final int OPEN=10, SAVE=11;
+    private static final long ROM_LIMIT=32L*1024*1024;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private File original, pendingPatch;
+    private Uri selectedRom;
+    private List<FangameEditor.Species> species=Collections.emptyList();
+    private TextView status;
+    private Spinner chooser;
+    private EditText name;
+    private Button open, export, code;
+    private boolean busy;
+    private volatile boolean closed;
+
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private TextView text(String value,int size){
+        TextView v=new TextView(this); v.setText(value); v.setTextSize(size);
+        v.setTextColor(Color.rgb(250,242,224)); return v;
+    }
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20),dp(20),dp(20),dp(24));
+        ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true);
+        scroll.addView(panel);
+        if(Build.VERSION.SDK_INT>=30){
+            scroll.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets bars=insets.getInsets(
+                    WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
+            scroll.requestApplyInsets();
+        }else scroll.setFitsSystemWindows(true);
+        setContentView(scroll);
+        Button back=new Button(this); back.setText("‹  GBA Studio");
+        back.setOnClickListener(v->finish()); panel.addView(back);
+        panel.addView(text("Editar una ROM",28));
+        panel.addView(text("Edita tu copia y guarda solo el parche.",16));
+        open=new Button(this); open.setText("Abrir ROM"); panel.addView(open);
+        status=text("Selecciona un archivo .gba",15);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); panel.addView(status);
+        chooser=new Spinner(this); chooser.setContentDescription("Especie a editar"); panel.addView(chooser);
+        name=new EditText(this); name.setSingleLine(true); name.setHint("Nuevo nombre");
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(10)}); panel.addView(name);
+        export=new Button(this); export.setText("Exportar parche BPS"); panel.addView(export);
+        code=new Button(this); code.setText("Ver código ARM/Thumb"); panel.addView(code);
+        code.setOnClickListener(v->showCode());
+        open.setOnClickListener(v->select(Intent.ACTION_OPEN_DOCUMENT,OPEN));
+        export.setOnClickListener(v->makePatch());
+        controls(false);
+        if(state==null)select(Intent.ACTION_OPEN_DOCUMENT,OPEN);
+    }
+    private void controls(boolean running){
+        busy=running; boolean ready=!species.isEmpty();
+        open.setEnabled(!running); chooser.setEnabled(ready&&!running);
+        name.setEnabled(ready&&!running); export.setEnabled(ready&&!running);
+        code.setEnabled(original!=null&&!running);
+        code.setVisibility(original!=null?View.VISIBLE:View.GONE);
+        chooser.setVisibility(ready?View.VISIBLE:View.GONE);
+        name.setVisibility(ready?View.VISIBLE:View.GONE);
+        export.setVisibility(ready?View.VISIBLE:View.GONE);
+    }
+    private void select(String action,int request){
+        Intent intent=new Intent(action).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);
+        if(request==OPEN) intent.setType("*/*");
+        else intent.putExtra(Intent.EXTRA_TITLE,"mi-fangame.bps");
+        try{startActivityForResult(intent,request);}
+        catch(android.content.ActivityNotFoundException unavailable){
+            drop(pendingPatch); pendingPatch=null; controls(false); status.setText("No hay un selector de archivos disponible.");
+        }
+    }
+    @Override public void onActivityResult(int request,int outcome,Intent data){
+        super.onActivityResult(request,outcome,data);
+        Uri uri=data==null?null:data.getData();
+        if(request==OPEN && outcome==RESULT_OK && uri!=null && !busy){openRom(uri);return;}
+        if(request!=SAVE || pendingPatch==null)return;
+        File file=pendingPatch; pendingPatch=null;
+        if(outcome!=RESULT_OK || uri==null){drop(file);controls(false);return;}
+        if(sameDocument(selectedRom,uri)){
+            drop(file);controls(false);status.setText("El destino no puede ser la ROM original.");return;
+        }
+        status.setText("Guardando el parche…");
+        worker.execute(()->{
+            String message;
+            try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                if(out==null)throw new IOException("el destino no está disponible");
+                copy(in,out,ROM_LIMIT+4096L);
+                message="Parche guardado. No se cambió tu ROM.";
+            }catch(IOException|SecurityException problem){message=error("No se guardó el parche",problem);}
+            finally{drop(file);}
+            final String result=message;
+            runOnUiThread(()->{if(!closed){controls(false);status.setText(result);}});
+        });
+    }
+    private void openRom(Uri uri){
+        drop(original); original=null; selectedRom=null; species=Collections.emptyList(); name.setText("");
+        controls(true);status.setText("Leyendo la ROM…");
+        worker.execute(()->{
+            File local=null;
+            try{
+                local=File.createTempFile("base-",".gba",getCacheDir());
+                try(InputStream in=getContentResolver().openInputStream(uri); OutputStream out=new FileOutputStream(local)){
+                    if(in==null)throw new IOException("no se pudo abrir el archivo");
+                    copy(in,out,ROM_LIMIT);
+                }
+                FangameEditor.Inspection meta=FangameEditor.inspect(local);
+                final boolean readable=meta.supported||FangameEditor.validGbaHeader(local);
+                final File staged=local; local=null;
+                runOnUiThread(()->{
+                    if(closed){drop(staged);return;}
+                    if(readable){original=staged;selectedRom=uri;species=meta.species;}
+                    else drop(staged);
+                    ArrayList<String> rows=new ArrayList<>();
+                    for(FangameEditor.Species entry:species)rows.add(entry.name+"  ·  "+entry.id);
+                    ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,rows);
+                    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);chooser.setAdapter(adapter);
+                    status.setText(meta.supported?meta.title+" · "+meta.gameCode+" · Rev. "+meta.revision:
+                        meta.title+" · "+meta.reason);
+                    controls(false);
+                });
+            }catch(IOException|SecurityException problem){
+                String message=error("No se abrió la ROM",problem);
+                runOnUiThread(()->{if(!closed){status.setText(message);controls(false);}});
+            }finally{drop(local);}
+        });
+    }
+    private void showCode(){
+        File base=original;
+        if(base==null||busy)return;
+        LinearLayout section=new LinearLayout(this);
+        section.setOrientation(LinearLayout.VERTICAL);
+        section.setPadding(dp(18),dp(8),dp(18),dp(4));
+        section.addView(text("Solo lectura · no identifica qué bytes ejecuta el juego.",14));
+        EditText address=new EditText(this);
+        address.setSingleLine(true); address.setText("08000000");
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        address.setHint("Dirección GBA en hexadecimal"); section.addView(address);
+        Spinner mode=new Spinner(this);
+        ArrayAdapter<String> modes=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"ARM","Thumb"});
+        modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);mode.setAdapter(modes);
+        section.addView(mode);
+        ScrollView scroll=new ScrollView(this);
+        TextView listing=text("",13); listing.setTypeface(Typeface.MONOSPACE); listing.setTextIsSelectable(true);
+        scroll.addView(listing); section.addView(scroll,new LinearLayout.LayoutParams(-1,dp(236)));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Código de la ROM")
+                .setView(section).setNegativeButton("Cerrar",null).setPositiveButton("Ir",null).create();
+        Runnable load=()->{
+            final int pc;
+            try{
+                String given=address.getText().toString().trim().replaceFirst("^(0x|0X)","");
+                if(!given.matches("[0-9a-fA-F]{1,8}"))throw new IllegalArgumentException();
+                pc=Integer.parseUnsignedInt(given,16);
+            }catch(IllegalArgumentException invalid){address.setError("Usa una dirección como 08000000.");return;}
+            GbaCodeInspector.Mode selected=mode.getSelectedItemPosition()==0?GbaCodeInspector.Mode.ARM:GbaCodeInspector.Mode.THUMB;
+            final Button go=dialog.getButton(AlertDialog.BUTTON_POSITIVE);go.setEnabled(false);
+            listing.setText("Leyendo…");
+            worker.execute(()->{
+                String output;
+                try{
+                    StringBuilder rows=new StringBuilder();
+                    for(GbaCodeInspector.Row line:GbaCodeInspector.inspect(base,pc,selected,24)){
+                        rows.append(String.format(Locale.ROOT,"%08X  %s %s",line.address,line.mnemonic,line.operands));
+                        if(line.targetAddress!=null&&!line.targetInRom)rows.append("  [fuera de ROM]");
+                        rows.append((char)10);
+                    }
+                    output=rows.toString();
+                } catch(IOException|IllegalArgumentException problem){output=error("No se leyó esa dirección",problem);}
+                final String result=output;
+                runOnUiThread(()->{if(!closed&&dialog.isShowing()){listing.setText(result);go.setEnabled(true);}});
+            });
+        };
+        dialog.setOnShowListener(unused->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->load.run());load.run();});
+        dialog.show();
+    }
+
+    private void makePatch(){
+        int selected=chooser.getSelectedItemPosition();
+        if(busy||original==null||selected<0||selected>=species.size())return;
+        String wanted=name.getText().toString().trim();
+        if(wanted.isEmpty()){name.setError("Escribe un nombre.");return;}
+        final File base=original; final int id=species.get(selected).id;
+        controls(true);status.setText("Generando y verificando el parche…");
+        worker.execute(()->{
+            File staged=null;
+            try {
+                staged=File.createTempFile("export-",".bps",getCacheDir());
+                FangameEditor.exportSpeciesRename(base,id,wanted,staged);
+                final File patch=staged; staged=null;
+                runOnUiThread(()->{
+                    if(closed){drop(patch);return;}
+                    pendingPatch=patch;
+                    select(Intent.ACTION_CREATE_DOCUMENT,SAVE);
+                });
+            }catch(IOException|IllegalArgumentException problem){
+                String message=error("No se pudo crear el parche",problem);
+                runOnUiThread(()->{if(!closed){status.setText(message);controls(false);}});
+            }finally{drop(staged);}
+        });
+    }
+    private static boolean sameDocument(Uri base,Uri output){
+        if(base==null)return false;
+        if(base.equals(output))return true;
+        if(!java.util.Objects.equals(base.getAuthority(),output.getAuthority()))return false;
+        try{
+            return android.provider.DocumentsContract.getDocumentId(base)
+                .equals(android.provider.DocumentsContract.getDocumentId(output));
+        }catch(IllegalArgumentException nonDocument){return false;}
+    }
+    private static void copy(InputStream in,OutputStream out,long limit)throws IOException{
+        byte[] buffer=new byte[64*1024];
+        long written=0;
+        for(int n;(n=in.read(buffer))!=-1;){
+            if(n==0)throw new IOException("lectura incompleta");
+            if(n>limit-written)throw new IOException("archivo demasiado grande");
+            out.write(buffer,0,n);written+=n;
+        }
+    }
+    private static String error(String action,Exception ex){
+        String message=ex.getMessage();return message==null?action:action+": "+message;
+    }
+    private static void drop(File file){if(file!=null)file.delete();}
+    @Override public void onDestroy(){
+        closed=true;
+        final File base=original,patch=pendingPatch;
+        worker.execute(()->{drop(base);drop(patch);});
+        worker.shutdown(); super.onDestroy();
+    }
+}

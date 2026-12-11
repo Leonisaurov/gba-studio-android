@@ -1,5 +1,7 @@
 package studio.gba.app;
 
+import app.gbafangame.editor.EditorActivity;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -109,8 +111,10 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         project = null;
         currentSceneId = "";
+        android.content.res.AssetManager studioAssets = getApplicationContext().getAssets();
+        GbaRomExporter.setBundledEngineSource(() -> studioAssets.open("studio-engine/gba-engine.bin"));
         showDashboard();
-        UpdateChecker.check(this, BuildConfig.VERSION_NAME);
+        if (!getPackageName().endsWith(".romqa")) UpdateChecker.check(this, BuildConfig.VERSION_NAME);
     }
 
     @Override protected void onDestroy() {
@@ -188,6 +192,9 @@ public final class MainActivity extends Activity {
         TextView create = actionButton("＋  Crear juego vacío", true);
         create.setOnClickListener(v -> createProject());
         content.addView(create, spaced(0, 0, 0, 8));
+        TextView openRom = actionButton("Abrir ROM (.gba)", false);
+        openRom.setOnClickListener(v -> startActivity(new Intent(this, EditorActivity.class)));
+        content.addView(openRom, spaced(0, 0, 0, 12));
         TextView templates = actionButton("Ver plantillas de género", false);
         templates.setOnClickListener(v -> showTemplateGallery());
         content.addView(templates, spaced(0, 0, 0, 8));

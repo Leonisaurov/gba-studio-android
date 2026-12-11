@@ -2,6 +2,22 @@
 
 Editor Android en español para crear juegos originales de Game Boy Advance. Un proyecto vacío abre una escena vacía; las plantillas de género son opcionales. **Explorar proyectos de ejemplo** ofrece 14 proyectos completos y editables de mapas grandes, física, arte animado, tablas, combate, eventos, código C, bloques, depuración, ventanas, audio y SRAM. Cada uno abre como una copia independiente. Los proyectos se guardan como `.gba-project` y se pueden volver a abrir en la app.
 
+## Abrir una ROM existente
+
+El inicio distingue **Crear juego vacío**, **Abrir archivo de proyecto**
+y **Abrir ROM (.gba)**. El último abre el modo de fangames en el mismo
+GBA Studio. No convierte una ROM a un archivo de proyecto ni reemplaza el
+compilador C o el editor de bloques.
+
+El primer perfil permite cambiar un nombre de especie de Pokémon FireRed
+en inglés, revisión 1, y guardar un parche BPS. Solo se habilita la edición tras
+verificar la revisión completa; no se sobrescribe la ROM. El parche se
+reaplica localmente antes de ofrecer Guardar. No incluye ROMs, parches
+comerciales ni permisos adicionales. **Ver código ARM/Thumb** es un visor
+estático en solo lectura: muestra instrucciones reconocidas y destinos
+directos, sin ejecutar ni asumir que cada byte sea una instrucción. Aún no
+edita mapas o eventos ni reconstruye C original.
+
 ## Exportar y probar
 
 **Probar** compila el proyecto en ese momento y entrega los mismos bytes `.gba` al núcleo nativo mGBA que incluye la app. mGBA ejecuta el programa ARM7TDMI real de la ROM, recibe los botones GBA y devuelve imagen y audio emulados. No se usa una escena simulada aparte para la prueba.
@@ -70,3 +86,20 @@ Los archivos de licencia de mGBA y TinyCC se incluyen en `app/src/main/assets/li
 ## Referencia
 
 Se usó GBA2APK como referencia de alto nivel para la relación entre una app Android, un núcleo nativo y una imagen de juego. Su código, ROM, recursos y assets no se incorporaron. El runtime general de GBA Studio está hecho para proyectos originales y no parte de una ROM Pokémon.
+
+### APKC: prueba conjunta, sin reemplazar tu instalación
+
+La rama de integración permite empaquetar GBA Studio y Abrir ROM con APKC
+a partir del APK oficial exacto v0.47.0. La compilación JVM/DEX, recursos y
+manifest se rehacen; las tres bibliotecas nativas son las del mismo árbol de
+código, comprobadas byte por byte. El perfil de pruebas usa un ID y clave
+separados, no incluye red y no actualiza la app pública.
+
+```sh
+./harnesses/run-fangame-harness.sh
+./harnesses/run-gba-code-inspector-harness.sh
+./tools/build-rom-editor-apkc-qa.sh
+```
+
+El tercer comando requiere `STUDIO_REFERENCE_APK`, `ANDROID_HOME` y los
+parámetros `STUDIO_QA_KEYSTORE`, `STUDIO_QA_KEY_ALIAS`, `STUDIO_QA_KEY_PASS`.

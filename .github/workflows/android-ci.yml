@@ -25,6 +25,10 @@ jobs:
         run: ./tools/build-gba-engine.sh
       - name: Run Java harnesses
         run: ./harnesses/run-harnesses.sh
+      - name: Check the ROM editor and ARM/Thumb viewer
+        run: |
+          ./harnesses/run-fangame-harness.sh
+          ./harnesses/run-gba-code-inspector-harness.sh
       - name: Run exported ROM in mGBA
         run: ./harnesses/run-mgba-rom-harness.sh
       - name: Build Android APK
