@@ -14,6 +14,7 @@ android {
     defaultConfig {
         applicationId 'studio.gba.app'
         minSdk 26
+        testInstrumentationRunner "app.gbafangame.editor.CollisionInteractionRunner"
         targetSdk 35
         versionCode 49
         versionName '0.49.0'
