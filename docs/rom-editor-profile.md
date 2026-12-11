@@ -1,4 +1,4 @@
-# Rojo Fuego: mapa auditado del editor de nombres
+# Rojo Fuego: perfil del editor de ROM
 
 Perfil soportado: **Pokémon Rojo Fuego USA, revisión 1**; código BPRE,
 ROM de 16 MiB, revisión de cabecera 1 y SHA-1 completo publicado para la
@@ -40,7 +40,7 @@ no ROM, table bytes or private material are required by this documentation.
 Studio's common canvas can display the literal geometry of the bedroom on
 2F in Pallet Town for the exact English FireRed Rev 1 fingerprint above.
 This is a 12×9 layout with 16px metatiles, one warp and three background
-events. Editing is not enabled.
+events. Only the explicit collision edit below is enabled.
 
 For this one profile a local reference build of pret at
 [ce6406d](https://github.com/pret/pokefirered/tree/ce6406d8c2eaf46d543c8a2606de0c3cb1951982)
@@ -52,9 +52,33 @@ imported the authorized ROM and verified the dimensions and event markers
 against the pinned source. The app does not ship the ROM bytes or use
 search heuristics to enable other revisions.
 
-The optional static preview uses the same read-only canvas and keeps event
+The optional static preview uses the same canvas and keeps event
 markers and cell inspection. Unsupported raster data falls back to the
 structural view. The preview depicts only the room's static background, not
 sprites, camera movement or a live game frame. The Android build and host
 harness use generated fixtures only; the independent mGBA comparison used a
 local cartridge copy and did not store or upload game images.
+
+### Experimental collision edit (one cell)
+
+The typed export proves one action for the exact profiled bedroom: set the
+collision field from clear to blocked at cell (8, 7), using the original
+coordinate and raw cell value. No graphic, elevation, or event is edited.
+In **Editar una ROM → Vista previa del mapa**, tap (8, 7), then
+**Bloquear paso**. The colored overlay is a draft; **Deshacer** clears it.
+**Exportar BPS** reauthenticates the staged original, confirms the cell and
+writes only the BPS through Android's document picker. This is not a general
+map editor: other cells, ROM variants, graphics, scripts and events are not
+editable. Exporting this collision does not combine it with a species rename.
+
+The synthetic map harness checks both relocated layouts and refuses stale
+cells, event locations, invalid geometry, and occupied collision fields.
+Run `harnesses/run-fangame-harness.sh /path/to/authorized-rev1.gba` locally
+for the optional exact-cart check. It verifies that replay changes one bit,
+refuses an output alias, and removes all temporary files. Do not supply a
+commercial cartridge to hosted CI.
+
+The Android API 35 interaction lab exercised the shared canvas, undo and the
+system file picker with generated data only (GitHub Actions 48755023587).
+That lab verified a BPS read back from the picker; it did not claim retail
+Android gameplay. The release build does not include its fixture activity.

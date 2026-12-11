@@ -89,6 +89,60 @@ public final class FireRedMapReader {
         }
     }
 
+    public static final class CollisionEdit {
+        public final long offset;
+        public final int original, replacement;
+
+        private CollisionEdit(long offset, int original) {
+            this.offset=offset;
+            this.original=original;
+            this.replacement=original|0x0400;
+        }
+    }
+
+    /** A UI hint, not authorization: export rechecks the original ROM and selected bytes. */
+    public static boolean canPreviewBedroomCollision(RomMapView map, RomMapView.Cell cell) {
+        if(map.width!=12||map.height!=9||cell.x!=8||cell.y!=7||!cell.defined||cell.collision!=0)
+            return false;
+        for(RomMapView.Overlay overlay:map.overlays)
+            if(overlay.inMap&&overlay.x==cell.x&&overlay.y==cell.y)return false;
+        return true;
+    }
+
+    /** A provisional single-cell edit for the exact original layout; never writes input. */
+    public static CollisionEdit planBedroomCollision(File rom, int x, int y, int seenRaw) throws IOException {
+        try (RandomAccessFile file=open(rom)) {
+            if(!exactRev1(file)) throw new IOException("Se requiere Rojo Fuego USA revisión 1 sin modificar.");
+            RomMapView map=decode(file,PALLET_BEDROOM,"Pueblo Paleta · Habitación 2F");
+            // Only the interior cell selected for the first movement proof.
+            // A broader map-edit policy should prove it preserves reachable exits.
+            if(map.width!=12||map.height!=9||x!=8||y!=7)
+                throw new IOException("La celda está fuera de la zona experimental.");
+            return prepareCollision(file,map,0x082d536cL,x,y,seenRaw);
+        }
+    }
+
+    static CollisionEdit prepareCollision(RandomAccessFile file,RomMapView map,long layoutAddress,
+                                         int x,int y,int seenRaw) throws IOException {
+        if(x<0||y<0||x>=map.width||y>=map.height)throw new IOException("Celda fuera del mapa.");
+        RomMapView.Cell cell=map.cell(x,y);
+        if(!cell.defined||cell.raw!=seenRaw||cell.collision!=0)
+            throw new IOException("No coincide la celda seleccionada o ya tiene colisión.");
+        for(RomMapView.Overlay overlay:map.overlays){
+            if(overlay.inMap&&overlay.x==x&&overlay.y==y)
+                throw new IOException("No se puede modificar una celda con eventos.");
+        }
+        List<Span> used = new ArrayList<>(2);
+        byte[] layout=read(file,file.length(),layoutAddress,MAP_LAYOUT,4,used,"disposición");
+        if(u32(layout,0)!=map.width||u32(layout,4)!=map.height)
+            throw new IOException("Cambió la geometría del mapa.");
+        long grid=u32(layout,12);
+        byte[] data=read(file,file.length(),grid,2*map.width*map.height,2,used,"cuadrícula");
+        int index=2*(y*map.width+x);
+        if(u16(data,index)!=seenRaw)throw new IOException("Cambió la celda en la cuadrícula.");
+        return new CollisionEdit(grid-BASE+index,seenRaw);
+    }
+
     // Host harness entry point for synthetic layouts, absent from normal cartridge admission.
     static RomMapView readSchema(File rom, long mapHeaderAddress, String label) throws IOException {
         try (RandomAccessFile file = open(rom)) {

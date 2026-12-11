@@ -188,6 +188,55 @@ public final class FireRedMapReaderHarness {
                "BACKGROUND:1,1", "BACKGROUND:11,1")), "retail events match pinned decomp");
     }
 
+    private static void collision(File f,Fixture fixture) throws IOException {
+        Files.write(f.toPath(),fixture.rom);
+        RomMapView map=FireRedMapReader.readSchema(f,BASE+fixture.header,"Synthetic");
+        long layout=BASE+fixture.layout;
+        try(RandomAccessFile raf=new RandomAccessFile(f,"r")){
+            int raw=map.cell(4,5).raw;
+            FireRedMapReader.CollisionEdit e=FireRedMapReader.prepareCollision(raf,map,layout,4,5,raw);
+            expect(e.offset==fixture.grid+2L*(5*fixture.w+4) && (e.replacement^e.original)==0x0400,
+                    "single collision bit and structural offset");
+            for(int[] bad:new int[][]{{4,5,raw^1},{-1,0,0},{0,0,0x03ff},
+                {5,0,map.cell(5,0).raw},{2,1,map.cell(2,1).raw},{3,4,map.cell(3,4).raw},
+                {5,6,map.cell(5,6).raw},{7,2,map.cell(7,2).raw}}){
+                try{FireRedMapReader.prepareCollision(raf,map,layout,bad[0],bad[1],bad[2]);
+                    throw new AssertionError("ineligible collision edit accepted");}
+                catch(IOException expected){checks++;}
+            }
+        }
+        expect(Arrays.equals(Files.readAllBytes(f.toPath()),fixture.rom),"planning does not write the ROM");
+    }
+
+    private static void draft(File file,Fixture fixture) throws IOException {
+        Files.write(file.toPath(),fixture.rom);
+        RomMapView map=FireRedMapReader.readSchema(file,BASE+fixture.header,"Synthetic");
+        BedroomCollisionDraft ui=new BedroomCollisionDraft(map);
+        expect(!ui.canBlock()&&ui.pending()==null,"initial dialog cannot export");
+        ui.select(map.cell(7,7));ui.block();
+        expect(ui.pending()==null,"another cell cannot be edited");
+        ui.select(map.cell(8,7));
+        expect(ui.canBlock(),"verified coordinate can be staged");
+        ui.block();
+        expect(!ui.canBlock()&&ui.pending()==map.cell(8,7),"export gated by explicit staging");
+        ui.select(map.cell(10,2));ui.block();
+        expect(ui.pending()==map.cell(8,7),"inspection cannot replace the staged edit");
+        ui.undo();
+        expect(ui.pending()==null&&!ui.canBlock(),"undo removes overlay and export authorization");
+        ui.select(map.cell(8,7));ui.block();
+        try(RandomAccessFile rom=new RandomAccessFile(file,"r")){
+            RomMapView.Cell exported=ui.pending();
+            FireRedMapReader.CollisionEdit plan=FireRedMapReader.prepareCollision(
+                rom,map,BASE+fixture.layout,exported.x,exported.y,exported.raw);
+            expect((plan.original^plan.replacement)==0x0400,"stage reaches typed edit unchanged");
+        }
+        try {
+            FireRedMapReader.planBedroomCollision(file,8,7,ui.pending().raw);
+            throw new AssertionError("production accepted synthetic map");
+        } catch(IOException expected) { checks++; }
+        expect(Arrays.equals(fixture.rom,Files.readAllBytes(file.toPath())),"draft never writes source");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
@@ -200,6 +249,9 @@ public final class FireRedMapReaderHarness {
             negatives(file, shapeA);
             negatives(file, shapeB);
             profileRefusal(file, shapeB);
+            collision(file,shapeA);
+            collision(file,shapeB);
+            draft(file,shapeA);
         } finally {
             Files.deleteIfExists(file.toPath());
         }

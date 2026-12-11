@@ -75,6 +75,13 @@ public final class PixelCanvasView extends View {
         invalidate();
     }
 
+    private RomMapView.Cell romCollisionPreview;
+
+    public void setRomCollisionPreview(RomMapView.Cell cell) {
+        romCollisionPreview=romMap==null?null:cell;
+        invalidate();
+    }
+
     /** Read-only preview; never routes ROM touches to the editable scene. */
     public void setRomMap(RomMapView map, Bitmap background, CellSelection selection) {
         scene = null;
@@ -82,6 +89,7 @@ public final class PixelCanvasView extends View {
         listener = null;
         cameraX = cameraY = 0;
         romMap = java.util.Objects.requireNonNull(map);
+        romCollisionPreview = null;
         romSelection = selection;
         romBackground = background;
         setContentDescription((background == null ? "Mapa de estructura: " : "Vista previa del fondo: ") + map.label);
@@ -147,6 +155,12 @@ public final class PixelCanvasView extends View {
                 cell.collision == 0 ? android.graphics.Color.rgb(tone, tone+16, tone+30) : 0xFF715553);
             float l = viewport.logicalX(x * viewport.cellPixels), t = viewport.logicalY(y * viewport.cellPixels);
             canvas.drawRect(l, t, l+edge, t+edge, paint);
+        }
+        if (romCollisionPreview != null) {
+            float l=viewport.logicalX(romCollisionPreview.x * viewport.cellPixels);
+            float t=viewport.logicalY(romCollisionPreview.y * viewport.cellPixels);
+            paint.setColor(0xB2FF704A);
+            canvas.drawRect(l,t,l+edge,t+edge,paint);
         }
         for (RomMapView.Overlay mark : romMap.overlays) {
             if (!mark.inMap) continue;

@@ -1,5 +1,7 @@
 package app.gbafangame.editor;
 
+import studio.gba.core.FireRedMapReader;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -93,6 +95,20 @@ public final class FangameEditor {
     static void exportSpeciesRename(File original,int speciesId,String newName,File output,Profile profile)throws IOException{
         if(!profile.editable(speciesId))throw new IOException("La especie no es editable en esta ROM");
         byte[] name=encode(newName);
+        exportEdit(original,output,profile,profile.row(speciesId),name,null);
+    }
+
+    public static void exportBedroomCollision(File original,int x,int y,int seenRaw,File output) throws IOException {
+        FireRedMapReader.CollisionEdit edit=FireRedMapReader.planBedroomCollision(original,x,y,seenRaw);
+        byte[] replacement={(byte)edit.replacement,(byte)(edit.replacement>>>8)};
+        byte[] expected={(byte)edit.original,(byte)(edit.original>>>8)};
+        exportEdit(original,output,FIRE_RED,edit.offset,replacement,expected);
+    }
+
+    private static void exportEdit(File original,File output,Profile profile,long offset,
+                                   byte[] replacement,byte[] expectedBefore) throws IOException {
+        if(replacement.length<1||replacement.length>NAME||offset<HEADER||offset>profile.size-replacement.length)
+            throw new IOException("La edición está fuera del perfil de la ROM");
         Path source=original.toPath(),dest=output.toPath().toAbsolutePath().normalize();
         if(original.getCanonicalFile().equals(output.getCanonicalFile()) ||
                 (Files.exists(dest)&&Files.isSameFile(source,dest)))
@@ -103,13 +119,14 @@ public final class FangameEditor {
             byte[] h=header(rom);
             String reason=match(rom,profile,h);
             if(reason!=null)throw new IOException(reason);
-            long offset=profile.row(speciesId);
-            byte[] before=new byte[NAME];
+            byte[] before=new byte[replacement.length];
             rom.seek(offset);
             rom.readFully(before);
-            if(decode(before).equals(decode(name)))throw new IOException("La especie ya tiene ese nombre");
+            if(expectedBefore==null){
+                if(decode(before).equals(decode(replacement)))throw new IOException("La especie ya tiene ese nombre");
+            }else if(!MessageDigest.isEqual(expectedBefore,before))throw new IOException("Cambió la celda seleccionada");
             patch=Files.createTempFile(dest.getParent(),".fangame-patch-",".part");
-            byte[] expected=writePatch(rom,offset,name,profile,patch);
+            byte[] expected=writePatch(rom,offset,replacement,profile,patch);
             replay=Files.createTempFile(dest.getParent(),".fangame-replay-",".part");
             BpsPatch.apply(original,patch.toFile(),replay.toFile());
             if(Files.size(replay)!=profile.size||!MessageDigest.isEqual(expected,sha256(replay)))
@@ -166,7 +183,7 @@ public final class FangameEditor {
             int n=(int)Math.min(block.length,profile.size-offset);
             rom.readFully(block,0,n);
             sourceCrc.update(block,0,n);sourceHash.update(block,0,n);
-            long from=Math.max(edit,offset),to=Math.min(edit+NAME,offset+n);
+            long from=Math.max(edit,offset),to=Math.min(edit+name.length,offset+n);
             if(from<to)System.arraycopy(name,(int)(from-edit),block,(int)(from-offset),(int)(to-from));
             targetCrc.update(block,0,n);targetHash.update(block,0,n);
             offset+=n;
@@ -177,8 +194,8 @@ public final class FangameEditor {
             out.write("BPS1".getBytes(StandardCharsets.US_ASCII));
             writeNumber(out,profile.size);writeNumber(out,profile.size);writeNumber(out,0);
             sourceRead(out,edit);
-            writeNumber(out,((NAME-1L)<<2)|1);out.write(name);
-            sourceRead(out,profile.size-edit-NAME);
+            writeNumber(out,((name.length-1L)<<2)|1);out.write(name);
+            sourceRead(out,profile.size-edit-name.length);
             writeCrc(out,sourceCrc.getValue());writeCrc(out,targetCrc.getValue());
             writeCrc(out,patchCrc.getValue());
         }
