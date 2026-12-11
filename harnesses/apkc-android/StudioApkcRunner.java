@@ -64,6 +64,18 @@ public final class StudioApkcRunner extends Instrumentation {
 
         for (String id : new String[]{"c-multifile", "c-blocks"}) {
             Object submission = example.invoke(null, id, "APKC " + id);
+            if ("c-blocks".equals(id)) {
+                Method put = method(project, "setCFile", String.class, String.class);
+                for (String reserved : new String[]{"blocks_generated.c", "BLOCKS_GENERATED.c"}) {
+                    try {
+                        put.invoke(submission, reserved, "void game_main(void) {}");
+                        throw new AssertionError("accepted user-owned compiled-block name");
+                    } catch (java.lang.reflect.InvocationTargetException expected) {
+                        require(expected.getCause() instanceof IllegalArgumentException,
+                                "unexpected reserved-name result");
+                    }
+                }
+            }
             android.util.Log.i("StudioApkcQA", "compile " + id);
             byte[] rom = (byte[])editorCompile.invoke(activity, submission);
             require(rom != null && rom.length >= 0xc0 && (rom[0xb2] & 255) == 0x96,

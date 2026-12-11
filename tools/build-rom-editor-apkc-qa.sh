@@ -20,6 +20,21 @@ dst="$(mktemp -d "$PWD/build/studio-romqa.XXXXXX")"
 mkdir -p "$dst"/{src,res,assets/studio-engine}
 cp -a app/src/main/java/. "$dst/src/"
 cp -a core/src/main/java/. "$dst/src/"
+# The visual editor reserves this name for users, but emits it internally.
+# Exercise the fix only in the isolated copy; keep release source intact.
+python3 - "$dst/src/studio/gba/app/GbaCCompiler.java" <<'PY_BLOCKS'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+old = "            validateSourceName(entry.getKey());"
+new = """            boolean generatedBlockUnit = project.isCBlocksEnabled()
+                    && "blocks_generated.c".equals(entry.getKey())
+                    && project.getCFile(entry.getKey()) == null;
+            if (!generatedBlockUnit) validateSourceName(entry.getKey());"""
+assert s.count(old) == 1
+p.write_text(s.replace(old, new))
+PY_BLOCKS
 cp -a app/src/main/res/. "$dst/res/"
 cp -a app/src/main/assets/. "$dst/assets/"
 cp core/src/main/resources/studio/gba/core/gba-engine.bin "$dst/assets/studio-engine/"
