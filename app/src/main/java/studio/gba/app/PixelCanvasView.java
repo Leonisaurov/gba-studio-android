@@ -1,7 +1,9 @@
 package studio.gba.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.RectF;
 import android.graphics.Paint;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -31,6 +33,8 @@ public final class PixelCanvasView extends View {
     public interface CellSelection { void selected(RomMapView.Cell cell); }
     private RomMapView romMap;
     private CellSelection romSelection;
+    private Bitmap romBackground;
+    private final RectF romBackgroundBounds = new RectF();
     private GameScene scene;
     private GameProject project;
     private String selectedId;
@@ -61,6 +65,7 @@ public final class PixelCanvasView extends View {
                   int cameraX, int cameraY) {
         this.romMap = null;
         this.romSelection = null;
+        this.romBackground = null;
         this.scene = scene;
         this.project = project;
         this.selectedId = selectedId;
@@ -70,15 +75,16 @@ public final class PixelCanvasView extends View {
         invalidate();
     }
 
-    /** Displays structure only; never routes ROM touches to the editable scene. */
-    public void setRomMap(RomMapView map, CellSelection selection) {
+    /** Read-only preview; never routes ROM touches to the editable scene. */
+    public void setRomMap(RomMapView map, Bitmap background, CellSelection selection) {
         scene = null;
         project = null;
         listener = null;
         cameraX = cameraY = 0;
         romMap = java.util.Objects.requireNonNull(map);
         romSelection = selection;
-        setContentDescription("Mapa de estructura: " + map.label);
+        romBackground = background;
+        setContentDescription((background == null ? "Mapa de estructura: " : "Vista previa del fondo: ") + map.label);
         invalidate();
     }
 
@@ -128,7 +134,13 @@ public final class PixelCanvasView extends View {
         MapViewport.Cells cells = viewport.visibleCells(romMap.width, romMap.height);
         float edge = viewport.gridStep();
         paint.setStyle(Paint.Style.FILL);
-        for (int y=cells.firstRow; y<cells.endRow; y++) for (int x=cells.firstColumn; x<cells.endColumn; x++) {
+        if (romBackground != null) {
+            romBackgroundBounds.set(0, 0, romMap.width * edge, romMap.height * edge);
+            paint.setColor(0xFFFFFFFF);
+            paint.setFilterBitmap(false);
+            canvas.drawBitmap(romBackground, null, romBackgroundBounds, paint);
+        }
+        if (romBackground == null) for (int y=cells.firstRow; y<cells.endRow; y++) for (int x=cells.firstColumn; x<cells.endColumn; x++) {
             RomMapView.Cell cell = romMap.cell(x,y);
             int tone = 42 + Math.min(8, cell.elevation) * 6;
             paint.setColor(!cell.defined ? 0xFF292332 :

@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * A bounded FireRed layout reader. It does not search for maps, read scripts,
- * expand graphics, execute ROM code or modify the original cartridge.
+ * execute ROM code or modify the original cartridge.
  */
 public final class FireRedMapReader {
     private static final long BASE = 0x08000000L;
@@ -47,6 +47,45 @@ public final class FireRedMapReader {
             }
             return new Inspection("Mapa de estructura · no incluye gráficos del juego",
                 decode(file, PALLET_BEDROOM, "Pueblo Paleta · Habitación 2F"));
+        }
+    }
+
+    /** Static local background data only; never captures the running game or modifies a ROM. */
+    public static FireRedRasterReader.Inspection inspectRaster(File rom) throws IOException {
+        try (RandomAccessFile file = open(rom)) {
+            if (!exactRev1(file)) throw new IOException("Se requiere Pokémon Rojo Fuego USA original, revisión 1.");
+            return FireRedRasterReader.decode(file,
+                    decode(file, PALLET_BEDROOM, "Pueblo Paleta · Habitación 2F"),
+                    PALLET_BEDROOM, 0x082d536cL, 640, 24, 0x2400, 0x394);
+        }
+    }
+
+    /** Read-only preview. Unavailable graphics do not hide valid geometry. */
+    public static final class Preview {
+        public final Inspection structure;
+        public final int[] backgroundArgb;
+
+        private Preview(Inspection structure, int[] backgroundArgb) {
+            this.structure = structure;
+            this.backgroundArgb = backgroundArgb;
+        }
+    }
+
+    public static Preview preview(File rom) throws IOException {
+        try (RandomAccessFile file = open(rom)) {
+            if (!exactRev1(file)) {
+                return new Preview(new Inspection(
+                        "Se requiere Pokémon Rojo Fuego USA original, revisión 1.", null), null);
+            }
+            RomMapView map = decode(file, PALLET_BEDROOM, "Pueblo Paleta · Habitación 2F");
+            Inspection structure = new Inspection("Mapa de estructura", map);
+            try {
+                FireRedRasterReader.Inspection raster = FireRedRasterReader.decode(file, map,
+                        PALLET_BEDROOM, 0x082d536cL, 640, 24, 0x2400, 0x394);
+                return new Preview(structure, raster.renderBackground());
+            } catch (IOException | IllegalArgumentException noRaster) {
+                return new Preview(structure, null);
+            }
         }
     }
 
