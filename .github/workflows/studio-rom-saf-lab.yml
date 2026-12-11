@@ -77,6 +77,7 @@ jobs:
           trap 'rm -f -- "$STUDIO_QA_KEYSTORE"' EXIT
           keytool -genkeypair -keyalg RSA -keysize 2048 -alias "$STUDIO_QA_KEY_ALIAS" -dname CN=StudioDisposableSAF \
             -validity 2 -storetype PKCS12 -keystore "$STUDIO_QA_KEYSTORE" -storepass:env STUDIO_QA_KEY_PASS >/dev/null 2>&1
+          bash tools/studio-rom-saf-fixture/build.sh "$tmp/fixture.apk"
           bash tools/build-rom-editor-apkc-qa.sh | tee "$tmp/build.log"
           apk="$(sed -n 's/^Verified QA APK: //p' "$tmp/build.log")"
           test -s "$apk"
@@ -112,4 +113,4 @@ jobs:
           flags=()
           if [[ "${STUDIO_PROJECT_BPS:-false}" == true ]]; then flags+=(--project-bps); fi
           timeout 540 python3 -B tools/smoke-studio-rom-saf.py --disposable-avd --serial emulator-5558 \
-            --adb "$adb" --apk "$STUDIO_SAF_APK" "${flags[@]}"
+            --adb "$adb" --apk "$STUDIO_SAF_APK" --fixture-apk "$tmp/fixture.apk" "${flags[@]}"

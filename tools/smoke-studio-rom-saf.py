@@ -21,6 +21,7 @@ TITLE='STUDIO QA'
 CODE='SQA1'
 FIXTURE='studio-authored-saf-fixture.gba'
 DOWNLOAD='/sdcard/Download'
+FIXTURE_HELPER='studio.gba.saffixture/studio.gba.saffixture.StageFixture'
 
 
 def cartridge():
@@ -117,6 +118,11 @@ def bps_replay(base,patch):
     return bytes(out)
 
 
+def media_witness(text,expected):
+    checks=re.findall(r'(?m)^(?:INSTRUMENTATION_RESULT: stream=)?STUDIO_AUTHORED_DOWNLOAD_OK (\d+) ([a-f0-9]{64})\r?$',text)
+    return checks==[('512',expected)] and bool(re.search(r'(?m)^INSTRUMENTATION_CODE: -1\r?$',text))
+
+
 class Device:
     def __init__(self,adb,serial):
         self.cmd=[adb,'-s',serial]
@@ -205,6 +211,10 @@ class Device:
                           n.get('enabled')=='true' and n.get('clickable')=='true')
         n=self.wait(save,'Exact owned DocumentsUI Save/name not visible on API35')
         self.tap(n)
+    def authored_download(self,mode,initial):
+        assert mode in ('write','verify')
+        outcome=self.shell('am','instrument','-w','-r','-e','mode',mode,FIXTURE_HELPER,seconds=30)
+        assert media_witness(outcome,initial),'Ordinary MediaStore Downloads staging/readback was not verified'
     def downloads(self,suffix):
         return {x for x in self.shell('ls','-1',DOWNLOAD).splitlines() if x.endswith(suffix)}
     def fresh_export(self,before,suffix,local,valid):
@@ -247,7 +257,7 @@ def test_unknown(d,initial):
     d.wait(listing,'ARM viewer did not display the authored entry instruction')
     d.app('Cerrar',click=True)
     d.app('‹  GBA Studio',click=True)
-    assert d.shell('sha256sum',DOWNLOAD+'/'+FIXTURE).split()[0]==initial
+    d.authored_download('verify',initial)
     print('PASS real Studio launcher -> Android SAF -> unknown valid ROM -> ARM listing; input unchanged',flush=True)
 
 
@@ -275,7 +285,7 @@ def test_project(d,work,base,initial):
         try:return bps_replay(base,data)==compiled
         except AssertionError:return False
     d.fresh_export(before,'.bps',work/'result.bps',verified_patch)
-    assert d.shell('sha256sum',DOWNLOAD+'/'+FIXTURE).split()[0]==initial
+    d.authored_download('verify',initial)
     print('PASS Android Studio Exportar BPS; independent replay is byte-exact vs standalone compiled ROM',flush=True)
 
 
@@ -297,11 +307,10 @@ def run(args):
     with tempfile.TemporaryDirectory(prefix='studio-saf-') as tmp:
         work=Path(tmp);data=cartridge();rom=work/FIXTURE;rom.write_bytes(data)
         initial=hashlib.sha256(data).hexdigest()
-        staged='/data/local/tmp/'+FIXTURE
-        d.run('push',str(rom),staged)
-        d.shell('mkdir','-p',DOWNLOAD)
-        d.shell(f'test ! -e {DOWNLOAD}/{FIXTURE} && cat {staged} > {DOWNLOAD}/{FIXTURE}')
-        assert d.shell('sha256sum',DOWNLOAD+'/'+FIXTURE).split()[0]==initial
+        assert not d.shell('pm','list','packages','studio.gba.saffixture')
+        assert 'Success' in d.run('install','--no-streaming',str(args.fixture_apk),seconds=70)
+        d.authored_download('write',initial)
+        print('PASS stock MediaStore Downloads published and re-read the exact 512-byte authored fixture',flush=True)
         assert 'Success' in d.run('install','--no-streaming',str(args.apk),seconds=90)
         assert 'Status: ok' in d.shell('am','start','-W','-n',MAIN,seconds=30)
         test_unknown(d,initial)
@@ -312,6 +321,13 @@ def self_test():
     rom=cartridge()
     assert header_valid(rom) and rom[0xac:0xb0]==CODE.encode()
     assert struct.unpack_from('<I',rom)[0]==0xe3a0002a
+    sha=hashlib.sha256(rom).hexdigest()
+    record='STUDIO_AUTHORED_DOWNLOAD_OK 512 '+sha
+    assert media_witness('INSTRUMENTATION_RESULT: stream='+record+'\nINSTRUMENTATION_CODE: -1',sha)
+    assert media_witness(record+'\nINSTRUMENTATION_CODE: -1',sha)
+    assert not media_witness(record+'\nINSTRUMENTATION_CODE: 0',sha)
+    assert not media_witness(record.replace('512','511')+'\nINSTRUMENTATION_CODE: -1',sha)
+    assert not media_witness(record+'\n'+record+'\nINSTRUMENTATION_CODE: -1',sha)
     t=ET.fromstring(f'<hierarchy><node package="{APP}" text="Abrir ROM (.gba)" bounds="[4,6][390,94]"/></hierarchy>')
     exact=f'topResumedActivity=ActivityRecord{{1122 u0 {MAIN} t3}}'
     assert snapshot_owner(t,exact,'mCurrentFocus=null',{APP})==(APP,'studio.gba.app.MainActivity')
@@ -341,6 +357,7 @@ if __name__=='__main__':
     p.add_argument('--adb',default='adb')
     p.add_argument('--serial')
     p.add_argument('--apk',type=Path)
+    p.add_argument('--fixture-apk',type=Path)
     p.add_argument('--disposable-avd',action='store_true')
     p.add_argument('--project-bps',action='store_true')
     p.add_argument('--self-test',action='store_true')
