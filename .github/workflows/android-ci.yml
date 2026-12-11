@@ -28,6 +28,7 @@ jobs:
       - name: Check the ROM editor and ARM/Thumb viewer
         run: |
           ./harnesses/run-fangame-harness.sh
+          ./harnesses/run-compiled-bps-harness.sh
           ./harnesses/run-gba-code-inspector-harness.sh
       - name: Run exported ROM in mGBA
         run: ./harnesses/run-mgba-rom-harness.sh

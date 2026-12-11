@@ -102,6 +102,7 @@ public final class MainActivity extends Activity {
     private String cBlockDropTargetId;
     private boolean previewMode;
     private boolean compilingRom;
+    private final ProjectBpsFlow patchFlow = new ProjectBpsFlow(this);
     private int selectedTileIndex;
 
     @Override protected void onCreate(Bundle state) {
@@ -120,6 +121,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (pendingCAnalysis != null) cAnalysisHandler.removeCallbacks(pendingCAnalysis);
         pendingCAnalysis = null;
+        patchFlow.close();
         super.onDestroy();
     }
 
@@ -3251,6 +3253,9 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Exportar ROM", (dialog, which) -> requestExport(REQUEST_EXPORT_ROM)).show();
         });
         romCard.addView(romExport);
+        TextView patchExport = actionButton("Exportar BPS con una ROM base", false);
+        patchExport.setOnClickListener(v -> startCompiledPatch());
+        romCard.addView(patchExport, spaced(0, 8, 0, 0));
         romCard.addView(text(project.isCModeEnabled()
                 ? "El código C define por completo esta ROM de 4 MiB. El editor integra TinyCC para ARM7TDMI y el SDK documentado en gba-sdk/README.md; Bloques C incluye arrays enteros y de estructuras con límites seguros, más bucles for ascendentes o descendentes. El C generado se verifica en mGBA antes de publicarlo."
                 : "La ROM compila sprites, tiles, colisiones, física de plataformas, menús de elección, eventos condicionales, comparaciones numéricas, tablas enlazadas, guardado SRAM, inventario, equipo, combates de hasta ocho unidades, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
@@ -4413,6 +4418,37 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, REQUEST_IMPORT_PROJECT);
     }
 
+    private void startCompiledPatch() {
+        if (compilingRom || project == null) return;
+        if (!project.isCModeEnabled() && validator.hasErrors(project)) {
+            showValidationIssues();
+            return;
+        }
+        final GameProject current = project;
+        final String source;
+        final GameProject snapshot;
+        try {
+            source = codec.encode(current);
+            snapshot = codec.decode(source);
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "No se pudo preparar el proyecto.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Runnable start = () -> {
+            if (compilingRom || !isCurrentProjectSnapshot(current, source)) return;
+            compilingRom = true;
+            patchFlow.request(safeFileName(snapshot.getName()), () -> compileProjectRom(snapshot),
+                () -> isCurrentProjectSnapshot(current, source) && isEditorOpen(),
+                () -> compilingRom = false);
+        };
+        List<String> warnings = snapshot.isCModeEnabled()
+            ? new ArrayList<>() : new GbaRomExporter().getExportWarnings(snapshot);
+        if (warnings.isEmpty()) start.run();
+        else new AlertDialog.Builder(this).setTitle("Funciones aún no compiladas")
+            .setMessage(TextUtils.join("\n\n", warnings)).setNegativeButton("Volver", null)
+            .setPositiveButton("Elegir ROM base", (dialog, which) -> start.run()).show();
+    }
+
     private void requestExport(int requestCode) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -4428,6 +4464,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (patchFlow.handle(requestCode, resultCode, data)) return;
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (requestCode == REQUEST_EXPORT_ROM) {

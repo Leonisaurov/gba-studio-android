@@ -18,6 +18,14 @@ estático en solo lectura: muestra instrucciones reconocidas y destinos
 directos, sin ejecutar ni asumir que cada byte sea una instrucción. Aún no
 edita mapas o eventos ni reconstruye C original.
 
+En un proyecto de Studio que ya compila, **Exportar → Exportar BPS con
+una ROM base** usa la misma compilación que **Exportar ROM**. Si no tienes
+una base vinculada, eliges el cartucho de referencia y confirmas su revisión.
+El BPS se reaplica y debe reproducir la compilación byte por byte antes de
+poder guardarse. Si son idénticas, no se genera un parche. Esto no importa
+por sí solo un proyecto C externo con dependencias o herramientas distintas.
+
+
 ## Exportar y probar
 
 **Probar** compila el proyecto en ese momento y entrega los mismos bytes `.gba` al núcleo nativo mGBA que incluye la app. mGBA ejecuta el programa ARM7TDMI real de la ROM, recibe los botones GBA y devuelve imagen y audio emulados. No se usa una escena simulada aparte para la prueba.
