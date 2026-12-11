@@ -3,6 +3,7 @@ package app.gbafangame.editor;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -79,7 +80,7 @@ public final class EditorActivity extends Activity {
         export=new Button(this); export.setText("Exportar parche BPS"); panel.addView(export);
         code=new Button(this); code.setText("Ver código ARM/Thumb"); panel.addView(code);
         code.setOnClickListener(v->showCode());
-        mapButton=new Button(this); mapButton.setText("Ver mapa de estructura"); panel.addView(mapButton);
+        mapButton=new Button(this); mapButton.setText("Vista previa del mapa"); panel.addView(mapButton);
         mapButton.setOnClickListener(v->showRomMap());
         open.setOnClickListener(v->select(Intent.ACTION_OPEN_DOCUMENT,OPEN));
         export.setOnClickListener(v->makePatch());
@@ -168,7 +169,12 @@ public final class EditorActivity extends Activity {
         controls(true);
         worker.execute(()->{
             try {
-                FireRedMapReader.Inspection result=FireRedMapReader.inspect(base);
+                FireRedMapReader.Preview preview=FireRedMapReader.preview(base);
+                FireRedMapReader.Inspection result=preview.structure;
+                RomMapView decoded=result.map;
+                Bitmap background=preview.backgroundArgb==null?null:Bitmap.createBitmap(
+                        preview.backgroundArgb,decoded.width*decoded.cellPixelSize,
+                        decoded.height*decoded.cellPixelSize,Bitmap.Config.ARGB_8888);
                 runOnUiThread(()->{
                     if(closed)return;
                     controls(false);
@@ -180,11 +186,13 @@ public final class EditorActivity extends Activity {
                     LinearLayout body=new LinearLayout(this);
                     body.setOrientation(LinearLayout.VERTICAL);
                     body.setPadding(dp(18),dp(6),dp(18),dp(10));
-                    body.addView(text(map.width+" × "+map.height+" · Solo lectura, sin gráficos del juego",14));
+                    body.addView(text(map.width+" × "+map.height+(background==null
+                        ?" · Solo lectura · Vista de estructura"
+                        :" · Solo lectura · Fondo estático"),14));
                     TextView detail=text("■ Escalera   ● Evento · Toca una celda para inspeccionarla.",14);
                     detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                     PixelCanvasView view=new PixelCanvasView(this);
-                    view.setRomMap(map,cell->detail.setText("Celda "+cell.x+", "+cell.y+
+                    view.setRomMap(map,background,cell->detail.setText("Celda "+cell.x+", "+cell.y+
                         " · Metatile "+cell.metatileId+" · Altura "+cell.elevation+" · Colisión "+cell.collision));
                     body.addView(view,new LinearLayout.LayoutParams(-1,-2));
                     body.addView(detail);

@@ -60,12 +60,18 @@ public final class FireRedRasterReaderHarness {
         try{
             Files.write(f.toPath(),image);
             reject(()->FireRedMapReader.inspectRaster(f));
+            FireRedMapReader.Preview unknown=FireRedMapReader.preview(f);
+            ok(!unknown.structure.supported&&unknown.backgroundArgb==null,"unknown ROM has no preview");
             FireRedRasterReader.Inspection loaded=read(f,p.length,s.length);
             int[] pixel=new int[256];
             loaded.renderCell(0,0,pixel,0,16);
             ok(pixel[0]==0xffff0000&&pixel[1]==0xff000000,"primary and transparency");
             loaded.renderCell(1,0,pixel,0,16);
             ok(pixel[0]==0xff0000ff&&pixel[1]==0xff000000,"secondary starts at slot 7");
+            int[] flat=loaded.renderBackground();
+            ok(flat.length==512&&flat[0]==0xffff0000&&flat[16]==0xff0000ff,
+                "cells have row-major offsets in UI bitmap");
+            ok(flat[32]==0xff000000,"second scanline has the same stride");
             for(int[] damage:new int[][]{{ST,0x11},{ST+1,31},{ST+2,1},{ST+4,0x80},{S+1,2},
                   {G+2,0x81},{PM+1,0xd0},{SM,0x81},{SA+3,0x60},{S+17,1},{S+12,0},{L+21,2}}) {
                 byte[] m=image.clone();m[damage[0]]=(byte)damage[1];
@@ -85,6 +91,9 @@ public final class FireRedRasterReaderHarness {
         if(args.length==1) {
             FireRedRasterReader.Inspection exact=FireRedMapReader.inspectRaster(new File(args[0]));
             ok(exact.map.width==12&&exact.map.height==9,"exact layout");
+            FireRedMapReader.Preview ui=FireRedMapReader.preview(new File(args[0]));
+            ok(ui.structure.supported&&ui.backgroundArgb.length==192*144,"preview dimensions");
+            ok(Arrays.equals(ui.backgroundArgb,exact.renderBackground()),"preview uses stock profile raster");
             int[] out=new int[256];boolean primarySeen=false,secondarySeen=false;
             for(int y=0;y<9;y++)for(int x=0;x<12;x++){
                 primarySeen|=exact.map.cell(x,y).metatileId<640;

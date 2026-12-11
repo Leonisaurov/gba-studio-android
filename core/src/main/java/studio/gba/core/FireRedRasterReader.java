@@ -20,6 +20,22 @@ public final class FireRedRasterReader {
         public void renderCell(int x,int y,int[] argb,int offset,int stride) {
             raster.render(map.cell(x,y).metatileId,argb,offset,stride);
         }
+
+        /** Flatten the admitted static map at one pixel per original pixel. */
+        public int[] renderBackground() {
+            if (map.cellPixelSize != 16 || (long) map.width * map.height > 256) {
+                throw new IllegalArgumentException("Tamaño de mapa no admitido por vista previa.");
+            }
+            int width = map.width * 16;
+            int[] pixels = new int[width * map.height * 16];
+            for (int y = 0; y < map.height; y++) {
+                for (int x = 0; x < map.width; x++) {
+                    renderCell(x, y, pixels, 16 * (y * width + x), width);
+                }
+            }
+            return pixels;
+        }
+
     }
 
     private static final class Bank {
