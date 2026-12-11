@@ -32,7 +32,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public final class EditorActivity extends Activity {
+public class EditorActivity extends Activity {
     private static final int OPEN=10, SAVE=11;
     private static final long ROM_LIMIT=32L*1024*1024;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -184,70 +184,79 @@ public final class EditorActivity extends Activity {
                         status.setText(result.reason);
                         return;
                     }
-                    RomMapView map=result.map;
-                    LinearLayout body=new LinearLayout(this);
-                    body.setOrientation(LinearLayout.VERTICAL);
-                    body.setPadding(dp(18),dp(6),dp(18),dp(10));
-                    body.addView(text(map.width+" × "+map.height+(background==null
-                        ?" · Vista de estructura"
-                        :" · Fondo estático"),14));
-                    TextView detail=text("■ Escalera   ● Evento · Toca una celda para inspeccionarla.",14);
-                    detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                    PixelCanvasView view=new PixelCanvasView(this);
-                    Button block=new Button(this);
-                    Button undo=new Button(this); undo.setText("Deshacer");
-                    final AlertDialog[] dialogRef={null};
-                    BedroomCollisionDraft draft=new BedroomCollisionDraft(map);
-                    Runnable refresh=()->{
-                        RomMapView.Cell cell=draft.selected();
-                        block.setText("Bloquear paso");
-                        block.setEnabled(draft.canBlock());
-                        undo.setEnabled(draft.pending()!=null);
-                        if(dialogRef[0]!=null)
-                            dialogRef[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.pending()!=null);
-                        view.setRomCollisionPreview(draft.pending());
-                        if(cell==null){
-                            detail.setText("■ Escalera   ● Evento · Puedes bloquear el paso en (8, 7) o (9, 6).");
-                            return;
-                        }
-                        detail.setText("Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
-                            " · Altura "+cell.elevation+" · Colisión "+cell.collision+
-                            (draft.pending()!=null?" · Borrador: paso bloqueado en ("+
-                                    draft.pending().x+", "+draft.pending().y+")":""));
-                    };
-                    view.setRomMap(map,background,cell->{draft.select(cell);refresh.run();});
-                    body.addView(view,new LinearLayout.LayoutParams(-1,-2));
-                    body.addView(detail);
-                    LinearLayout actions=new LinearLayout(this);
-                    actions.addView(block,new LinearLayout.LayoutParams(0,-2,1));
-                    actions.addView(undo,new LinearLayout.LayoutParams(0,-2,1));
-                    body.addView(actions);
-                    ScrollView mapScroll=new ScrollView(this); mapScroll.addView(body);
-                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle(map.label)
-                        .setView(mapScroll).setNegativeButton("Cerrar",null)
-                        .setPositiveButton("Exportar BPS",null).create();
-                    block.setOnClickListener(v->{draft.block();refresh.run();});
-                    undo.setOnClickListener(v->{draft.undo();refresh.run();});
-                    dialog.setOnShowListener(unused->{
-                        Button exportButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                        dialogRef[0]=dialog;
-                        refresh.run();
-                        exportButton.setOnClickListener(v->{
-                            RomMapView.Cell cell=draft.pending();
-                            if(cell==null||busy||original!=base)return;
-                            dialog.dismiss();
-                            stagePatch("colision-habitacion.bps",
-                                target->FangameEditor.exportBedroomCollision(base,cell.x,cell.y,cell.raw,target));
-                        });
-                    });
-                    refresh.run();
-                    dialog.show();
+                    showCollisionMap(result.map,background,()->original==base,
+                        (cell,target)->FangameEditor.exportBedroomCollision(base,cell.x,cell.y,cell.raw,target));
                 });
             }catch(IOException failure){
                 String message=error("No se leyó el mapa",failure);
                 runOnUiThread(()->{if(!closed){controls(false);status.setText(message);}});
             }
         });
+    }
+
+    interface CollisionPatchWriter { void write(RomMapView.Cell cell,File target) throws IOException; }
+
+    // Shared with the debug-only synthetic interaction fixture, never reachable from external intents.
+    final AlertDialog showCollisionMap(RomMapView map,Bitmap background,
+            java.util.function.BooleanSupplier sourceStillSelected,CollisionPatchWriter patch) {
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(18),dp(6),dp(18),dp(10));
+        body.addView(text(map.width+" × "+map.height+(background==null
+            ?" · Vista de estructura"
+            :" · Fondo estático"),14));
+        TextView detail=text("■ Escalera   ● Evento · Toca una celda para inspeccionarla.",14);
+        detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        PixelCanvasView view=new PixelCanvasView(this);
+        Button block=new Button(this);
+        Button undo=new Button(this); undo.setText("Deshacer");
+        final AlertDialog[] dialogRef={null};
+        BedroomCollisionDraft draft=new BedroomCollisionDraft(map);
+        Runnable refresh=()->{
+            RomMapView.Cell cell=draft.selected();
+            block.setText("Bloquear paso");
+            block.setEnabled(draft.canBlock());
+            undo.setEnabled(draft.pending()!=null);
+            if(dialogRef[0]!=null)
+                dialogRef[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.pending()!=null);
+            view.setRomCollisionPreview(draft.pending());
+            if(cell==null){
+                detail.setText("■ Escalera   ● Evento · Puedes bloquear el paso en (8, 7) o (9, 6).");
+                return;
+            }
+            detail.setText("Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
+                " · Altura "+cell.elevation+" · Colisión "+cell.collision+
+                (draft.pending()!=null?" · Borrador: paso bloqueado en ("+
+                         draft.pending().x+", "+draft.pending().y+")":""));
+        };
+        view.setRomMap(map,background,cell->{draft.select(cell);refresh.run();});
+        body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+        body.addView(detail);
+        LinearLayout actions=new LinearLayout(this);
+        actions.addView(block,new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(undo,new LinearLayout.LayoutParams(0,-2,1));
+        body.addView(actions);
+        ScrollView mapScroll=new ScrollView(this); mapScroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(map.label)
+            .setView(mapScroll).setNegativeButton("Cerrar",null)
+            .setPositiveButton("Exportar BPS",null).create();
+        block.setOnClickListener(v->{draft.block();refresh.run();});
+        undo.setOnClickListener(v->{draft.undo();refresh.run();});
+        dialog.setOnShowListener(unused->{
+            Button exportButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            dialogRef[0]=dialog;
+            refresh.run();
+            exportButton.setOnClickListener(v->{
+                RomMapView.Cell cell=draft.pending();
+                if(cell==null||busy||!sourceStillSelected.getAsBoolean())return;
+                dialog.dismiss();
+                stagePatch("colision-habitacion.bps",
+                    target->patch.write(cell,target));
+            });
+        });
+        refresh.run();
+        dialog.show();
+        return dialog;
     }
 
     private void showCode(){
