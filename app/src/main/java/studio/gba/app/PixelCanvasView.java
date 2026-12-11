@@ -11,6 +11,7 @@ import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameTile;
+import studio.gba.core.MapViewport;
 import studio.gba.core.PixelGrid;
 import studio.gba.core.SpritePalette;
 
@@ -71,19 +72,22 @@ public final class PixelCanvasView extends View {
         setMeasuredDimension(width, height);
     }
 
+    private MapViewport viewport() {
+        return MapViewport.of(getWidth(), getHeight(), cameraX, cameraY, GameScene.TILE_SIZE, 1f);
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float scaleX = getWidth() / (float) GameProject.SCREEN_WIDTH;
-        float scaleY = getHeight() / (float) GameProject.SCREEN_HEIGHT;
+        MapViewport viewport = viewport();
         canvas.save();
-        canvas.scale(scaleX, scaleY);
+        canvas.scale(viewport.viewScaleX(), viewport.viewScaleY());
         canvas.drawColor(color(scene == null ? "#17122A" : scene.getBackgroundColor()));
         drawBackdrop(canvas);
         if (scene != null) {
-            drawTileMap(canvas);
+            drawTileMap(canvas, viewport);
             for (GameObject object : scene.getObjects()) drawObject(canvas, object);
         }
-        drawGrid(canvas);
+        drawGrid(canvas, viewport);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0x15000000);
         for (int y = 1; y < GameProject.SCREEN_HEIGHT; y += 3) canvas.drawRect(0, y, GameProject.SCREEN_WIDTH, y + 1, paint);
@@ -121,15 +125,12 @@ public final class PixelCanvasView extends View {
         }
     }
 
-    private void drawTileMap(Canvas canvas) {
+    private void drawTileMap(Canvas canvas, MapViewport viewport) {
         if (project == null || scene == null) return;
         int[] cells = scene.getTileMap();
-        int firstColumn = Math.max(0, cameraX / GameScene.TILE_SIZE);
-        int firstRow = Math.max(0, cameraY / GameScene.TILE_SIZE);
-        int lastColumn = Math.min(scene.getMapWidth(), (cameraX + GameProject.SCREEN_WIDTH + GameScene.TILE_SIZE - 1) / GameScene.TILE_SIZE);
-        int lastRow = Math.min(scene.getMapHeight(), (cameraY + GameProject.SCREEN_HEIGHT + GameScene.TILE_SIZE - 1) / GameScene.TILE_SIZE);
-        for (int row = firstRow; row < lastRow; row++) {
-            for (int column = firstColumn; column < lastColumn; column++) {
+        MapViewport.Cells visible = viewport.visibleCells(scene.getMapWidth(), scene.getMapHeight());
+        for (int row = visible.firstRow; row < visible.endRow; row++) {
+            for (int column = visible.firstColumn; column < visible.endColumn; column++) {
                 int tileIndex = cells[row * scene.getMapWidth() + column];
                 if (tileIndex <= 0 || tileIndex > project.getTiles().size()) continue;
                 GameTile tile = project.getTiles().get(tileIndex - 1);
@@ -154,23 +155,23 @@ public final class PixelCanvasView extends View {
         }
     }
 
-    private void drawGrid(Canvas canvas) {
+    private void drawGrid(Canvas canvas, MapViewport viewport) {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(0.7f);
         paint.setColor(0x338C79B8);
-        int startX = -(cameraX % GameScene.TILE_SIZE);
-        int startY = -(cameraY % GameScene.TILE_SIZE);
-        for (int x = startX; x <= GameProject.SCREEN_WIDTH; x += GameScene.TILE_SIZE) canvas.drawLine(x, 0, x, GameProject.SCREEN_HEIGHT, paint);
-        for (int y = startY; y <= GameProject.SCREEN_HEIGHT; y += GameScene.TILE_SIZE) canvas.drawLine(0, y, GameProject.SCREEN_WIDTH, y, paint);
+        float step = viewport.gridStep();
+        for (float x = viewport.gridStartX(); x <= GameProject.SCREEN_WIDTH; x += step)
+            canvas.drawLine(x, 0, x, GameProject.SCREEN_HEIGHT, paint);
+        for (float y = viewport.gridStartY(); y <= GameProject.SCREEN_HEIGHT; y += step)
+            canvas.drawLine(0, y, GameProject.SCREEN_WIDTH, y, paint);
         paint.setStyle(Paint.Style.FILL);
     }
 
     @Override public boolean onTouchEvent(android.view.MotionEvent event) {
         if (scene == null || listener == null) return false;
-        float viewPixelX = event.getX() * GameProject.SCREEN_WIDTH / Math.max(1f, getWidth());
-        float viewPixelY = event.getY() * GameProject.SCREEN_HEIGHT / Math.max(1f, getHeight());
-        float pixelX = cameraX + viewPixelX;
-        float pixelY = cameraY + viewPixelY;
+        MapViewport viewport = viewport();
+        float pixelX = viewport.worldX(event.getX());
+        float pixelY = viewport.worldY(event.getY());
         int action = event.getActionMasked();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             if (listener.isTilePaintMode()) {
@@ -178,7 +179,7 @@ public final class PixelCanvasView extends View {
                 lastTileColumn = -1;
                 lastTileRow = -1;
                 requestParentToKeepTouch();
-                paintTileLine(pixelX, pixelY);
+                paintTileLine(viewport, pixelX, pixelY);
                 return true;
             }
             downViewX = event.getX();
@@ -195,7 +196,7 @@ public final class PixelCanvasView extends View {
             return true;
         }
         if (action == android.view.MotionEvent.ACTION_MOVE && paintingTiles) {
-            paintTileLine(pixelX, pixelY);
+            paintTileLine(viewport, pixelX, pixelY);
             return true;
         }
         if (action == android.view.MotionEvent.ACTION_MOVE && dragged != null) {
@@ -238,9 +239,9 @@ public final class PixelCanvasView extends View {
         return true;
     }
 
-    private void paintTileLine(float pixelX, float pixelY) {
-        int targetColumn = (int) pixelX / GameScene.TILE_SIZE;
-        int targetRow = (int) pixelY / GameScene.TILE_SIZE;
+    private void paintTileLine(MapViewport viewport, float pixelX, float pixelY) {
+        int targetColumn = viewport.columnAtWorld(pixelX);
+        int targetRow = viewport.rowAtWorld(pixelY);
         if (targetColumn < 0 || targetColumn >= scene.getMapWidth()
                 || targetRow < 0 || targetRow >= scene.getMapHeight()) return;
         if (lastTileColumn < 0) {
