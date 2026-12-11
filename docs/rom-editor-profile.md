@@ -59,15 +59,16 @@ sprites, camera movement or a live game frame. The Android build and host
 harness use generated fixtures only; the independent mGBA comparison used a
 local cartridge copy and did not store or upload game images.
 
-### Experimental collision edit (one cell)
+### Experimental collision edit (one cell per patch)
 
 The typed export proves one action for the exact profiled bedroom: set the
-collision field from clear to blocked at cell (8, 7), using the original
-coordinate and raw cell value. No graphic, elevation, or event is edited.
-In **Editar una ROM → Vista previa del mapa**, tap (8, 7), then
+collision field from clear to blocked at either (8, 7) or (9, 6), using
+the original coordinate and raw cell value. No graphic, elevation, or event is edited.
+In **Editar una ROM → Vista previa del mapa**, tap either supported cell, then
 **Bloquear paso**. The colored overlay is a draft; **Deshacer** clears it.
 **Exportar BPS** reauthenticates the staged original, confirms the cell and
-writes only the BPS through Android's document picker. This is not a general
+writes only the BPS through Android's document picker. Undo the first
+change before staging the other; a patch cannot contain both edits. This is not a general
 map editor: other cells, ROM variants, graphics, scripts and events are not
 editable. Exporting this collision does not combine it with a species rename.
 
@@ -96,5 +97,6 @@ a second edit must be checked against the already changed draft.
 This is not game movement emulation. Equal-height adjacency omits terrain
 behavior, coordinates used by scripts, and forced or directional movement.
 A new candidate needs a movement check against the actual game engine
-before enabling it in Studio. No profile, ROM admission or app UI changes
-in this experiment. The harness uses only generated maps.
+before enabling it in Studio. Studio admits only the named cells above;
+the filter cannot admit another by itself. The structural harness uses
+only generated maps.

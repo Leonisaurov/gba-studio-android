@@ -207,12 +207,13 @@ public final class EditorActivity extends Activity {
                             dialogRef[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.pending()!=null);
                         view.setRomCollisionPreview(draft.pending());
                         if(cell==null){
-                            detail.setText("■ Escalera   ● Evento · Toca (8, 7) para editar esa celda.");
+                            detail.setText("■ Escalera   ● Evento · Puedes bloquear el paso en (8, 7) o (9, 6).");
                             return;
                         }
                         detail.setText("Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
                             " · Altura "+cell.elevation+" · Colisión "+cell.collision+
-                            (draft.pending()!=null?" · Borrador: paso bloqueado en (8, 7)":""));
+                            (draft.pending()!=null?" · Borrador: paso bloqueado en ("+
+                                    draft.pending().x+", "+draft.pending().y+")":""));
                     };
                     view.setRomMap(map,background,cell->{draft.select(cell);refresh.run();});
                     body.addView(view,new LinearLayout.LayoutParams(-1,-2));
