@@ -12,20 +12,21 @@ jobs:
   saf:
     if: github.repository == 'Leonisaurov/gba-studio-android' && github.ref == 'refs/heads/studio-metatile-draft-aosp'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
           submodules: recursive
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Validate exact source and disposable environment
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = f3c973e684c8223d6dfe350d5933ffaba28232fe
-          test "$(git rev-parse HEAD^^)" = 5f35276d094367aeffe122da764e7fddd5d019e7
-          test -z "$(git diff --name-only HEAD^ HEAD | grep -Ev '^(harnesses/metatile-draft-android/|[.]github/workflows/studio-metatile-draft-aosp[.]yml$)' || true)"
+          test "$(git rev-parse HEAD^)" = 226db93bac9f7407bf94392066717dc892942a04
+          test "$(git rev-parse HEAD^^)" = f3c973e684c8223d6dfe350d5933ffaba28232fe
+          test "$(git rev-parse HEAD^^^)" = 5f35276d094367aeffe122da764e7fddd5d019e7
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/studio-metatile-draft-aosp.yml
           if git ls-files harnesses/metatile-draft-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then exit 1; fi
           JAVA_HOME="${JAVA_HOME_21_X64:?}" PATH="${JAVA_HOME_21_X64}/bin:$PATH" bash harnesses/metatile-draft-android/check-host.sh
           export JAVA_HOME="${JAVA_HOME_21_X64:?}"
@@ -45,40 +46,142 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
-      - name: Exercise Studio appearance draft and real system file picker
+      - name: Build staged APKs first, then verify a stable disposable AVD
         run: |
           set -euo pipefail
+          umask 077
           export JAVA_HOME="${JAVA_HOME_21_X64:?}"
           export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+          root="$PWD"
+          lab="$root/harnesses/metatile-draft-android"
           temp=$(mktemp -d "$RUNNER_TEMP/studio-metatile-draft.XXXXXXXX")
+          stage="$temp/project"
           export ANDROID_USER_HOME="$temp/android" ANDROID_AVD_HOME="$temp/avd"
           export ANDROID_SERIAL=emulator-5558 STUDIO_METATILE_DISPOSABLE_AVD=1
           pid=
-          trap 'if [[ -n "$pid" ]]; then timeout 5 adb emu kill >/dev/null 2>&1 || true; kill -TERM "$pid" 2>/dev/null || true; fi; rm -rf -- "$temp"' EXIT
+          log_pid=
+          cleanup() {
+            if [[ -n "$log_pid" ]]; then kill -TERM "$log_pid" 2>/dev/null || true; fi
+            if [[ -n "$pid" ]]; then
+              timeout 5 adb emu kill >/dev/null 2>&1 || true
+              kill -TERM "$pid" 2>/dev/null || true
+            fi
+            rm -rf -- "$temp"
+          }
+          trap cleanup EXIT
+          diagnostics() {
+            printf '%s\n' '--- Emulator boot tail ---'
+            tail -40 "$temp/boot.log" || true
+            printf '%s\n' '--- Earliest retained system/crash diagnostics ---'
+            head -50 "$temp/system-events.log" || true
+            printf '%s\n' '--- Latest retained system/crash diagnostics ---'
+            tail -100 "$temp/system-events.log" || true
+          }
+          # No emulator or ADB work competes with compiler/CMake/Gradle work.
+          python3 "$lab/stage.py" "$root" "$stage"
+          cd "$stage"
+          ./tools/build-gba-engine.sh
+          for attempt in 1 2 3; do
+              if ./gradlew --no-daemon --init-script "$lab/lab.init.gradle" assembleDebug assembleDebugAndroidTest 2>&1 | tee "$temp/build.log"; then break; fi
+              if [[ "$attempt" == 3 ]] || ! grep -F 'https://repo.maven.apache.org/maven2/' "$temp/build.log" |
+                  grep -F 'Received status code 429 from server' >/dev/null; then
+                  exit 1
+              fi
+              sleep "$((attempt * 20))"
+          done
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          echo STUDIO_QA_APKS_BUILT_BEFORE_AVD
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name studio-metatile-draft \
             --package 'system-images;android-35;default;x86_64' --device pixel_2
-          # Use only the accelerator access already supplied by the hosted runner.
+          # No permission, system config or udev changes on the host.
           accel=off
-          boot_attempts=260
+          boot_budget=1200
           if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]] &&
               "$ANDROID_HOME/emulator/emulator" -accel-check | grep -Eiq 'KVM.*usable'; then
             accel=on
-            boot_attempts=100
+            boot_budget=300
+          else
+            export ANDROID_I_WANT_MY_TCG=yes
           fi
-          if [[ "$accel" == off ]]; then export ANDROID_I_WANT_MY_TCG=yes; fi
-          printf 'Isolated AVD acceleration: %s\n' "$accel"
+          printf 'Isolated AVD acceleration: %s; boot budget: %ss\n' "$accel" "$boot_budget"
           "$ANDROID_HOME/emulator/emulator" -avd studio-metatile-draft -port 5558 -accel "$accel" \
             -gpu swiftshader_indirect -no-window -noaudio -no-snapshot -no-boot-anim -no-metrics \
             -cores 2 -memory 2048 >"$temp/boot.log" 2>&1 &
           pid=$!
-          for ((i=0; i<boot_attempts; i++)); do
-            [[ "$(timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] && break
-            kill -0 "$pid" 2>/dev/null || { tail -30 "$temp/boot.log"; exit 1; }
-            sleep 2
+          # Collect just failure-related guest log tags, starting as soon as ADB appears.
+          (timeout 1600 adb wait-for-device &&
+            exec timeout 2100 adb logcat -b main -b system -b crash -v threadtime \
+              Watchdog:E AndroidRuntime:E ActivityManager:E SystemServer:E Zygote:E libc:F '*:S') \
+              >"$temp/system-events.log" 2>&1 &
+          log_pid=$!
+          guest_ready() {
+            timeout 14 adb shell 'set -e
+              test "$(getprop sys.boot_completed)" = 1
+              test "$(getprop ro.kernel.qemu)" = 1
+              test "$(getprop ro.build.version.sdk)" = 35
+              for svc in package activity window wifi phone; do
+                test "$(service check "$svc")" = "Service $svc: found"
+              done
+              picker_ready() {
+                cmd package resolve-activity --brief -a "android.intent.action.$1" \
+                  -c android.intent.category.OPENABLE -t "$2" |
+                  grep -Eq "^com[.](google[.])?android[.]documentsui/"
+              }
+              picker_ready OPEN_DOCUMENT "*/*"
+              picker_ready CREATE_DOCUMENT application/octet-stream
+              pidof system_server' 2>/dev/null | tr -d '\r'
+          }
+          until_time=$((SECONDS+boot_budget))
+          previous=
+          streak=0
+          while (( SECONDS < until_time )); do
+            kill -0 "$pid" 2>/dev/null || { diagnostics; exit 1; }
+            if sys_pid=$(guest_ready) && [[ "$sys_pid" =~ ^[0-9]+$ ]]; then
+              if [[ "$sys_pid" == "$previous" ]]; then
+                streak=$((streak+1))
+              else
+                previous="$sys_pid"
+                streak=1
+              fi
+              if [[ "$streak" == 3 ]]; then break; fi
+              sleep 10
+            else
+              previous=
+              streak=0
+              sleep 5
+            fi
           done
-          test "$(timeout 8 adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-          if ! bash harnesses/metatile-draft-android/run.sh; then
-            timeout 8 adb logcat -b crash -d -t 80 || true
+          if [[ "$streak" != 3 ]] || ! check_pid=$(guest_ready) || [[ "$check_pid" != "$previous" ]]; then
+            echo 'Guest did not hold a stable system_server, Binder services and document pickers.' >&2
+            diagnostics
             exit 1
           fi
+          printf 'STUDIO_QA_GUEST_READY system_server=%s\n' "$previous"
+          # From here, every previously required runtime check remains mandatory.
+          trap 'diagnostics' ERR
+          : "${STUDIO_METATILE_DISPOSABLE_AVD:?Set to 1 only for a fresh English AOSP 35 emulator}"
+          : "${ANDROID_SERIAL:?Set an explicit emulator serial}"
+          [[ "$STUDIO_METATILE_DISPOSABLE_AVD" == 1 && "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]
+          adb=(adb -s "$ANDROID_SERIAL")
+          prop() { "${adb[@]}" shell getprop "$1" | tr -d '\r'; }
+          [[ "$(prop ro.kernel.qemu)" == 1 && "$(prop ro.build.version.sdk)" == 35 ]]
+          for package in studio.gba.app studio.gba.app.metatile.romqa studio.gba.app.metatile.romqa.test; do
+              if "${adb[@]}" shell pm path "$package" | grep -q '^package:'; then
+                  echo "Refusing emulator with an installed Studio package: $package" >&2
+                  exit 1
+              fi
+          done
+          [[ "$(guest_ready)" == "$previous" ]]
+          "${adb[@]}" shell svc wifi disable
+          "${adb[@]}" shell svc data disable
+          "${adb[@]}" shell input keyevent 224
+          "${adb[@]}" shell wm dismiss-keyguard
+          "${adb[@]}" install --no-streaming app/build/outputs/apk/debug/app-debug.apk
+          "${adb[@]}" install --no-streaming -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          timeout 420 "${adb[@]}" shell am instrument -w -r studio.gba.app.metatile.romqa.test/studio.gba.qa.MetatileDraftRunner |
+              tr -d '\r' | tee "$temp/result"
+          [[ "$(grep -Fxc 'INSTRUMENTATION_RESULT: studio_metatile_draft=STUDIO_METATILE_DOCUMENTSUI_OK' "$temp/result")" == 1 ]]
+          [[ "$(grep -Fxc 'INSTRUMENTATION_CODE: -1' "$temp/result")" == 1 ]]
+          [[ "$(grep -c '^INSTRUMENTATION_CODE:' "$temp/result")" == 1 ]]
