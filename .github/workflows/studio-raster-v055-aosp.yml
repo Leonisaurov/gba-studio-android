@@ -18,15 +18,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          fetch-depth: 5
+          fetch-depth: 6
       - name: Validate exact source and disposable environment
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 9f741344ea8798860be1cd685fac8b8ad0eb7771
-          test "$(git rev-parse HEAD^^)" = 5612e22f407aedebf76739973b92d586f8699f5a
-          test "$(git rev-parse HEAD^^^^)" = 7fc27e734e5b0f13a5e9712d5ee8d74d627a378c
-          git diff --quiet HEAD^^^^ HEAD -- app core gba-sdk
+          test "$(git rev-parse HEAD^)" = 32006ae81d8fcb989d69b0c7195ede13f972e4ef
+          test "$(git rev-parse HEAD^^)" = 9f741344ea8798860be1cd685fac8b8ad0eb7771
+          test "$(git rev-parse HEAD^^^^^)" = 7fc27e734e5b0f13a5e9712d5ee8d74d627a378c
+          git diff --quiet HEAD^^^^^ HEAD -- app core gba-sdk
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/studio-raster-v055-aosp.yml
           if git ls-files harnesses/map-raster-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then exit 1; fi
           JAVA_HOME="${JAVA_HOME_21_X64:?}" PATH="${JAVA_HOME_21_X64}/bin:$PATH" bash harnesses/map-raster-android/host.sh
@@ -83,6 +83,16 @@ jobs:
           # No emulator or ADB work competes with compiler/CMake/Gradle work.
           python3 "$lab/stage.py" "$root" "$stage"
           cd "$stage"
+          # Remove INTERNET from the disposable fixture app, not from Studio.
+          python3 - app/src/main/AndroidManifest.xml <<'PYMANIFEST'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          target = '<uses-permission android:name="android.permission.INTERNET" />'
+          assert s.count(target) == 1
+          p.write_text(s.replace(target, ''))
+          PYMANIFEST
           ./tools/build-gba-engine.sh
           for attempt in 1 2 3; do
               if ./gradlew --no-daemon --init-script "$lab/lab.init.gradle" assembleDebug assembleDebugAndroidTest 2>&1 | tee "$temp/build.log"; then break; fi
@@ -94,7 +104,11 @@ jobs:
           done
           test -s app/build/outputs/apk/debug/app-debug.apk
           test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          echo STUDIO_QA_APKS_BUILT_BEFORE_AVD
+          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk; do
+            permissions="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$apk")"
+            [[ -n "$permissions" && "$permissions" != *android.permission.INTERNET* ]]
+          done
+          echo STUDIO_QA_APKS_BUILT_WITHOUT_INTERNET
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name studio-map-raster \
             --package 'system-images;android-35;default;x86_64' --device pixel_2
@@ -122,14 +136,13 @@ jobs:
             exec timeout 2100 adb logcat -b main -b system -b crash -v threadtime \
               Watchdog:E AndroidRuntime:E ActivityManager:E SystemServer:E Zygote:E libc:F '*:S') \
               >"$temp/system-events.log" 2>&1 &
-          adb_owned=0
           log_pid=$!
           guest_ready() {
             timeout 14 adb shell 'set -e
               test "$(getprop sys.boot_completed)" = 1
               test "$(getprop ro.kernel.qemu)" = 1
               test "$(getprop ro.build.version.sdk)" = 35
-              for svc in package activity window wifi phone; do
+              for svc in package activity window; do
                 test "$(service check "$svc")" = "Service $svc: found"
               done
               picker_ready() {
@@ -182,10 +195,15 @@ jobs:
               fi
           done
           [[ "$(guest_ready)" == "$previous" ]]
-          "${adb[@]}" shell svc wifi disable
-          "${adb[@]}" shell svc data disable
-          "${adb[@]}" shell input keyevent 224
-          "${adb[@]}" shell wm dismiss-keyguard
+          guest_ui() {
+            for try in 1 2 3; do
+              if timeout 20 "${adb[@]}" shell "$@"; then return; fi
+              sleep 4
+            done
+            return 1
+          }
+          guest_ui input keyevent 224
+          guest_ui wm dismiss-keyguard
           "${adb[@]}" install --no-streaming app/build/outputs/apk/debug/app-debug.apk
           "${adb[@]}" install --no-streaming -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           slow_guest=false
