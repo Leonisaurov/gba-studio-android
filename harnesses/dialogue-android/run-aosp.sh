@@ -88,8 +88,25 @@ done
 [[ "$ready" = true && "$(prop ro.kernel.qemu)" = 1 && "$(prop ro.build.version.sdk)" = 35 ]]
 timeout 15 "${adb[@]}" shell input keyevent KEYCODE_WAKEUP
 timeout 15 "${adb[@]}" shell wm dismiss-keyguard
+# The AOSP guest can finish boot without a phone binder. Isolate via
+# ConnectivityService instead of requiring telephony on this fixture.
+timeout 15 "${adb[@]}" shell cmd connectivity airplane-mode enable
 timeout 15 "${adb[@]}" shell svc wifi disable
-timeout 15 "${adb[@]}" shell svc data disable
+offline=false
+for ((i=0;i<15;i++)); do
+    if airplane="$(timeout 8 "${adb[@]}" shell cmd connectivity airplane-mode | tr -d '\r')" &&
+       wifi="$(timeout 8 "${adb[@]}" shell cmd wifi status | tr -d '\r')" &&
+       [[ "$airplane" = enabled && "${wifi%%$'\n'*}" = 'Wifi is disabled' ]]; then
+        offline=true
+        break
+    fi
+    sleep 2
+done
+if [[ "$offline" != true ]]; then
+    echo 'Cannot verify guest airplane mode and disabled Wi-Fi; not installing fixtures.' >&2
+    exit 21
+fi
+echo 'STUDIO_DIALOGUE_GUEST_RADIOS_OFF'
 for package in studio.gba.app "$target" "$target.test"; do
     if "${adb[@]}" shell pm path "$package" | grep -q '^package:'; then
         echo "Refusing to reuse installed Studio package: $package" >&2
