@@ -213,7 +213,11 @@ public final class EditorActivity extends Activity {
         controls(true);
         worker.execute(()->{
             try {
-                FireRedMapCatalog.MapView view=FireRedMapCatalog.open(base,chosen.group,chosen.map);
+                FireRedMapCatalog.Preview preview=FireRedMapCatalog.preview(base,chosen.group,chosen.map);
+                FireRedMapCatalog.MapView view=preview.map;
+                Bitmap background=preview.backgroundArgb==null?null:Bitmap.createBitmap(preview.backgroundArgb,
+                    view.structure.width*view.structure.cellPixelSize,view.structure.height*view.structure.cellPixelSize,
+                    Bitmap.Config.ARGB_8888);
                 runOnUiThread(()->{
                     if(closed||base!=original)return;
                     controls(false);
@@ -221,13 +225,14 @@ public final class EditorActivity extends Activity {
                     body.setOrientation(LinearLayout.VERTICAL);
                     body.setPadding(dp(12),dp(8),dp(12),dp(8));
                     FireRedMapCatalog.Entry e=view.entry;
-                    body.addView(text("Solo lectura · disposición "+e.layoutId+" · "+e.links.size()+" conexiones",14));
+                    body.addView(text("Solo lectura · "+(background==null?"Estructura":"Fondo estático")+
+                        " · disposición "+e.layoutId+" · "+e.links.size()+" conexiones",14));
                     TextView detail=text(e.objects+" objetos · "+e.warps+" accesos · "
                         +(e.coordinateEvents+e.backgroundEvents)+" eventos",13);
                     detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                     body.addView(detail);
                     PixelCanvasView canvas=new PixelCanvasView(this);
-                    canvas.setRomMap(view.structure,null,cell->detail.setText(
+                    canvas.setRomMap(view.structure,background,cell->detail.setText(
                         "Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
                         " · Altura "+cell.elevation+" · Colisión "+cell.collision));
                     body.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
