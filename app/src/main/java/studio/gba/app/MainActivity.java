@@ -38,6 +38,7 @@ import studio.gba.core.BattleTableAdapter;
 import studio.gba.core.GameDataTable;
 import studio.gba.core.GameObject;
 import studio.gba.core.GameProject;
+import studio.gba.core.RomBaseIdentity;
 import studio.gba.core.ExampleProjectCatalog;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameTile;
@@ -3256,6 +3257,25 @@ public final class MainActivity extends Activity {
         TextView patchExport = actionButton("Exportar BPS con una ROM base", false);
         patchExport.setOnClickListener(v -> startCompiledPatch());
         romCard.addView(patchExport, spaced(0, 8, 0, 0));
+        final GameProject boundProject = project;
+        RomBaseIdentity pinned = boundProject.getPatchBaseIdentity();
+        if (pinned != null) {
+            romCard.addView(text("ROM base guardada · SHA-256 " + pinned.sha256.substring(0,12), 12, MUTED, false),
+                    spaced(0, 8, 0, 0));
+            TextView forgetBase = actionButton("Desvincular ROM base", false);
+            forgetBase.setOnClickListener(v -> {
+                if (compilingRom) return;
+                new AlertDialog.Builder(this).setTitle("Desvincular ROM base")
+                    .setMessage("No borra la ROM ni cambia los parches ya guardados. Podrás elegir otra base al exportar.")
+                    .setNegativeButton("Cancelar", null).setPositiveButton("Desvincular", (d,w) -> {
+                        if (compilingRom || project != boundProject || project.getPatchBaseIdentity() != pinned) return;
+                        project.setPatchBaseIdentity(null);
+                        persistProject();
+                        showEditor(section);
+                    }).show();
+            });
+            romCard.addView(forgetBase, spaced(0, 6, 0, 0));
+        }
         romCard.addView(text(project.isCModeEnabled()
                 ? "El código C define por completo esta ROM de 4 MiB. El editor integra TinyCC para ARM7TDMI y el SDK documentado en gba-sdk/README.md; Bloques C incluye arrays enteros y de estructuras con límites seguros, más bucles for ascendentes o descendentes. El C generado se verifica en mGBA antes de publicarlo."
                 : "La ROM compila sprites, tiles, colisiones, física de plataformas, menús de elección, eventos condicionales, comparaciones numéricas, tablas enlazadas, guardado SRAM, inventario, equipo, combates de hasta ocho unidades, dos pistas musicales y muestras de onda. Cada pista admite 21 notas (20 si la condicionas con un número) y puede repetirse.", 11, MUTED, false), spaced(0, 9, 0, 0));
@@ -4439,7 +4459,14 @@ public final class MainActivity extends Activity {
             compilingRom = true;
             patchFlow.request(safeFileName(snapshot.getName()), () -> compileProjectRom(snapshot),
                 () -> isCurrentProjectSnapshot(current, source) && isEditorOpen(),
-                () -> compilingRom = false);
+                () -> {
+                    compilingRom = false;
+                    if (project == current && isEditorOpen() && snapshot.getPatchBaseIdentity() == null &&
+                            current.getPatchBaseIdentity() != null) showEditor(section);
+                }, snapshot.getPatchBaseIdentity(), identity -> {
+                    current.setPatchBaseIdentity(identity);
+                    persistProject();
+                });
         };
         List<String> warnings = snapshot.isCModeEnabled()
             ? new ArrayList<>() : new GbaRomExporter().getExportWarnings(snapshot);

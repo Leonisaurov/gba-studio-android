@@ -15,6 +15,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import studio.gba.core.RomBaseIdentity;
 
 /** Projects compile through the same existing exporter; BPS is just another delivery format. */
 final class ProjectBpsFlow {
@@ -29,16 +31,22 @@ final class ProjectBpsFlow {
         final Compiler compile;
         final BooleanSupplier current;
         final Runnable idle;
+        final RomBaseIdentity pinned;
+        final Consumer<RomBaseIdentity> saved;
         File base, patch;
         Uri source;
-        Job(String name,Compiler compile,BooleanSupplier current,Runnable idle){
+        RomBaseIdentity selected;
+        Job(String name,Compiler compile,BooleanSupplier current,Runnable idle,
+            RomBaseIdentity pinned,Consumer<RomBaseIdentity> saved){
             this.name=name;this.compile=compile;this.current=current;this.idle=idle;
+            this.pinned=pinned;this.saved=saved;
         }
     }
     ProjectBpsFlow(Activity activity){this.activity=activity;}
-    void request(String name,Compiler compile,BooleanSupplier current,Runnable idle){
+    void request(String name,Compiler compile,BooleanSupplier current,Runnable idle,
+                 RomBaseIdentity pinned,Consumer<RomBaseIdentity> saved){
         if(active!=null||closed){idle.run();return;}
-        Job job=new Job(name,compile,current,idle);active=job;
+        Job job=new Job(name,compile,current,idle,pinned,saved);active=job;
         choose(job,Intent.ACTION_OPEN_DOCUMENT,BASE);
     }
     private void choose(Job job,String action,int request){
@@ -54,8 +62,8 @@ final class ProjectBpsFlow {
         if(job==null||closed)return true;
         Uri picked=data==null?null:data.getData();
         if(result!=Activity.RESULT_OK||picked==null){done(job,null);return true;}
+        if(!job.current.getAsBoolean()){done(job,"El proyecto cambió. Vuelve a elegir Exportar BPS.");return true;}
         if(request==BASE){
-            if(!job.current.getAsBoolean()){done(job,"El proyecto cambió. Vuelve a elegir Exportar BPS.");return true;}
             job.source=picked;
             readBase(job,picked);
         }else{
@@ -74,15 +82,18 @@ final class ProjectBpsFlow {
                     OutputStream out=new FileOutputStream(base)){
                     transfer(in,out,ROM_LIMIT);
                 }
-                CompiledBpsExport.Reference ref=CompiledBpsExport.inspectReference(base);
+                CompiledBpsExport.Reference ref=CompiledBpsExport.inspectReference(base,job.pinned);
+                RomBaseIdentity selected=ref.identity();
                 final File file=base;base=null;
                 activity.runOnUiThread(()->{
                     if(closed||active!=job){drop(file);return;}
-                    job.base=file;
+                    job.base=file;job.selected=selected;
                     if(!job.current.getAsBoolean()){done(job,"El proyecto cambió. Vuelve a elegir Exportar BPS.");return;}
                     new AlertDialog.Builder(activity).setTitle("Confirmar ROM base")
                         .setMessage(ref.title+" · "+ref.gameCode+" · Rev. "+ref.revision+
-                            "\n\nEl parche reproducirá tu compilación sobre esta copia exacta. No modifica la base ni convierte su código a C.")
+                            " · SHA-256 "+selected.sha256.substring(0,12)+
+                            "\n\nEl parche reproducirá tu compilación sobre esta copia exacta. No modifica la base ni convierte su código a C."+
+                            (job.pinned==null?" Al guardar el parche, el proyecto recordará solo la huella de la ROM base.":""))
                         .setNegativeButton("Cancelar",(d,w)->done(job,null)).setOnCancelListener(d->done(job,null))
                         .setPositiveButton("Compilar parche",(d,w)->compile(job,ref)).show();
                 });
@@ -129,7 +140,11 @@ final class ProjectBpsFlow {
                     OutputStream out=activity.getContentResolver().openOutputStream(uri,"wt")){
                     transfer(in,out,ROM_LIMIT+4096);
                 }
-                activity.runOnUiThread(()->done(job,"Parche BPS guardado."));
+                activity.runOnUiThread(()->{
+                    if(!closed&&active==job&&job.current.getAsBoolean()&&job.pinned==null)
+                        job.saved.accept(job.selected);
+                    done(job,"Parche BPS guardado.");
+                });
             }catch(Exception failure){report(job,"No se guardó el parche",failure);}
             finally{drop(staged);}
         },"studio-bps-write").start();
