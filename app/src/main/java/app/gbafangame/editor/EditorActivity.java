@@ -195,25 +195,30 @@ public final class EditorActivity extends Activity {
                     detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                     PixelCanvasView view=new PixelCanvasView(this);
                     Button block=new Button(this);
-                    Button undo=new Button(this); undo.setText("Deshacer");
+                    Button undo=new Button(this); undo.setText("Deshacer último");
                     final AlertDialog[] dialogRef={null};
-                    BedroomCollisionDraft draft=new BedroomCollisionDraft(map);
+                    BedroomCollisionDraft draft=new BedroomCollisionDraft(preview);
                     Runnable refresh=()->{
                         RomMapView.Cell cell=draft.selected();
+                        boolean allowed=draft.canBlock();
                         block.setText("Bloquear paso");
-                        block.setEnabled(draft.canBlock());
-                        undo.setEnabled(draft.pending()!=null);
+                        block.setEnabled(allowed);
+                        undo.setEnabled(draft.hasEdits());
                         if(dialogRef[0]!=null)
-                            dialogRef[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.pending()!=null);
-                        view.setRomCollisionPreview(draft.pending());
+                            dialogRef[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.hasEdits());
+                        List<RomMapView.Cell> pending=draft.pending();
+                        view.setRomCollisionPreview(pending);
+                        String summary="Bloqueos en borrador: "+pending.size()+".";
                         if(cell==null){
-                            detail.setText("■ Escalera   ● Evento · Puedes bloquear el paso en (8, 7) o (9, 6).");
+                            detail.setText(draft.editingAvailable()
+                                ?"■ Escalera   ● Evento · Toca el suelo para editar el paso. "+summary
+                                :"■ Escalera   ● Evento · Solo vista previa para este mapa.");
                             return;
                         }
                         detail.setText("Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
-                            " · Altura "+cell.elevation+" · Colisión "+cell.collision+
-                            (draft.pending()!=null?" · Borrador: paso bloqueado en ("+
-                                    draft.pending().x+", "+draft.pending().y+")":""));
+                            " · Altura "+cell.elevation+" · Colisión "+cell.collision+"\n"+
+                            (draft.isBlockedInDraft()?"Paso bloqueado en el borrador. ":
+                                allowed?"Puedes bloquear esta celda. ":"No se puede bloquear con este borrador. ")+summary);
                     };
                     view.setRomMap(map,background,cell->{draft.select(cell);refresh.run();});
                     body.addView(view,new LinearLayout.LayoutParams(-1,-2));
@@ -233,11 +238,11 @@ public final class EditorActivity extends Activity {
                         dialogRef[0]=dialog;
                         refresh.run();
                         exportButton.setOnClickListener(v->{
-                            RomMapView.Cell cell=draft.pending();
-                            if(cell==null||busy||original!=base)return;
+                            List<RomMapView.Cell> edits=draft.pending();
+                            if(edits.isEmpty()||busy||original!=base)return;
                             dialog.dismiss();
                             stagePatch("colision-habitacion.bps",
-                                target->FangameEditor.exportBedroomCollision(base,cell.x,cell.y,cell.raw,target));
+                                target->FangameEditor.exportBedroomCollisions(base,edits,target));
                         });
                     });
                     refresh.run();

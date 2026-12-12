@@ -22,6 +22,7 @@ public final class FireRedMapReader {
     private static final int MAP_HEADER = 28, MAP_LAYOUT = 28, MAP_EVENTS = 20;
     private static final int MAX_AXIS = 256;
     // Map group 4 / map 1, bound to REV1_SHA256. See docs/rom-editor-profile.md.
+    private static final long BEDROOM_LAYOUT = 0x082d536cL;
     private static final long PALLET_BEDROOM = 0x08350ddcL;
     private static final String REV1_SHA256 = "729041b940afe031302d630fdbe57c0c145f3f7b6d9b8eca5e98678d0ca4d059";
 
@@ -56,7 +57,7 @@ public final class FireRedMapReader {
             if (!exactRev1(file)) throw new IOException("Se requiere Pokémon Rojo Fuego USA original, revisión 1.");
             return FireRedRasterReader.decode(file,
                     decode(file, PALLET_BEDROOM, "Pueblo Paleta · Habitación 2F"),
-                    PALLET_BEDROOM, 0x082d536cL, 640, 24, 0x2400, 0x394);
+                    PALLET_BEDROOM, BEDROOM_LAYOUT, 640, 24, 0x2400, 0x394);
         }
     }
 
@@ -65,9 +66,12 @@ public final class FireRedMapReader {
         public final Inspection structure;
         public final int[] backgroundArgb;
 
-        private Preview(Inspection structure, int[] backgroundArgb) {
+        final MapCollisionPolicy collisionPolicy;
+
+        private Preview(Inspection structure, int[] backgroundArgb, MapCollisionPolicy collisionPolicy) {
             this.structure = structure;
             this.backgroundArgb = backgroundArgb;
+            this.collisionPolicy=collisionPolicy;
         }
     }
 
@@ -75,16 +79,22 @@ public final class FireRedMapReader {
         try (RandomAccessFile file = open(rom)) {
             if (!exactRev1(file)) {
                 return new Preview(new Inspection(
-                        "Se requiere Pokémon Rojo Fuego USA original, revisión 1.", null), null);
+                        "Se requiere Pokémon Rojo Fuego USA original, revisión 1.", null), null, null);
             }
             RomMapView map = decode(file, PALLET_BEDROOM, "Pueblo Paleta · Habitación 2F");
             Inspection structure = new Inspection("Mapa de estructura", map);
+            MapCollisionPolicy policy;
+            try {
+                policy=bedroomPolicy(file,map);
+            }catch(IOException unsupportedBehavior){
+                policy=null; // Viewing remains available; editing fails closed.
+            }
             try {
                 FireRedRasterReader.Inspection raster = FireRedRasterReader.decode(file, map,
-                        PALLET_BEDROOM, 0x082d536cL, 640, 24, 0x2400, 0x394);
-                return new Preview(structure, raster.renderBackground());
+                        PALLET_BEDROOM, BEDROOM_LAYOUT, 640, 24, 0x2400, 0x394);
+                return new Preview(structure, raster.renderBackground(), policy);
             } catch (IOException | IllegalArgumentException noRaster) {
-                return new Preview(structure, null);
+                return new Preview(structure, null, policy);
             }
         }
     }
@@ -100,25 +110,57 @@ public final class FireRedMapReader {
         }
     }
 
-    /** A UI hint, not authorization: export rechecks the original ROM and selected bytes. */
-    public static boolean canPreviewBedroomCollision(RomMapView map, RomMapView.Cell cell) {
-        if(map.width!=12||map.height!=9||cell==null)return false;
-        int x=cell.x,y=cell.y;
-        // Structural discovery is broader than the engine A/B evidence allowed for export.
-        if(!((x==8&&y==7)||(x==9&&y==6)) || map.cell(x,y)!=cell)return false;
-        return new MapCollisionPolicy(map,6,6).canBlock(x,y);
+    /**
+     * Rev1-only typed behavior table. Ordinary floor is MB_NORMAL (0).
+     * Special interactions and their neighboring cells are kept outside the
+     * edit graph, even if the static collision word says they are passable.
+     */
+    private static MapCollisionPolicy bedroomPolicy(RandomAccessFile file,RomMapView map)throws IOException {
+        List<Span> used=new ArrayList<>();
+        long length=file.length();
+        byte[] header=read(file,length,PALLET_BEDROOM,MAP_HEADER,4,used,"cabecera");
+        if(u32(header,0)!=BEDROOM_LAYOUT||map.width!=12||map.height!=9)
+            throw new IOException("La habitación no coincide con el perfil.");
+        byte[] layout=read(file,length,BEDROOM_LAYOUT,MAP_LAYOUT,4,used,"disposición");
+        if(u32(layout,0)!=map.width||u32(layout,4)!=map.height)
+            throw new IOException("Cambió la geometría del mapa.");
+        int[] counts={640,24};
+        byte[][] attributes=new byte[2][];
+        for(int bank=0;bank<2;bank++){
+            byte[] tileset=read(file,length,u32(layout,16+4*bank),24,4,used,"tileset");
+            if((tileset[1]&255)!=bank||u32(tileset,16)!=0)
+                throw new IOException("Tileset fuera del perfil.");
+            attributes[bank]=read(file,length,u32(tileset,20),4*counts[bank],4,used,"atributos");
+        }
+        boolean[] ordinary=new boolean[map.cells.size()];
+        for(int i=0;i<ordinary.length;i++){
+            int tile=map.cells.get(i).metatileId, bank=tile<640?0:1, local=tile-640*bank;
+            if(local>=counts[bank])throw new IOException("El metatile no tiene atributos en el perfil.");
+            ordinary[i]=(u32(attributes[bank],4*local)&0x1ff)==0;
+        }
+        return new MapCollisionPolicy(map,6,6,ordinary);
     }
 
-    /** One eligible cell per patch for the exact original layout; never writes input. */
-    public static CollisionEdit planBedroomCollision(File rom, int x, int y, int seenRaw) throws IOException {
-        try (RandomAccessFile file=open(rom)) {
-            if(!exactRev1(file)) throw new IOException("Se requiere Rojo Fuego USA revisión 1 sin modificar.");
+    /** All or none: revalidate full draft topology and every original word. */
+    public static List<CollisionEdit> planBedroomCollisions(File rom,List<RomMapView.Cell> selected)throws IOException {
+        if(selected==null||selected.isEmpty()||selected.size()>108)
+            throw new IOException("El borrador de colisión está vacío o fuera del perfil.");
+        List<RomMapView.Cell> requested=new ArrayList<>(selected);
+        try(RandomAccessFile file=open(rom)){
+            if(!exactRev1(file))throw new IOException("Se requiere Rojo Fuego USA revisión 1 sin modificar.");
             RomMapView map=decode(file,PALLET_BEDROOM,"Pueblo Paleta · Habitación 2F");
-            if(x<0||y<0||x>=map.width||y>=map.height||
-                    !canPreviewBedroomCollision(map,map.cell(x,y)))
-                throw new IOException("La celda está fuera de la zona experimental.");
-            return prepareCollision(file,map,0x082d536cL,x,y,seenRaw);
+            if(!bedroomPolicy(file,map).canBlockAll(requested))
+                throw new IOException("El borrador cambia caminos, eventos o celdas protegidas.");
+            List<CollisionEdit> edits=new ArrayList<>(requested.size());
+            for(RomMapView.Cell cell:requested)
+                edits.add(prepareCollision(file,map,BEDROOM_LAYOUT,cell.x,cell.y,cell.raw));
+            return java.util.Collections.unmodifiableList(edits);
         }
+    }
+
+    public static CollisionEdit planBedroomCollision(File rom,int x,int y,int seenRaw)throws IOException {
+        return planBedroomCollisions(rom,java.util.Collections.singletonList(
+            new RomMapView.Cell(x,y,seenRaw))).get(0);
     }
 
     static CollisionEdit prepareCollision(RandomAccessFile file,RomMapView map,long layoutAddress,

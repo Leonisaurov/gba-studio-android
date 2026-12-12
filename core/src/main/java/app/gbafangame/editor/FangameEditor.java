@@ -1,6 +1,7 @@
 package app.gbafangame.editor;
 
 import studio.gba.core.FireRedMapReader;
+import studio.gba.core.RomMapView;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -100,15 +101,44 @@ public final class FangameEditor {
 
     public static void exportBedroomCollision(File original,int x,int y,int seenRaw,File output) throws IOException {
         FireRedMapReader.CollisionEdit edit=FireRedMapReader.planBedroomCollision(original,x,y,seenRaw);
-        byte[] replacement={(byte)edit.replacement,(byte)(edit.replacement>>>8)};
-        byte[] expected={(byte)edit.original,(byte)(edit.original>>>8)};
-        exportEdit(original,output,FIRE_RED,edit.offset,replacement,expected);
+        exportEdits(original,output,FIRE_RED,Collections.singletonList(Edit.collision(edit)));
+    }
+
+    public static void exportBedroomCollisions(File original,List<RomMapView.Cell> cells,File output)throws IOException{
+        List<Edit> edits=new ArrayList<>();
+        for(FireRedMapReader.CollisionEdit e:FireRedMapReader.planBedroomCollisions(original,cells))
+            edits.add(Edit.collision(e));
+        exportEdits(original,output,FIRE_RED,edits);
+    }
+
+    private static final class Edit {
+        final long offset;
+        final byte[] replacement,expected;
+        Edit(long offset,byte[] replacement,byte[] expected){
+            this.offset=offset;this.replacement=replacement;this.expected=expected;
+        }
+        static Edit collision(FireRedMapReader.CollisionEdit e){
+            return new Edit(e.offset,word(e.replacement),word(e.original));
+        }
+        private static byte[] word(int value){return new byte[]{(byte)value,(byte)(value>>>8)};}
     }
 
     private static void exportEdit(File original,File output,Profile profile,long offset,
-                                   byte[] replacement,byte[] expectedBefore) throws IOException {
-        if(replacement.length<1||replacement.length>NAME||offset<HEADER||offset>profile.size-replacement.length)
-            throw new IOException("La edición está fuera del perfil de la ROM");
+                                   byte[] replacement,byte[] expectedBefore)throws IOException{
+        exportEdits(original,output,profile,Collections.singletonList(new Edit(offset,replacement,expectedBefore)));
+    }
+
+    private static void exportEdits(File original,File output,Profile profile,List<Edit> draft)throws IOException{
+        if(draft.isEmpty())throw new IOException("No hay cambios para exportar");
+        List<Edit> edits=new ArrayList<>(draft);
+        edits.sort(java.util.Comparator.comparingLong(e->e.offset));
+        long previous=HEADER;
+        for(Edit e:edits){
+            if(e.replacement.length<1||e.replacement.length>NAME||
+                    e.offset<previous||e.offset>profile.size-e.replacement.length)
+                throw new IOException("La edición se solapa o está fuera del perfil de la ROM");
+            previous=e.offset+e.replacement.length;
+        }
         Path source=original.toPath(),dest=output.toPath().toAbsolutePath().normalize();
         if(original.getCanonicalFile().equals(output.getCanonicalFile()) ||
                 (Files.exists(dest)&&Files.isSameFile(source,dest)))
@@ -119,14 +149,14 @@ public final class FangameEditor {
             byte[] h=header(rom);
             String reason=match(rom,profile,h);
             if(reason!=null)throw new IOException(reason);
-            byte[] before=new byte[replacement.length];
-            rom.seek(offset);
-            rom.readFully(before);
-            if(expectedBefore==null){
-                if(decode(before).equals(decode(replacement)))throw new IOException("La especie ya tiene ese nombre");
-            }else if(!MessageDigest.isEqual(expectedBefore,before))throw new IOException("Cambió la celda seleccionada");
+            for(Edit e:edits){
+                byte[] before=new byte[e.replacement.length];rom.seek(e.offset);rom.readFully(before);
+                if(e.expected==null){
+                    if(decode(before).equals(decode(e.replacement)))throw new IOException("La especie ya tiene ese nombre");
+                }else if(!MessageDigest.isEqual(e.expected,before))throw new IOException("Cambió una celda del borrador");
+            }
             patch=Files.createTempFile(dest.getParent(),".fangame-patch-",".part");
-            byte[] expected=writePatch(rom,offset,replacement,profile,patch);
+            byte[] expected=writePatch(rom,edits,profile,patch);
             replay=Files.createTempFile(dest.getParent(),".fangame-replay-",".part");
             BpsPatch.apply(original,patch.toFile(),replay.toFile());
             if(Files.size(replay)!=profile.size||!MessageDigest.isEqual(expected,sha256(replay)))
@@ -175,7 +205,7 @@ public final class FangameEditor {
         return rom.read()==-1&&profile.sha.equals(hex(sha.digest()))?null:"La ROM no coincide con la edición original sin modificar";
     }
 
-    private static byte[] writePatch(RandomAccessFile rom,long edit,byte[] name,Profile profile,Path patch)throws IOException{
+    private static byte[] writePatch(RandomAccessFile rom,List<Edit> edits,Profile profile,Path patch)throws IOException{
         CRC32 sourceCrc=new CRC32(),targetCrc=new CRC32(),patchCrc=new CRC32();
         MessageDigest sourceHash=digest("SHA-256"),targetHash=digest("SHA-256");
         byte[] block=new byte[65536];rom.seek(0);
@@ -183,8 +213,10 @@ public final class FangameEditor {
             int n=(int)Math.min(block.length,profile.size-offset);
             rom.readFully(block,0,n);
             sourceCrc.update(block,0,n);sourceHash.update(block,0,n);
-            long from=Math.max(edit,offset),to=Math.min(edit+name.length,offset+n);
-            if(from<to)System.arraycopy(name,(int)(from-edit),block,(int)(from-offset),(int)(to-from));
+            for(Edit e:edits){
+                long from=Math.max(e.offset,offset),to=Math.min(e.offset+e.replacement.length,offset+n);
+                if(from<to)System.arraycopy(e.replacement,(int)(from-e.offset),block,(int)(from-offset),(int)(to-from));
+            }
             targetCrc.update(block,0,n);targetHash.update(block,0,n);
             offset+=n;
         }
@@ -193,9 +225,13 @@ public final class FangameEditor {
         try(OutputStream out=new CheckedOutputStream(new BufferedOutputStream(Files.newOutputStream(patch)),patchCrc)){
             out.write("BPS1".getBytes(StandardCharsets.US_ASCII));
             writeNumber(out,profile.size);writeNumber(out,profile.size);writeNumber(out,0);
-            sourceRead(out,edit);
-            writeNumber(out,((name.length-1L)<<2)|1);out.write(name);
-            sourceRead(out,profile.size-edit-name.length);
+            long afterLast=0;
+            for(Edit e:edits){
+                sourceRead(out,e.offset-afterLast);
+                writeNumber(out,((e.replacement.length-1L)<<2)|1);out.write(e.replacement);
+                afterLast=e.offset+e.replacement.length;
+            }
+            sourceRead(out,profile.size-afterLast);
             writeCrc(out,sourceCrc.getValue());writeCrc(out,targetCrc.getValue());
             writeCrc(out,patchCrc.getValue());
         }

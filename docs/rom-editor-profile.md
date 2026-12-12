@@ -59,44 +59,32 @@ sprites, camera movement or a live game frame. The Android build and host
 harness use generated fixtures only; the independent mGBA comparison used a
 local cartridge copy and did not store or upload game images.
 
-### Experimental collision edit (one cell per patch)
+### Multi-cell collision draft (exact Rev 1 bedroom)
 
-The typed export proves one action for the exact profiled bedroom: set the
-collision field from clear to blocked at either (8, 7) or (9, 6), using
-the original coordinate and raw cell value. No graphic, elevation, or event is edited.
-In **Editar una ROM → Vista previa del mapa**, tap either supported cell, then
-**Bloquear paso**. The colored overlay is a draft; **Deshacer** clears it.
-**Exportar BPS** reauthenticates the staged original, confirms the cell and
-writes only the BPS through Android's document picker. Undo the first
-change before staging the other; a patch cannot contain both edits. This is not a general
-map editor: other cells, ROM variants, graphics, scripts and events are not
-editable. Exporting this collision does not combine it with a species rename.
+In **Editar una ROM → Vista previa del mapa**, tap a floor cell and choose
+**Bloquear paso**. Continue selecting cells in the same draft. The colored
+overlay shows all queued blocks, and **Deshacer último** rolls back one
+change. **Exportar BPS** writes the complete draft through Android's
+document picker. Only the collision bit changes; the original remains
+untouched. This does not combine collision edits with a species rename.
 
-The synthetic map harness checks both relocated layouts and refuses stale
-cells, event locations, invalid geometry, and occupied collision fields.
-Run `harnesses/run-fangame-harness.sh /path/to/authorized-rev1.gba` locally
-for the optional exact-cart check. It verifies that replay changes one bit,
-refuses an output alias, and removes all temporary files. Do not supply a
-commercial cartridge to hosted CI.
+The exact ROM profile parses each metatile behavior. The edit graph uses
+defined, originally passable, ordinary floor (MB_NORMAL) at the entry
+elevation. The border, entry, events, special behaviors and their cardinal
+approaches stay protected. The whole draft must preserve reachability of
+every originally reachable ordinary cell not being deliberately blocked.
+This catches two individually safe edits that together cut the only paths.
+Export repeats the checks on the original bytes, verifies every preimage,
+sorts disjoint changes, and verifies a full BPS replay before replacing
+the output. It fails closed for a different ROM, even with the same header.
 
-The Android API 35 interaction lab exercised the shared canvas, undo and the
-system file picker with generated data only (GitHub Actions 48755023587).
-That lab verified a BPS read back from the picker; it did not claim retail
-Android gameplay. The release build does not include its fixture activity.
+Run `harnesses/run-fangame-harness.sh /path/to/authorized-rev1.gba` for
+the optional exact local check. At an empty draft, 22 bedroom cells are
+individually selectable; joint revalidation can reduce that number. The
+test verifies a two-cell BPS byte for byte, detects a jointly disconnecting
+pair and rejects it without changing an existing output, checks aliases
+and leaves the source unchanged. Never send a commercial ROM to hosted CI.
 
-### Structural candidate filter (lab only)
-
-Given a profile-owned entry coordinate, the filter takes only defined,
-collision-clear cells at the entry elevation. It excludes the border and
-the entry, events and their cardinal approaches. It removes one candidate
-in a search starting at the entry and rejects the edit if any other cell
-reachable in the original graph disappears. Candidate discovery does not
-authorize an export and cannot be applied independently to multiple edits;
-a second edit must be checked against the already changed draft.
-
-This is not game movement emulation. Equal-height adjacency omits terrain
-behavior, coordinates used by scripts, and forced or directional movement.
-A new candidate needs a movement check against the actual game engine
-before enabling it in Studio. Studio admits only the named cells above;
-the filter cannot admit another by itself. The structural harness uses
-only generated maps.
+This is a collision-only editor for this one room. The graph is not
+game movement emulation or proof for every future story state: directional
+warps, scripts, sprites, events, layout size and graphics are not edited.
