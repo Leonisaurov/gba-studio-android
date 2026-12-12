@@ -116,6 +116,17 @@ public final class FireRedMapReader {
      * edit graph, even if the static collision word says they are passable.
      */
     private static MapCollisionPolicy bedroomPolicy(RandomAccessFile file,RomMapView map)throws IOException {
+        byte[][] attributes=bedroomAttributes(file,map);
+        boolean[] ordinary=new boolean[map.cells.size()];
+        for(int i=0;i<ordinary.length;i++){
+            int tile=map.cells.get(i).metatileId, bank=tile<640?0:1, local=tile-640*bank;
+            if(local>=attributes[bank].length/4)throw new IOException("El metatile no tiene atributos en el perfil.");
+            ordinary[i]=(u32(attributes[bank],4*local)&0x1ff)==0;
+        }
+        return new MapCollisionPolicy(map,6,6,ordinary);
+    }
+
+    private static byte[][] bedroomAttributes(RandomAccessFile file,RomMapView map)throws IOException {
         List<Span> used=new ArrayList<>();
         long length=file.length();
         byte[] header=read(file,length,PALLET_BEDROOM,MAP_HEADER,4,used,"cabecera");
@@ -132,13 +143,43 @@ public final class FireRedMapReader {
                 throw new IOException("Tileset fuera del perfil.");
             attributes[bank]=read(file,length,u32(tileset,20),4*counts[bank],4,used,"atributos");
         }
-        boolean[] ordinary=new boolean[map.cells.size()];
-        for(int i=0;i<ordinary.length;i++){
-            int tile=map.cells.get(i).metatileId, bank=tile<640?0:1, local=tile-640*bank;
-            if(local>=counts[bank])throw new IOException("El metatile no tiene atributos en el perfil.");
-            ordinary[i]=(u32(attributes[bank],4*local)&0x1ff)==0;
+        return attributes;
+    }
+
+    public static final class MetatileEdit {
+        public final long offset;
+        public final int original, replacement;
+        private MetatileEdit(long offset,int original,int replacement){
+            this.offset=offset;this.original=original;this.replacement=replacement;
         }
-        return new MapCollisionPolicy(map,6,6,ordinary);
+    }
+
+    static boolean witnessedBedroomVariant(int x,int y,int raw,int replacementId) {
+        return x==8&&y==7&&raw==0x305e&&replacementId==0x5c;
+    }
+
+    /** Profile-witnessed graphic variant; never a generic terrain, event or collision edit. */
+    public static MetatileEdit planBedroomMetatile(File rom,int x,int y,int seenRaw,int replacementId)throws IOException{
+        if(!witnessedBedroomVariant(x,y,seenRaw,replacementId))
+            throw new IOException("Esta variante de metatile no está comprobada.");
+        try(RandomAccessFile file=open(rom)){
+            if(!exactRev1(file))throw new IOException("Se requiere Rojo Fuego USA revisión 1 sin modificar.");
+            RomMapView map=decode(file,PALLET_BEDROOM,"Pueblo Paleta · Habitación 2F");
+            // Require original floor and connectivity/event-neighborhood admission too.
+            RomMapView.Cell cell=map.cell(x,y);
+            if(!bedroomPolicy(file,map).canBlock(x,y))throw new IOException("Celda o entorno protegido.");
+            CollisionEdit validated=prepareCollision(file,map,BEDROOM_LAYOUT,x,y,seenRaw);
+            byte[] primary=bedroomAttributes(file,map)[0];
+            long attr=u32(primary,4*cell.metatileId), replacementAttr=u32(primary,4*replacementId);
+            if(attr!=replacementAttr||(attr&0x1ff)!=0)
+                throw new IOException("No coinciden todos los atributos del metatile.");
+            boolean observed=false;
+            for(RomMapView.Cell option:map.cells)
+                if(option.metatileId==replacementId&&option.defined&&option.collision==cell.collision
+                        &&option.elevation==cell.elevation)observed=true;
+            if(!observed)throw new IOException("La variante no se usa en esta geometría.");
+            return new MetatileEdit(validated.offset,validated.original,(validated.original&~0x3ff)|replacementId);
+        }
     }
 
     /** All or none: revalidate full draft topology and every original word. */

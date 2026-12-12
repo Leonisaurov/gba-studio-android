@@ -111,6 +111,11 @@ public final class FangameEditor {
         exportEdits(original,output,FIRE_RED,edits);
     }
 
+    public static void exportBedroomMetatile(File original,int x,int y,int seenRaw,int replacementId,File output)throws IOException{
+        FireRedMapReader.MetatileEdit e=FireRedMapReader.planBedroomMetatile(original,x,y,seenRaw,replacementId);
+        exportEdit(original,output,FIRE_RED,e.offset,Edit.word(e.replacement),Edit.word(e.original));
+    }
+
     private static final class Edit {
         final long offset;
         final byte[] replacement,expected;
