@@ -2,6 +2,7 @@ name: Studio base identity on Android DocumentsUI
 'on':
   push:
     branches: [studio-pin-maps-v054-android-lab]
+    paths: [harnesses/base-pin-android/**]
   workflow_dispatch:
 permissions:
   contents: read
