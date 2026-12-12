@@ -6,11 +6,22 @@ import java.util.List;
 
 /** Same-address literal edit witness. Does not write a ROM, move an EOS, or edit a script. */
 final class FireRedDialogueEditWitness {
+    static final int MAX_CONTEXT_GLYPHS=24;
     final long fileOffset;
+    final Preview preview;
+    /** Plain text only, not a rendering of controls or proof the dialogue will fit its box. */
+    static final class Preview {
+        final String left, original, proposed, right;
+        final int trailingPadding;
+        private Preview(String left,String original,String proposed,String right,int trailingPadding){
+            this.left=left;this.original=original;this.proposed=proposed;this.right=right;
+            this.trailingPadding=trailingPadding;
+        }
+    }
     private final byte[] before, after;
 
-    private FireRedDialogueEditWitness(long fileOffset, byte[] before, byte[] after) {
-        this.fileOffset=fileOffset;this.before=before;this.after=after;
+    private FireRedDialogueEditWitness(long fileOffset, byte[] before, byte[] after,Preview preview) {
+        this.fileOffset=fileOffset;this.before=before;this.after=after;this.preview=preview;
     }
 
     byte[] preimage(){return before.clone();}
@@ -64,12 +75,54 @@ final class FireRedDialogueEditWitness {
         byte[] current=new byte[length];
         rom.seek(fileOffset);rom.readFully(current);
         if(!java.util.Arrays.equals(current,before))throw refuse("cambió el texto de origen");
-        return new FireRedDialogueEditWitness(fileOffset,before,after);
+        var preview=preview(scan.tokens,start,end,before,after,literal.length());
+        return new FireRedDialogueEditWitness(fileOffset,before,after,preview);
     }
 
-    private static boolean isLatin(int b){
-        return b==0||(b>=0xa1&&b<=0xaa)||(b>=0xbb&&b<=0xee)
-            ||"¡¿!?.-,”’/'ÁÉÍÓÚÑáéíóúñ".codePoints().anyMatch(c->latinCode((char)c)==b);
+    private static final String EXTRA_LATIN=" ¡¿!?.-,”’/ÁÉÍÓÚÑáéíóúñ";
+
+    private static boolean isLatin(int code){return latinGlyph(code)!=0;}
+
+    private static char latinGlyph(int code){
+        if(code>=0xbb&&code<=0xd4)return (char)('A'+code-0xbb);
+        if(code>=0xd5&&code<=0xee)return (char)('a'+code-0xd5);
+        if(code>=0xa1&&code<=0xaa)return (char)('0'+code-0xa1);
+        for(int i=0;i<EXTRA_LATIN.length();i++){
+            char c=EXTRA_LATIN.charAt(i);
+            if(latinCode(c)==code)return c;
+        }
+        return 0;
+    }
+
+    private static Preview preview(List<FireRedDialogueStructure.Token> tokens,int start,int end,
+                                  byte[] before,byte[] after,int glyphCount){
+        var left=new StringBuilder(MAX_CONTEXT_GLYPHS);
+        var right=new StringBuilder(MAX_CONTEXT_GLYPHS);
+        boolean latin=true;
+        for(var token:tokens){
+            char glyph=latin&&token.kind==FireRedDialogueStructure.Kind.GLYPH?latinGlyph(token.code):0;
+            if(token.offset<start){
+                if(glyph==0)left.setLength(0);
+                else{
+                    if(left.length()==MAX_CONTEXT_GLYPHS)left.deleteCharAt(0);
+                    left.append(glyph);
+                }
+            }else if(token.offset>=end){
+                if(glyph==0||right.length()==MAX_CONTEXT_GLYPHS)break;
+                right.append(glyph);
+            }
+            if(token.kind==FireRedDialogueStructure.Kind.EXTENDED){
+                if(token.code==0x15)latin=false;
+                if(token.code==0x16)latin=true;
+            }
+        }
+        return new Preview(left.toString(),decode(before,before.length),decode(after,glyphCount),
+                           right.toString(),after.length-glyphCount);
+    }
+    private static String decode(byte[] bytes,int length){
+        var out=new StringBuilder(length);
+        for(int i=0;i<length;i++)out.append(latinGlyph(bytes[i]&255));
+        return out.toString();
     }
 
     private static int latinCode(char c){

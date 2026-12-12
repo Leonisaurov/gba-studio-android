@@ -56,6 +56,11 @@ public final class FireRedDialogueEditHarness {
             check(shorter.fileOffset==AT+8&&Arrays.equals(shorter.preimage(),bytes(0xbd,0xbe,0xbf,0xc0)),
                 "declared preimage and range");
             check(Arrays.equals(shorter.replacement(),bytes(0xcd,0x6f,0,0)),"Latin accents, then spaces");
+            check(middle.preview.left.isEmpty()&&middle.preview.right.isEmpty()
+                &&middle.preview.original.equals("AB")&&middle.preview.proposed.equals("XY")
+                &&middle.preview.trailingPadding==0,"controls delimit preview");
+            check(shorter.preview.original.equals("CDEF")&&shorter.preview.proposed.equals("Sí")
+                &&shorter.preview.trailingPadding==2,"preview separates literal from physical padding");
             byte[] edited=original.clone();
             System.arraycopy(shorter.replacement(),0,edited,AT+8,4);
             Files.write(staged.toPath(),edited);
@@ -97,6 +102,23 @@ public final class FireRedDialogueEditHarness {
             Files.write(bad.toPath(),fixture(language));
             check(plan(bad,language.length,5,1,"B",START,List.of()).replacement()[0]==(byte)0xbc,
                 "explicit return to Latin allows literal");
+            byte[] context=new byte[64];
+            Arrays.fill(context,0,30,(byte)0xbb);
+            context[30]=(byte)0xbc;
+            Arrays.fill(context,31,61,(byte)0xbd);
+            context[61]=(byte)0xfe;context[62]=(byte)0xbe;context[63]=(byte)0xff;
+            Files.write(bad.toPath(),fixture(context));
+            var bounded=plan(bad,context.length,30,1,"'",START,List.of()).preview;
+            check(bounded.left.equals("A".repeat(24))&&bounded.right.equals("C".repeat(24))
+                &&bounded.original.equals("B")&&bounded.proposed.equals("’"),"clip context, show encoded glyph");
+            byte[] mixed=bytes(0xfc,0x15,0xbb,0xfc,0x16,0xbb,0xbc,0x71,0xbd,0xff);
+            Files.write(bad.toPath(),fixture(mixed));
+            var scoped=plan(bad,mixed.length,6,1,"Z",START,List.of()).preview;
+            check(scoped.left.equals("A")&&scoped.right.isEmpty()
+                &&scoped.original.equals("B")&&scoped.proposed.equals("Z"),
+                "language changes and unsupported glyphs are context boundaries");
+            check(Arrays.equals(Files.readAllBytes(bad.toPath()),fixture(mixed)),"preview makes no writes");
+            System.out.println("STUDIO_SYNTHETIC_DIALOGUE_CONTEXT_PREVIEW_OK");
             System.out.println("STUDIO_SYNTHETIC_DIALOGUE_FIXED_SPAN_BPS_REPLAY_OK");
         }finally{
             for(File f:new File[]{source,staged,patch,replay,bad})Files.deleteIfExists(f.toPath());
