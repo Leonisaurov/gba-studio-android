@@ -58,6 +58,7 @@ jobs:
           export ANDROID_USER_HOME="$temp/android" ANDROID_AVD_HOME="$temp/avd"
           export ANDROID_SERIAL=emulator-5558 STUDIO_RASTER_DISPOSABLE_AVD=1
           pid=
+          adb_owned=0
           log_pid=
           cleanup() {
             if [[ -n "$log_pid" ]]; then kill -TERM "$log_pid" 2>/dev/null || true; fi
@@ -65,6 +66,7 @@ jobs:
               timeout 5 adb emu kill >/dev/null 2>&1 || true
               kill -TERM "$pid" 2>/dev/null || true
             fi
+            if [[ "$adb_owned" == 1 ]]; then timeout 5 adb kill-server >/dev/null 2>&1 || true; fi
             rm -rf -- "$temp"
           }
           trap cleanup EXIT
@@ -105,6 +107,10 @@ jobs:
             export ANDROID_I_WANT_MY_TCG=yes
           fi
           printf 'Isolated AVD acceleration: %s; boot budget: %ss\n' "$accel" "$boot_budget"
+          # The fresh hosted VM owns this loopback ADB server. Start it once before
+          # the emulator and concurrent log/readiness clients can race to start it.
+          timeout 20 adb start-server
+          adb_owned=1
           "$ANDROID_HOME/emulator/emulator" -avd studio-map-raster -port 5558 -accel "$accel" \
             -gpu swiftshader_indirect -no-window -noaudio -no-snapshot -no-boot-anim -no-metrics \
             -cores 2 -memory 2048 >"$temp/boot.log" 2>&1 &
@@ -114,6 +120,7 @@ jobs:
             exec timeout 2100 adb logcat -b main -b system -b crash -v threadtime \
               Watchdog:E AndroidRuntime:E ActivityManager:E SystemServer:E Zygote:E libc:F '*:S') \
               >"$temp/system-events.log" 2>&1 &
+          adb_owned=0
           log_pid=$!
           guest_ready() {
             timeout 14 adb shell 'set -e
@@ -179,8 +186,21 @@ jobs:
           "${adb[@]}" shell wm dismiss-keyguard
           "${adb[@]}" install --no-streaming app/build/outputs/apk/debug/app-debug.apk
           "${adb[@]}" install --no-streaming -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          timeout 420 "${adb[@]}" shell am instrument -w -r studio.gba.app.rasterqa.test/studio.gba.qa.MapRasterRunner |
-              tr -d '\r' | tee "$temp/result"
+          slow_guest=false
+          if [[ "$accel" == off ]]; then slow_guest=true; fi
+          probe_timeout=420
+          if [[ "$slow_guest" == true ]]; then probe_timeout=600; fi
+          if ! timeout "$probe_timeout" "${adb[@]}" shell am instrument -w -r \
+              -e slowGuest "$slow_guest" studio.gba.app.rasterqa.test/studio.gba.qa.MapRasterRunner |
+              tr -d '\r' | tee "$temp/result" ||
+             ! grep -Fxq 'INSTRUMENTATION_CODE: -1' "$temp/result"; then
+            printf '%s\n' '--- Activity launch/resume and window state on the disposable guest ---'
+            timeout 15 "${adb[@]}" logcat -d -b events -t 500 -v threadtime |
+              grep -Ei 'documentsui|rasterqa|keyguard' | tail -80 || true
+            timeout 15 "${adb[@]}" shell dumpsys window |
+              grep -E 'mCurrentFocus|mFocusedApp|mScreenOn|mShowingLockscreen' | tail -30 || true
+            false
+          fi
           [[ "$(grep -Fxc 'INSTRUMENTATION_RESULT: studio_map_raster=STUDIO_MAP_RASTER_DOCUMENTSUI_OK' "$temp/result")" == 1 ]]
           [[ "$(grep -Fxc 'INSTRUMENTATION_CODE: -1' "$temp/result")" == 1 ]]
           [[ "$(grep -c '^INSTRUMENTATION_CODE:' "$temp/result")" == 1 ]]

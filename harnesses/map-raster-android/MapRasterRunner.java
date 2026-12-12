@@ -34,7 +34,13 @@ public final class MapRasterRunner extends Instrumentation {
     private EditorActivity editor;
     private String stage="init";
 
-    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    private long pickerWaitMillis=35_000;
+
+    @Override public void onCreate(Bundle args){
+        super.onCreate(args);
+        if(args!=null&&"true".equals(args.getString("slowGuest")))pickerWaitMillis=120_000;
+        start();
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         int code=Activity.RESULT_CANCELED;
@@ -49,6 +55,7 @@ public final class MapRasterRunner extends Instrumentation {
             result.putString("studio_map_raster","STUDIO_MAP_RASTER_DOCUMENTSUI_OK");
             code=Activity.RESULT_OK;
         }catch(Throwable failure){
+            result.putString("studio_map_raster_windows",windowSummary());
             result.putString("studio_map_raster_error",stage+": "+android.util.Log.getStackTraceString(failure));
         }finally{
             if(editor!=null)runOnMainSync(editor::finish);
@@ -67,7 +74,7 @@ public final class MapRasterRunner extends Instrumentation {
             input=publishInput(name,source);
             editor=(EditorActivity)startActivitySync(new Intent(getTargetContext(),EditorActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            waitFor(()->picker(node->true,false),"DocumentsUI import");
+            waitFor(()->picker(node->true,false),"DocumentsUI import",pickerWaitMillis);
             if(!picker(node->text(node).equals(name),true)){
                 openDownloads();
                 waitFor(()->picker(node->text(node).equals(name),true),"select fixture");
@@ -218,8 +225,23 @@ public final class MapRasterRunner extends Instrumentation {
     private static CharSequence pkg(AccessibilityNodeInfo n){return n.getPackageName()==null?"":n.getPackageName();}
     private static String text(AccessibilityNodeInfo n){return n.getText()==null?"":n.getText().toString().trim();}
     private static String resource(AccessibilityNodeInfo n){String id=n.getViewIdResourceName();return id==null?"":id;}
-    private void waitFor(BooleanSupplier goal,String label){
-        long end=SystemClock.uptimeMillis()+35_000;
+    private String windowSummary(){
+        if(automation==null)return "automation unavailable";
+        try{
+            StringBuilder list=new StringBuilder();
+            for(AccessibilityWindowInfo w:automation.getWindows()){
+                AccessibilityNodeInfo root=w.getRoot();
+                list.append("type=").append(w.getType()).append(" active=").append(w.isActive())
+                    .append(" focused=").append(w.isFocused()).append(" pkg=")
+                    .append(root==null?"(no root)":pkg(root)).append(';');
+            }
+            AccessibilityNodeInfo active=automation.getRootInActiveWindow();
+            return list.append("active root=").append(active==null?"(none)":pkg(active)).toString();
+        }catch(RuntimeException e){return "window diagnostics unavailable: "+e.getClass().getSimpleName();}
+    }
+    private void waitFor(BooleanSupplier goal,String label){waitFor(goal,label,35_000);}
+    private void waitFor(BooleanSupplier goal,String label,long delayMillis){
+        long end=SystemClock.uptimeMillis()+delayMillis;
         do{waitForIdleSync();if(goal.getAsBoolean())return;SystemClock.sleep(100);}while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Timed out: "+label);
     }
