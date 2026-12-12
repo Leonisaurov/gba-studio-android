@@ -196,7 +196,7 @@ public final class FireRedMapReader {
         return new RandomAccessFile(rom, "r");
     }
 
-    private static boolean exactRev1(RandomAccessFile file) throws IOException {
+    static boolean exactRev1(RandomAccessFile file) throws IOException {
         if (file.length() != REV1_LENGTH) return false;
         byte[] h = new byte[HEADER_LENGTH];
         file.seek(0);
@@ -223,7 +223,7 @@ public final class FireRedMapReader {
         return MessageDigest.isEqual(actual, expected);
     }
 
-    private static RomMapView decode(RandomAccessFile file, long anchor, String label) throws IOException {
+    static RomMapView decode(RandomAccessFile file, long anchor, String label) throws IOException {
         long length = file.length();
         if (length < HEADER_LENGTH || length > MAX_LENGTH) throw new IOException("Longitud de ROM fuera de rango.");
         List<Span> used = new ArrayList<>(8);

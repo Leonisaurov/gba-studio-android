@@ -1,0 +1,175 @@
+package studio.gba.core;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Read-only structure for the exact FireRed USA Rev 1 profile. Not an edit permit. */
+public final class FireRedMapCatalog {
+    private static final long BASE = 0x08000000L;
+    private static final long GROUP_ROOT = 0x08352718L;
+    private static final long LAYOUT_ROOT = 0x0834ebfcL;
+    // Public map ordering, pret/pokefirered ce6406d, data/maps/map_groups.json.
+    private static final int[] COUNTS = {
+        5,123,60,66,4,6,8,10,6,8,20,10,8,2,10,4,2,2,2,1,1,2,
+        2,3,2,3,2,1,1,1,1,7,5,5,8,8,5,5,1,1,1,2,1
+    };
+    private static final int LIMIT_AXIS = 256, LIMIT_CONNECTIONS = 32;
+
+    public static final class Link {
+        public final int direction, offset, group, map;
+        private Link(int direction, int offset, int group, int map) {
+            this.direction = direction; this.offset = offset; this.group = group; this.map = map;
+        }
+    }
+
+    public static final class Entry {
+        public final int group, map, width, height, layoutId;
+        public final int objects, warps, coordinateEvents, backgroundEvents;
+        public final boolean mapScripts;
+        public final List<Link> links;
+        private final long anchor;
+        private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
+                      boolean mapScripts, List<Link> links, long anchor) {
+            this.group = group; this.map = map; this.width = width; this.height = height;
+            this.layoutId = layoutId;
+            this.objects = counts[0]; this.warps = counts[1];
+            this.coordinateEvents = counts[2]; this.backgroundEvents = counts[3];
+            this.mapScripts = mapScripts; this.links = Collections.unmodifiableList(links);
+            this.anchor = anchor;
+        }
+        public String label() { return "Mapa " + group + " · " + map + " (" + width + " × " + height + ")"; }
+    }
+
+    public static final class MapView {
+        public final Entry entry;
+        public final RomMapView structure;
+        private MapView(Entry entry, RomMapView structure) {
+            this.entry = entry; this.structure = structure;
+        }
+    }
+
+    private FireRedMapCatalog() {}
+
+    public static List<Entry> index(File rom) throws IOException {
+        try (RandomAccessFile file = openExact(rom)) {
+            return indexSchema(file, GROUP_ROOT, LAYOUT_ROOT, COUNTS, 512);
+        }
+    }
+
+    public static MapView open(File rom, int group, int map) throws IOException {
+        if (!validId(group, map, COUNTS)) throw invalid("identificador de mapa");
+        try (RandomAccessFile file = openExact(rom)) {
+            long table = u32(read(file, GROUP_ROOT, COUNTS.length * 4, 4), group * 4);
+            long anchor = u32(read(file, table, COUNTS[group] * 4, 4), map * 4);
+            Entry entry = decodeEntry(file, group, map, anchor, LAYOUT_ROOT, COUNTS, 512);
+            return new MapView(entry, FireRedMapReader.decode(file, anchor, entry.label()));
+        }
+    }
+
+    private static RandomAccessFile openExact(File rom) throws IOException {
+        if (rom == null || !rom.isFile()) throw invalid("archivo GBA local");
+        RandomAccessFile file = new RandomAccessFile(rom, "r");
+        try {
+            if (!FireRedMapReader.exactRev1(file))
+                throw new IOException("Se requiere Pokémon Rojo Fuego USA original, revisión 1.");
+            return file;
+        } catch (IOException | RuntimeException failure) {
+            try { file.close(); } catch (IOException closeFailure) { failure.addSuppressed(closeFailure); }
+            throw failure;
+        }
+    }
+
+    // Only the public methods admit production ROMs; this helper allows a synthetic schema harness.
+    static List<Entry> indexSchema(RandomAccessFile file, long groupRoot, long layoutRoot,
+                                   int[] limits, int layoutLimit) throws IOException {
+        if (limits == null || limits.length == 0 || limits.length > 256
+                || layoutLimit < 1 || layoutLimit > 1024) throw invalid("límites del catálogo");
+        byte[] groups = read(file, groupRoot, limits.length * 4, 4);
+        List<Entry> entries = new ArrayList<>();
+        for (int g = 0; g < limits.length; g++) {
+            if (limits[g] < 1 || limits[g] > 256 || entries.size() + limits[g] > 4096)
+                throw invalid("cantidad de mapas");
+            byte[] maps = read(file, u32(groups, g * 4), limits[g] * 4, 4);
+            for (int m = 0; m < limits[g]; m++)
+                entries.add(decodeEntry(file, g, m, u32(maps, m * 4), layoutRoot, limits, layoutLimit));
+        }
+        return Collections.unmodifiableList(entries);
+    }
+
+    private static Entry decodeEntry(RandomAccessFile file, int group, int map, long anchor,
+                                     long layoutRoot, int[] limits, int layoutLimit) throws IOException {
+        byte[] header = read(file, anchor, 28, 4);
+        long layout = u32(header, 0);
+        int layoutId = u16(header, 18);
+        if (layoutId < 1 || layoutId > layoutLimit ||
+                u32(read(file, layoutRoot + 4L * (layoutId - 1), 4, 4), 0) != layout)
+            throw invalid("identificador de disposición");
+        byte[] geometry = read(file, layout, 28, 4);
+        long w = u32(geometry, 0), h = u32(geometry, 4);
+        int bw = u8(geometry, 24), bh = u8(geometry, 25);
+        if (w < 1 || h < 1 || w > LIMIT_AXIS || h > LIMIT_AXIS || bw < 1 || bh < 1 || bw > 16 || bh > 16)
+            throw invalid("dimensiones del mapa");
+        range(file, u32(geometry, 8), 2L * bw * bh, 2);
+        range(file, u32(geometry, 12), 2L * w * h, 2);
+        range(file, u32(geometry, 16), 24, 4);
+        range(file, u32(geometry, 20), 24, 4);
+
+        long scripts = u32(header, 8);
+        if (scripts != 0) range(file, scripts, 1, 1); // No script decoding or execution.
+        int[] eventCounts = new int[4];
+        long events = u32(header, 4);
+        if (events != 0) {
+            byte[] rows = read(file, events, 20, 4);
+            int[] stride = {24, 8, 16, 12};
+            for (int i = 0; i < 4; i++) {
+                int n = eventCounts[i] = u8(rows, i);
+                if (n != 0) range(file, u32(rows, 4 + 4 * i), (long)n * stride[i], i == 1 ? 2 : 4);
+            }
+        }
+        List<Link> links = new ArrayList<>();
+        long connection = u32(header, 12);
+        if (connection != 0) {
+            byte[] table = read(file, connection, 8, 4);
+            long n = u32(table, 0);
+            if (n > LIMIT_CONNECTIONS) throw invalid("cantidad de conexiones");
+            if (n != 0) {
+                byte[] rows = read(file, u32(table, 4), (int)n * 12, 4);
+                for (int i = 0; i < n; i++) {
+                    int at = i * 12, direction = u8(rows, at), g = u8(rows, at + 8), m = u8(rows, at + 9);
+                    if (direction < 1 || direction > 6 || !validId(g, m, limits))
+                        throw invalid("destino de conexión");
+                    links.add(new Link(direction, (int)u32(rows, at + 4), g, m));
+                }
+            }
+        }
+        return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, scripts != 0, links, anchor);
+    }
+
+    private static boolean validId(int group, int map, int[] limits) {
+        return group >= 0 && group < limits.length && map >= 0 && map < limits[group];
+    }
+
+    private static byte[] read(RandomAccessFile file, long address, int bytes, int align) throws IOException {
+        long offset = range(file, address, bytes, align);
+        byte[] data = new byte[bytes];
+        file.seek(offset);
+        file.readFully(data);
+        return data;
+    }
+
+    private static long range(RandomAccessFile file, long address, long size, int align) throws IOException {
+        long offset = address - BASE;
+        if (offset < 192 || size < 1 || offset > file.length() - size || (offset & (align - 1)) != 0)
+            throw invalid("tramo de ROM");
+        return offset;
+    }
+
+    private static IOException invalid(String field) { return new IOException("Mapa inválido: " + field + "."); }
+    private static int u8(byte[] b, int i) { return b[i] & 255; }
+    private static int u16(byte[] b, int i) { return u8(b, i) | u8(b, i + 1) << 8; }
+    private static long u32(byte[] b, int i) { return u16(b, i) | (long)u16(b, i + 2) << 16; }
+}

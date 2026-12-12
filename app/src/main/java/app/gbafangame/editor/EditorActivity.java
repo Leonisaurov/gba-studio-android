@@ -22,6 +22,7 @@ import android.widget.TextView;
 import studio.gba.core.GbaCodeInspector;
 import studio.gba.core.BedroomCollisionDraft;
 import studio.gba.core.FireRedMapReader;
+import studio.gba.core.FireRedMapCatalog;
 import studio.gba.core.RomMapView;
 import studio.gba.app.PixelCanvasView;
 import java.io.*;
@@ -43,7 +44,7 @@ public final class EditorActivity extends Activity {
     private TextView status;
     private Spinner chooser;
     private EditText name;
-    private Button open, export, code, mapButton;
+    private Button open, export, code, mapButton, mapCatalog;
     private boolean busy;
     private volatile boolean closed;
 
@@ -84,6 +85,8 @@ public final class EditorActivity extends Activity {
         code.setOnClickListener(v->showCode());
         mapButton=new Button(this); mapButton.setText("Vista previa del mapa"); panel.addView(mapButton);
         mapButton.setOnClickListener(v->showRomMap());
+        mapCatalog=new Button(this); mapCatalog.setText("Explorar mapas"); panel.addView(mapCatalog);
+        mapCatalog.setOnClickListener(v->showMapCatalog());
         open.setOnClickListener(v->select(Intent.ACTION_OPEN_DOCUMENT,OPEN));
         export.setOnClickListener(v->makePatch());
         controls(false);
@@ -96,6 +99,8 @@ public final class EditorActivity extends Activity {
         code.setEnabled(original!=null&&!running);
         mapButton.setEnabled(ready&&!running);
         mapButton.setVisibility(ready?View.VISIBLE:View.GONE);
+        mapCatalog.setEnabled(ready&&!running);
+        mapCatalog.setVisibility(ready?View.VISIBLE:View.GONE);
         code.setVisibility(original!=null?View.VISIBLE:View.GONE);
         chooser.setVisibility(ready?View.VISIBLE:View.GONE);
         name.setVisibility(ready?View.VISIBLE:View.GONE);
@@ -165,6 +170,86 @@ public final class EditorActivity extends Activity {
             }finally{drop(local);}
         });
     }
+    private void showMapCatalog() {
+        File base=original;
+        if(base==null||busy)return;
+        controls(true);
+        worker.execute(()->{
+            try {
+                List<FireRedMapCatalog.Entry> all=FireRedMapCatalog.index(base);
+                runOnUiThread(()->{
+                    if(closed||base!=original)return;
+                    controls(false);
+                    java.util.LinkedHashMap<Integer,List<FireRedMapCatalog.Entry>> byGroup=new java.util.LinkedHashMap<>();
+                    for(FireRedMapCatalog.Entry e:all)
+                        byGroup.computeIfAbsent(e.group,key->new ArrayList<>()).add(e);
+                    List<Integer> groups=new ArrayList<>(byGroup.keySet());
+                    CharSequence[] rows=new CharSequence[groups.size()];
+                    for(int i=0;i<groups.size();i++){
+                        int g=groups.get(i); rows[i]="Grupo "+g+" · "+byGroup.get(g).size()+" mapas";
+                    }
+                    new AlertDialog.Builder(this).setTitle(all.size()+" mapas · Rojo Fuego")
+                        .setItems(rows,(d,i)->{
+                            if(closed||busy||base!=original)return;
+                            List<FireRedMapCatalog.Entry> maps=byGroup.get(groups.get(i));
+                            CharSequence[] labels=new CharSequence[maps.size()];
+                            for(int j=0;j<maps.size();j++)labels[j]=maps.get(j).label();
+                            new AlertDialog.Builder(this).setTitle(rows[i]).setItems(labels,(dialog,j)->{
+                                if(closed||busy||base!=original)return;
+                                FireRedMapCatalog.Entry e=maps.get(j);
+                                if(e.group==4&&e.map==1)showRomMap();
+                                else showMapStructure(base,e);
+                            }).setNegativeButton("Cerrar",null).show();
+                        }).setNegativeButton("Cerrar",null).show();
+                });
+            } catch (IOException problem) {
+                mapCatalogError(base,problem);
+            }
+        });
+    }
+
+    private void showMapStructure(File base,FireRedMapCatalog.Entry chosen) {
+        if(base!=original||busy)return;
+        controls(true);
+        worker.execute(()->{
+            try {
+                FireRedMapCatalog.MapView view=FireRedMapCatalog.open(base,chosen.group,chosen.map);
+                runOnUiThread(()->{
+                    if(closed||base!=original)return;
+                    controls(false);
+                    LinearLayout body=new LinearLayout(this);
+                    body.setOrientation(LinearLayout.VERTICAL);
+                    body.setPadding(dp(12),dp(8),dp(12),dp(8));
+                    FireRedMapCatalog.Entry e=view.entry;
+                    body.addView(text("Solo lectura · disposición "+e.layoutId+" · "+e.links.size()+" conexiones",14));
+                    TextView detail=text(e.objects+" objetos · "+e.warps+" accesos · "
+                        +(e.coordinateEvents+e.backgroundEvents)+" eventos",13);
+                    detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                    body.addView(detail);
+                    PixelCanvasView canvas=new PixelCanvasView(this);
+                    canvas.setRomMap(view.structure,null,cell->detail.setText(
+                        "Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
+                        " · Altura "+cell.elevation+" · Colisión "+cell.collision));
+                    body.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
+                    ScrollView area=new ScrollView(this);
+                    area.addView(body);
+                    new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
+                        .setPositiveButton("Cerrar",null).show();
+                });
+            } catch (IOException problem) {
+                mapCatalogError(base,problem);
+            }
+        });
+    }
+
+    private void mapCatalogError(File base,IOException problem) {
+        String message=error("No se abrió el mapa",problem);
+        runOnUiThread(()->{
+            if(closed||base!=original)return;
+            controls(false); status.setText(message);
+        });
+    }
+
     private void showRomMap(){
         File base=original;
         if(base==null||busy)return;
