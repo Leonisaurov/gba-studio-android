@@ -35,7 +35,9 @@ public final class MapRasterRunner extends Instrumentation {
     private static final String EXPORT="Exportar BPS";
     private UiAutomation automation;
     private EditorActivity editor;
+    private static final String LAUNCHER_ANR="Application Not Responding: com.android.launcher3";
     private String stage="init";
+    private boolean launcherAnrDismissed;
 
     private long pickerWaitMillis=35_000, volumeWaitMillis=30_000;
 
@@ -64,6 +66,7 @@ public final class MapRasterRunner extends Instrumentation {
             result.putString("studio_map_raster_windows",windowSummary());
             result.putString("studio_map_raster_error",stage+": "+android.util.Log.getStackTraceString(failure));
         }finally{
+            result.putBoolean("studio_map_raster_launcher_anr_dismissed",launcherAnrDismissed);
             if(editor!=null)runOnMainSync(editor::finish);
         }
         finish(code,result);
@@ -82,7 +85,10 @@ public final class MapRasterRunner extends Instrumentation {
             stage="import synthetic map through DocumentsUI";
             editor=(EditorActivity)startActivitySync(new Intent(getTargetContext(),EditorActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            waitFor(()->picker(node->true,false),"DocumentsUI import",pickerWaitMillis);
+            waitFor(()->{
+                dismissActiveLauncherAnr();
+                return activePicker();
+            },"foreground DocumentsUI import",pickerWaitMillis);
             if(!picker(node->text(node).equals(name),true)){
                 openDownloads();
                 waitFor(()->picker(node->text(node).equals(name),true),"select fixture");
@@ -189,9 +195,36 @@ public final class MapRasterRunner extends Instrumentation {
     private boolean app(Predicate<AccessibilityNodeInfo> match,boolean click){
         return visit(n->APP.contentEquals(pkg(n)),match,click);
     }
+    private static boolean fromPicker(AccessibilityNodeInfo n) {
+        return "com.android.documentsui".contentEquals(pkg(n))
+            || "com.google.android.documentsui".contentEquals(pkg(n));
+    }
+    private boolean activePicker(){
+        AccessibilityNodeInfo n=automation.getRootInActiveWindow();
+        return n!=null&&fromPicker(n)&&n.isVisibleToUser();
+    }
     private boolean picker(Predicate<AccessibilityNodeInfo> match,boolean click){
-        return visit(n->"com.android.documentsui".contentEquals(pkg(n))
-            ||"com.google.android.documentsui".contentEquals(pkg(n)),match,click);
+        return visit(MapRasterRunner::fromPicker,match,click);
+    }
+
+    private void dismissActiveLauncherAnr(){
+        // The disposable guest's unrelated Home process can steal focus during cold TCG boot.
+        // Never close Studio/Picker crashes or ANRs, or any generic error dialog.
+        for(AccessibilityWindowInfo w:automation.getWindows()){
+            if(!w.isActive()||!w.isFocused()||w.getType()!=AccessibilityWindowInfo.TYPE_SYSTEM
+                ||!LAUNCHER_ANR.contentEquals(w.getTitle()==null?"":w.getTitle()))continue;
+            AccessibilityNodeInfo n=w.getRoot();
+            if(n==null||!"android".contentEquals(pkg(n)))return;
+            if(launcherAnrDismissed)return;
+            for(AccessibilityNodeInfo close:n.findAccessibilityNodeInfosByViewId("android:id/aerr_close")){
+                if(close!=null&&"android".contentEquals(pkg(close))&&close.isVisibleToUser()
+                    &&close.isEnabled()&&close.isClickable()
+                    &&close.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                    launcherAnrDismissed=true;
+                    return;
+                }
+            }
+        }
     }
     private boolean visit(Predicate<AccessibilityNodeInfo> ownership,Predicate<AccessibilityNodeInfo> match,boolean click){
         for(AccessibilityWindowInfo w:automation.getWindows()){
@@ -268,7 +301,7 @@ public final class MapRasterRunner extends Instrumentation {
             for(AccessibilityWindowInfo w:automation.getWindows()){
                 AccessibilityNodeInfo root=w.getRoot();
                 list.append("type=").append(w.getType()).append(" active=").append(w.isActive())
-                    .append(" focused=").append(w.isFocused()).append(" pkg=")
+                    .append(" focused=").append(w.isFocused()).append(" title=").append(w.getTitle()).append(" pkg=")
                     .append(root==null?"(no root)":pkg(root)).append(';');
             }
             AccessibilityNodeInfo active=automation.getRootInActiveWindow();

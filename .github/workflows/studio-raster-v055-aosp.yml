@@ -18,15 +18,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          fetch-depth: 7
+          fetch-depth: 8
       - name: Validate exact source and disposable environment
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = c4603296ad19573b5c9f1da57bb151eafdea0893
-          test "$(git rev-parse HEAD^^)" = 32006ae81d8fcb989d69b0c7195ede13f972e4ef
-          test "$(git rev-parse HEAD^^^^^^)" = 7fc27e734e5b0f13a5e9712d5ee8d74d627a378c
-          git diff --quiet HEAD^^^^^^ HEAD -- app core gba-sdk
+          test "$(git rev-parse HEAD^)" = 9246df0af32ce33af1e757b8391f51a21834ab7f
+          test "$(git rev-parse HEAD^^)" = c4603296ad19573b5c9f1da57bb151eafdea0893
+          test "$(git rev-parse HEAD^^^^^^^)" = 7fc27e734e5b0f13a5e9712d5ee8d74d627a378c
+          git diff --quiet HEAD^^^^^^^ HEAD -- app core gba-sdk
           test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' \
             .github/workflows/studio-raster-v055-aosp.yml harnesses/map-raster-android/MapRasterRunner.java)"
           if git ls-files harnesses/map-raster-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then exit 1; fi
