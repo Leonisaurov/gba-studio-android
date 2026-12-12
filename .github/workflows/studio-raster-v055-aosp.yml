@@ -18,13 +18,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          fetch-depth: 3
+          fetch-depth: 5
       - name: Validate exact source and disposable environment
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 44939d864b7eb0b757af2e69460697e277a72887
-          test "$(git rev-parse HEAD^^)" = 7fc27e734e5b0f13a5e9712d5ee8d74d627a378c
+          test "$(git rev-parse HEAD^)" = 9f741344ea8798860be1cd685fac8b8ad0eb7771
+          test "$(git rev-parse HEAD^^)" = 5612e22f407aedebf76739973b92d586f8699f5a
+          test "$(git rev-parse HEAD^^^^)" = 7fc27e734e5b0f13a5e9712d5ee8d74d627a378c
+          git diff --quiet HEAD^^^^ HEAD -- app core gba-sdk
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/studio-raster-v055-aosp.yml
           if git ls-files harnesses/map-raster-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then exit 1; fi
           JAVA_HOME="${JAVA_HOME_21_X64:?}" PATH="${JAVA_HOME_21_X64}/bin:$PATH" bash harnesses/map-raster-android/host.sh
