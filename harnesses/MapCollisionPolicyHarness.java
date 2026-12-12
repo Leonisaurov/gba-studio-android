@@ -57,6 +57,36 @@ public final class MapCollisionPolicyHarness {
             "reject combined cut in either order");
         check(!routes.canBlockAll(List.of(top,top)),"reject duplicate");
         check(!routes.canBlockAll(List.of(new RomMapView.Cell(4,1,top.raw^1))),"reject stale preimage");
+        var impact=routes.inspect(List.of(bottom,top));
+        var reversed=routes.inspect(List.of(top,bottom));
+        check(impact.kind==MapCollisionPolicy.ImpactKind.DISCONNECTED
+            &&impact.baselineReachable==20&&impact.lostCount==9,"loss excludes explicitly blocked cells");
+        check(impact.lostSample.equals(reversed.lostSample)&&impact.lostSample.size()==9
+            &&impact.lostSample.get(0)==routeMap.cell(5,1)
+            &&impact.lostSample.get(8)==routeMap.cell(7,3),"bounded row-major impact independent of edit order");
+        check(routes.inspect(List.of(top)).kind==MapCollisionPolicy.ImpactKind.PRESERVED
+            &&routes.inspect(List.of(top)).lostSample.isEmpty(),"reachable cells remain reachable via second route");
+        check(routes.inspect(List.of(top,top)).kind==MapCollisionPolicy.ImpactKind.DUPLICATE
+            &&routes.inspect(List.of(top,top)).lostCount==0,"do not preview an invalid candidate as a cut");
+        check(routes.inspect(List.of(new RomMapView.Cell(4,1,top.raw^1))).kind==MapCollisionPolicy.ImpactKind.STALE_CELL,
+            "identify stale preimage");
+        check(routes.inspect(List.of(routeMap.cell(1,1))).kind==MapCollisionPolicy.ImpactKind.PROTECTED,
+            "identify anchor protection");
+        check(routes.inspect(List.of(routeMap.cell(0,1))).kind==MapCollisionPolicy.ImpactKind.BORDER,
+            "identify boundary");
+        check(routes.inspect(List.of(routeMap.cell(4,2))).kind==MapCollisionPolicy.ImpactKind.NOT_REACHABLE,
+            "identify unreachable tile");
+        check(routes.inspect(List.of()).kind==MapCollisionPolicy.ImpactKind.INVALID_BATCH,"reject empty draft");
+        RomMapView larger=map(List.of(),
+            "##############","#............#","#...#........#","#............#","##############");
+        var large=new MapCollisionPolicy(larger,1,2).inspect(List.of(larger.cell(4,1),larger.cell(4,3)));
+        check(large.lostCount==24&&large.lostSample.size()==16&&large.lostSample.get(0)==larger.cell(5,1)
+            &&large.lostSample.get(15)==larger.cell(12,2),"loss count is exact while visible sample is capped");
+        try{
+            large.lostSample.clear();
+            throw new AssertionError("preview can be mutated");
+        }catch(UnsupportedOperationException expected){}
+        System.out.println("STUDIO_AUTHORED_COLLISION_IMPACT_REASONS_AND_BOUNDED_LOSS_OK");
         BedroomCollisionDraft draft=new BedroomCollisionDraft(routes);
         draft.select(top);draft.block();draft.select(bottom);
         check(!draft.canBlock(),"draft prevents a jointly disconnecting pair");

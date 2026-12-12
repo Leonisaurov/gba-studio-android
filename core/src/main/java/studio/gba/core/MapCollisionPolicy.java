@@ -1,5 +1,9 @@
 package studio.gba.core;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Compositional connectivity check on an immutable decoded map. Uses only
  * ordinary, elevation-compatible floor; it does not infer scripted movement.
@@ -50,20 +54,57 @@ final class MapCollisionPolicy {
         return inBounds(x,y)&&canBlockAll(java.util.Collections.singletonList(map.cell(x,y)));
     }
 
-    boolean canBlockAll(java.util.List<RomMapView.Cell> cells) {
-        if(cells==null||cells.isEmpty()||cells.size()>=baselineCount)return false;
+    private static final int MAX_IMPACT_SAMPLE=16;
+    enum ImpactKind { PRESERVED, INVALID_BATCH, BORDER, PROTECTED, NOT_REACHABLE, STALE_CELL, DUPLICATE, DISCONNECTED }
+
+    /** Structural preview only: cannot establish scripted, dynamic or cross-elevation movement. */
+    static final class Impact {
+        final ImpactKind kind;
+        final int baselineReachable, lostCount;
+        final RomMapView.Cell rejectedCell;
+        final List<RomMapView.Cell> lostSample;
+        private Impact(ImpactKind kind,int baselineReachable,RomMapView.Cell rejectedCell,
+                       int lostCount,List<RomMapView.Cell> sample) {
+            this.kind=kind;this.baselineReachable=baselineReachable;this.rejectedCell=rejectedCell;
+            this.lostCount=lostCount;
+            this.lostSample=Collections.unmodifiableList(sample);
+        }
+    }
+
+    boolean canBlockAll(List<RomMapView.Cell> cells) {
+        return inspect(cells,false).kind==ImpactKind.PRESERVED;
+    }
+
+    Impact inspect(List<RomMapView.Cell> cells) {return inspect(cells,true);}
+
+    private Impact reject(ImpactKind kind,RomMapView.Cell cell) {
+        return new Impact(kind,baselineCount,cell,0,Collections.emptyList());
+    }
+
+    private Impact inspect(List<RomMapView.Cell> cells,boolean includeSample) {
+        if(cells==null||cells.isEmpty()||cells.size()>=baselineCount)return reject(ImpactKind.INVALID_BATCH,null);
         boolean[] blocked=new boolean[floor.length];
         for(RomMapView.Cell cell:cells){
-            if(cell==null)return false;
+            if(cell==null)return reject(ImpactKind.INVALID_BATCH,null);
             int x=cell.x,y=cell.y;
-            if(x<=0||y<=0||x>=map.width-1||y>=map.height-1)return false;
+            if(x<=0||y<=0||x>=map.width-1||y>=map.height-1)return reject(ImpactKind.BORDER,cell);
             int target=index(x,y);
-            if(guarded[target]||!baseline[target]||blocked[target]||map.cell(x,y).raw!=cell.raw)return false;
+            if(guarded[target])return reject(ImpactKind.PROTECTED,cell);
+            if(!baseline[target])return reject(ImpactKind.NOT_REACHABLE,cell);
+            if(blocked[target])return reject(ImpactKind.DUPLICATE,cell);
+            if(map.cell(x,y).raw!=cell.raw)return reject(ImpactKind.STALE_CELL,cell);
             blocked[target]=true;
         }
-        int count=0;
-        for(boolean reached:reachable(blocked))if(reached)count++;
-        return count==baselineCount-cells.size();
+        boolean[] updated=reachable(blocked);
+        int lost=0;
+        List<RomMapView.Cell> sample=includeSample?new ArrayList<>():Collections.emptyList();
+        for(int i=0;i<baseline.length;i++){
+            if(!baseline[i]||blocked[i]||updated[i])continue;
+            lost++;
+            if(includeSample&&sample.size()<MAX_IMPACT_SAMPLE)
+                sample.add(map.cell(i%map.width,i/map.width));
+        }
+        return new Impact(lost==0?ImpactKind.PRESERVED:ImpactKind.DISCONNECTED,baselineCount,null,lost,sample);
     }
 
     private boolean[] reachable(boolean[] blocked) {
