@@ -137,6 +137,13 @@ public final class FireRedMapCatalogHarness {
             cells=Math.max(cells,row.width*row.height); layoutIds.add(row.layoutId);
         }
         check(entries.size()==425&&layoutIds.size()==309&&links==116&&events==3872&&cells==6800,"full exact map inventory");
+        // Independently declared in the pinned pret map definitions, not inferred from this parser.
+        var down = FireRedMapCatalog.inspectWarp(rom,4,1,0);
+        var up = FireRedMapCatalog.inspectWarp(rom,4,0,2);
+        check(down.kind==FireRedMapCatalog.WarpKind.STATIC&&down.group==4&&down.map==0&&down.warp==2
+            &&down.sourceX==10&&down.sourceY==2&&down.targetX==10&&down.targetY==2,"bedroom stair down");
+        check(up.kind==FireRedMapCatalog.WarpKind.STATIC&&up.group==4&&up.map==1&&up.warp==0
+            &&up.sourceX==10&&up.sourceY==2&&up.targetX==10&&up.targetY==2,"bedroom stair up");
         for(int[] id:new int[][]{{4,1},{3,0},{3,1},{1,0}}) {
             var view=FireRedMapCatalog.open(rom,id[0],id[1]);
             check(view.entry.group==id[0]&&view.entry.map==id[1],"selected map identity");
