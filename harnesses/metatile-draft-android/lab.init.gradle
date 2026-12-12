@@ -1,0 +1,8 @@
+// For the disposable staged project only; stage.py supplies the isolated package ID.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('android').with {
+            defaultConfig.testInstrumentationRunner = 'studio.gba.qa.MetatileDraftRunner'
+        }
+    }
+}

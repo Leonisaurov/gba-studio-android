@@ -37,3 +37,23 @@ unchanged authored file. The Android sequence below has not been run.
 
 Actual raster and stair equivalence on the authorized physical cartridge
 image are separate: the explicit native local harness covers that proof.
+
+## AOSP instrumentation
+
+`run.sh` implements the sequence above with a real DocumentsUI import,
+touchscreen cell selection and system Back in the create picker. Thumbnail
+colors are read from the screen in memory only. The status receipt must be
+exactly `INSTRUMENTATION_RESULT: studio_metatile_draft=STUDIO_METATILE_DOCUMENTSUI_OK`
+with exactly one `INSTRUMENTATION_CODE: -1`. No screenshots, ROM, BPS or
+lab APK are published by the workflow. The source fixture paint routine is
+only applied to the temporary staged tree; the production ROM reader and
+raster proof are not replaced.
+
+For a disposable English AOSP 35 emulator configured with the Studio SDK
+and NDK, run:
+
+    ANDROID_SERIAL=emulator-5558 STUDIO_METATILE_DISPOSABLE_AVD=1 \
+        bash harnesses/metatile-draft-android/run.sh
+
+`check-host.sh /path/to/android-35/android.jar` also compiles the staged
+Android sources and runner locally without an AVD.

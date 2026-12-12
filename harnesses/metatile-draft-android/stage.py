@@ -109,6 +109,13 @@ def stage(src, dest):
     app.write_text(single(app.read_text(encoding="utf-8"),r"applicationId 'studio[.]gba[.]app'",
                           "applicationId 'studio.gba.app.metatile.romqa'"),encoding="utf-8")
     (dest / "authored-fixture.gba").write_bytes(fixture)
+    lab = src / "harnesses/metatile-draft-android"
+    test_root = dest / "app/src/androidTest"
+    (test_root / "assets").mkdir(parents=True)
+    (test_root / "assets/authored.gba").write_bytes(fixture)
+    runner = test_root / "java/studio/gba/qa/MetatileDraftRunner.java"
+    runner.parent.mkdir(parents=True)
+    shutil.copy2(lab / runner.name, runner)
 
 
 if __name__ == "__main__":
