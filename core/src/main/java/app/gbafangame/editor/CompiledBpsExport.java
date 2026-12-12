@@ -1,5 +1,7 @@
 package app.gbafangame.editor;
 
+import studio.gba.core.RomBaseIdentity;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -32,6 +34,8 @@ public final class CompiledBpsExport {
             sha256=hex(digest);
             this.size=size;
         }
+
+        public RomBaseIdentity identity(){ return new RomBaseIdentity(size,sha256); }
     }
 
     public static final class Result {
@@ -56,6 +60,13 @@ public final class CompiledBpsExport {
             if(in.read()!=-1)throw new IOException("La ROM base cambió mientras se leía");
         }
         return new Reference(h,length,hash.digest());
+    }
+
+    /** Refuse a different copy before the caller exposes confirmation or starts compiling. */
+    public static Reference inspectReference(File base,RomBaseIdentity pinned)throws IOException{
+        Reference ref=inspectReference(base);
+        if(pinned!=null)pinned.requireMatch(ref.identity());
+        return ref;
     }
 
     /** The original and compiled artifacts are never opened for writing. */
