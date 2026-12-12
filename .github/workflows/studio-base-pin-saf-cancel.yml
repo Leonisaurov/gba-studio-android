@@ -1,0 +1,73 @@
+name: Studio base identity on Android DocumentsUI
+'on':
+  push:
+    branches: [studio-base-pin-saf-cancel]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: studio-base-pin-saf-cancel
+  cancel-in-progress: true
+jobs:
+  saf:
+    if: github.repository == 'Leonisaurov/gba-studio-android' && github.ref == 'refs/heads/studio-base-pin-saf-cancel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          submodules: recursive
+          fetch-depth: 2
+      - name: Validate exact source and disposable environment
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 806b526e30cec8cefa44415458392e18d55f4a7c
+          test -z "$(git diff --name-only HEAD^ HEAD | grep -Ev '^(harnesses/base-pin-android/|[.]github/workflows/studio-base-pin-saf-cancel[.]yml$)' || true)"
+          if git ls-files harnesses/base-pin-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then exit 1; fi
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-studio-base-pin-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          for i in {1..20}; do test -r /dev/kvm && test -w /dev/kvm && break; sleep 1; done
+          test -r /dev/kvm && test -w /dev/kvm
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          sdk="$RUNNER_TEMP/studio-base-pin-sdk"
+          runner_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"
+          mkdir -p "$sdk/cmdline-tools"
+          cp -aL --reflink=auto "$runner_sdk/cmdline-tools/latest" "$sdk/cmdline-tools/latest"
+          test -s "$runner_sdk/licenses/android-sdk-license"
+          cp -a "$runner_sdk/licenses" "$sdk/licenses"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" 'platform-tools' 'emulator' \
+            'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' \
+            'system-images;android-35;default;x86_64'
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+      - name: Exercise the real Studio project and system file picker
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+          temp=$(mktemp -d "$RUNNER_TEMP/studio-base-pin.XXXXXXXX")
+          export ANDROID_USER_HOME="$temp/android" ANDROID_AVD_HOME="$temp/avd"
+          export ANDROID_SERIAL=emulator-5558 STUDIO_BASE_PIN_DISPOSABLE_AVD=1
+          pid=
+          trap 'if [[ -n "$pid" ]]; then timeout 5 adb emu kill >/dev/null 2>&1 || true; kill -TERM "$pid" 2>/dev/null || true; fi; rm -rf -- "$temp"' EXIT
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name studio-base-pin \
+            --package 'system-images;android-35;default;x86_64' --device pixel_2
+          "$ANDROID_HOME/emulator/emulator" -avd studio-base-pin -port 5558 -accel on \
+            -gpu swiftshader_indirect -no-window -noaudio -no-snapshot -no-boot-anim -no-metrics \
+            -cores 2 -memory 2048 >"$temp/boot.log" 2>&1 &
+          pid=$!
+          for i in {1..90}; do
+            [[ "$(timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] && break
+            kill -0 "$pid" 2>/dev/null || { tail -30 "$temp/boot.log"; exit 1; }
+            sleep 2
+          done
+          test "$(timeout 8 adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          if ! bash harnesses/base-pin-android/run.sh; then
+            timeout 8 adb logcat -b crash -d -t 80 || true
+            exit 1
+          fi
