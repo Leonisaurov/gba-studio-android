@@ -15,12 +15,14 @@ import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import studio.gba.core.GbaCodeInspector;
 import studio.gba.core.BedroomCollisionDraft;
+import studio.gba.core.BedroomMetatileDraft;
 import studio.gba.core.FireRedMapReader;
 import studio.gba.core.FireRedMapCatalog;
 import studio.gba.core.RomMapView;
@@ -250,6 +252,38 @@ public final class EditorActivity extends Activity {
         });
     }
 
+    private LinearLayout appearanceTile(String label,int[] pixels){
+        LinearLayout item=new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.addView(text(label,14));
+        ImageView square=new ImageView(this);
+        Bitmap bitmap=Bitmap.createBitmap(pixels,16,16,Bitmap.Config.ARGB_8888);
+        android.graphics.drawable.BitmapDrawable art=new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
+        art.setFilterBitmap(false);
+        square.setImageDrawable(art);
+        square.setScaleType(ImageView.ScaleType.FIT_XY);
+        square.setContentDescription(label);
+        item.addView(square,new LinearLayout.LayoutParams(dp(56),dp(56)));
+        return item;
+    }
+
+    private static final int APPEARANCE_ID=0x5c;
+
+    private static MetatilePreviewStrip appearanceStrip(FireRedMapReader.Preview preview,RomMapView map){
+        if(preview.backgroundArgb==null||map.width!=12||map.height!=9)return null;
+        BedroomMetatileDraft witness=new BedroomMetatileDraft(preview);
+        if(!witness.choose(8,7,APPEARANCE_ID))return null;
+        RomMapView.Cell source=map.cell(8,7);
+        for(RomMapView.Cell donor:map.cells){
+            if(!donor.defined||donor.metatileId!=APPEARANCE_ID||
+                donor.collision!=source.collision||donor.elevation!=source.elevation)continue;
+            MetatilePreviewStrip strip=MetatilePreviewStrip.from(preview.backgroundArgb,map.width,map.height,
+                map.cellPixelSize,source.x,source.y,donor.x,donor.y);
+            if(strip!=null)return strip;
+        }
+        return null;
+    }
+
     private void showRomMap(){
         File base=original;
         if(base==null||busy)return;
@@ -262,6 +296,7 @@ public final class EditorActivity extends Activity {
                 Bitmap background=preview.backgroundArgb==null?null:Bitmap.createBitmap(
                         preview.backgroundArgb,decoded.width*decoded.cellPixelSize,
                         decoded.height*decoded.cellPixelSize,Bitmap.Config.ARGB_8888);
+                MetatilePreviewStrip appearance=decoded==null?null:appearanceStrip(preview,decoded);
                 runOnUiThread(()->{
                     if(closed)return;
                     controls(false);
@@ -281,28 +316,45 @@ public final class EditorActivity extends Activity {
                     PixelCanvasView view=new PixelCanvasView(this);
                     Button block=new Button(this);
                     Button undo=new Button(this); undo.setText("Deshacer último");
+                    Button decorate=new Button(this); decorate.setText("Cambiar aspecto");
+                    LinearLayout comparison=new LinearLayout(this);
+                    comparison.setVisibility(View.GONE);
+                    if(appearance!=null){
+                        comparison.addView(appearanceTile("Antes",appearance.before),new LinearLayout.LayoutParams(0,-2,1));
+                        comparison.addView(appearanceTile("Después",appearance.after),new LinearLayout.LayoutParams(0,-2,1));
+                    }else decorate.setVisibility(View.GONE);
                     final AlertDialog[] dialogRef={null};
                     BedroomCollisionDraft draft=new BedroomCollisionDraft(preview);
+                    BedroomMetatileDraft visual=new BedroomMetatileDraft(preview);
                     Runnable refresh=()->{
                         RomMapView.Cell cell=draft.selected();
-                        boolean allowed=draft.canBlock();
+                        boolean visualPending=visual.pending()!=null;
+                        boolean allowed=!visualPending&&draft.canBlock();
+                        boolean canDecorate=appearance!=null&&cell!=null&&cell.x==8&&cell.y==7
+                            &&!draft.hasEdits()&&!visualPending;
                         block.setText("Bloquear paso");
                         block.setEnabled(allowed);
-                        undo.setEnabled(draft.hasEdits());
+                        decorate.setEnabled(canDecorate);
+                        comparison.setVisibility(visualPending?View.VISIBLE:View.GONE);
+                        undo.setEnabled(draft.hasEdits()||visualPending);
                         if(dialogRef[0]!=null)
-                            dialogRef[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.hasEdits());
+                            dialogRef[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.hasEdits()||visualPending);
                         List<RomMapView.Cell> pending=draft.pending();
                         view.setRomCollisionPreview(pending);
-                        String summary="Bloqueos en borrador: "+pending.size()+".";
+                        String summary=visualPending
+                            ?"Borrador visual en 8, 7 · Paso y altura sin cambios. Deshaz el cambio para editar el paso."
+                            :"Bloqueos en borrador: "+pending.size()+"."+(appearance!=null&&!pending.isEmpty()
+                                ?" Deshaz los bloqueos para editar el aspecto.":"");
                         if(cell==null){
                             detail.setText(draft.editingAvailable()
-                                ?"■ Escalera   ● Evento · Toca el suelo para editar el paso. "+summary
+                                ?"■ Escalera   ● Evento · Toca el suelo para editar el paso"
+                                    +(appearance!=null?" o el aspecto disponible. ":". ")+summary
                                 :"■ Escalera   ● Evento · Solo vista previa para este mapa.");
                             return;
                         }
                         detail.setText("Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
                             " · Altura "+cell.elevation+" · Colisión "+cell.collision+"\n"+
-                            (draft.isBlockedInDraft()?"Paso bloqueado en el borrador. ":
+                            (visualPending?"":draft.isBlockedInDraft()?"Paso bloqueado en el borrador. ":
                                 allowed?"Puedes bloquear esta celda. ":"No se puede bloquear con este borrador. ")+summary);
                     };
                     view.setRomMap(map,background,cell->{draft.select(cell);refresh.run();});
@@ -312,21 +364,33 @@ public final class EditorActivity extends Activity {
                     actions.addView(block,new LinearLayout.LayoutParams(0,-2,1));
                     actions.addView(undo,new LinearLayout.LayoutParams(0,-2,1));
                     body.addView(actions);
+                    body.addView(decorate);
+                    body.addView(comparison);
                     ScrollView mapScroll=new ScrollView(this); mapScroll.addView(body);
                     AlertDialog dialog=new AlertDialog.Builder(this).setTitle(map.label)
                         .setView(mapScroll).setNegativeButton("Cerrar",null)
                         .setPositiveButton("Exportar BPS",null).create();
-                    block.setOnClickListener(v->{draft.block();refresh.run();});
-                    undo.setOnClickListener(v->{draft.undo();refresh.run();});
+                    block.setOnClickListener(v->{if(visual.pending()==null)draft.block();refresh.run();});
+                    decorate.setOnClickListener(v->{
+                        RomMapView.Cell cell=draft.selected();
+                        if(appearance!=null&&!draft.hasEdits()&&cell!=null)visual.choose(cell.x,cell.y,APPEARANCE_ID);
+                        refresh.run();
+                    });
+                    undo.setOnClickListener(v->{if(visual.pending()!=null)visual.undo();else draft.undo();refresh.run();});
                     dialog.setOnShowListener(unused->{
                         Button exportButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
                         dialogRef[0]=dialog;
                         refresh.run();
                         exportButton.setOnClickListener(v->{
                             List<RomMapView.Cell> edits=draft.pending();
-                            if(edits.isEmpty()||busy||original!=base)return;
+                            RomMapView.Cell decorated=visual.pending();
+                            if(busy||original!=base||edits.isEmpty()&&decorated==null||!edits.isEmpty()&&decorated!=null)return;
                             dialog.dismiss();
-                            stagePatch("colision-habitacion.bps",
+                            if(decorated!=null){
+                                RomMapView.Cell stock=map.cell(decorated.x,decorated.y);
+                                stagePatch("aspecto-habitacion.bps",target->FangameEditor.exportBedroomMetatile(
+                                    base,stock.x,stock.y,stock.raw,decorated.metatileId,target));
+                            }else stagePatch("colision-habitacion.bps",
                                 target->FangameEditor.exportBedroomCollisions(base,edits,target));
                         });
                     });
