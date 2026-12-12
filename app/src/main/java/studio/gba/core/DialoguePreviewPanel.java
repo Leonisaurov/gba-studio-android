@@ -10,92 +10,134 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.RandomAccessFile;
+import java.nio.file.Files;
 
-/** Fixture-only panel for integration in the existing editor; no cartridge or saved project is accepted. */
+/** Fixture-only panel for the existing editor. Does not accept a cartridge or modify a saved project. */
 public final class DialoguePreviewPanel extends LinearLayout {
-    private final DialoguePreviewSample sample=new DialoguePreviewSample();
     private final EditText proposal;
-    private final TextView description;
-    private final Button confirm;
+    private final TextView description, readiness;
+    private final Button choose, review, confirm, undo;
     private final File cache;
+    private File fixture;
+    private DialogueDraftPanelAdapter session;
+    private int selection;
 
     public DialoguePreviewPanel(Context context){
         super(context);
         cache=context.getCacheDir();
         setOrientation(VERTICAL);
         var title=new TextView(context);
-        title.setText("Vista previa de diálogo · Muestra");
+        title.setText("Borrador de diálogos · Muestra");
         addView(title);
+        choose=button(selected().label,this::chooseNext);
         proposal=new EditText(context);
         proposal.setSingleLine();
-        proposal.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        proposal.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2)});
         proposal.setHint("Nuevo texto");
         addView(proposal);
-        var preview=new Button(context);
-        preview.setText("Ver cambios");
-        preview.setOnClickListener(v->preview());
-        addView(preview);
+        review=button("Ver cambios",this::review);
         description=new TextView(context);
-        description.setText("Cambiarás solo las cuatro letras de la muestra.");
         addView(description);
-        confirm=new Button(context);
-        confirm.setText("Confirmar muestra");
-        confirm.setEnabled(false);
-        confirm.setOnClickListener(v->confirm());
-        addView(confirm);
-        var cancel=new Button(context);
-        cancel.setText("Cancelar vista previa");
-        cancel.setOnClickListener(v->invalidatePreview("Vista previa cancelada."));
-        addView(cancel);
+        confirm=button("Confirmar cambio",this::confirm);
+        undo=button("Deshacer último",this::undo);
+        button("Cancelar borrador",this::cancel);
+        readiness=new TextView(context);
+        addView(readiness);
         proposal.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){
-                invalidatePreview("Revisa los cambios antes de confirmar.");
-            }
+            public void onTextChanged(CharSequence s,int start,int before,int count){discardPreview();}
             public void afterTextChanged(Editable s){}
         });
+        refresh("Primero revisa el cambio.");
+    }
+
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        openSample();
     }
 
     @Override protected void onDetachedFromWindow(){
-        invalidatePreview("Revisa los cambios antes de confirmar.");
+        cleanup();
+        refresh("");
         super.onDetachedFromWindow();
     }
 
-    private void invalidatePreview(String status){
-        sample.cancel();
-        confirm.setEnabled(false);
-        description.setText(status);
+    private Button button(String label,Runnable action){
+        var button=new Button(getContext());
+        button.setText(label);
+        button.setOnClickListener(v->action.run());
+        addView(button);
+        return button;
     }
 
-    private void preview(){
+    private DialogueDraftPanelAdapter.Literal selected(){
+        return DialogueDraftPanelAdapter.Literal.values()[selection];
+    }
+
+    private void chooseNext(){
+        selection=(selection+1)%DialogueDraftPanelAdapter.Literal.values().length;
+        choose.setText(selected().label);
+        discardPreview();
+    }
+
+    private void refresh(String notice){
+        description.setText(notice);
+        choose.setEnabled(session!=null);
+        review.setEnabled(session!=null);
+        confirm.setEnabled(session!=null&&session.canConfirm());
+        undo.setEnabled(session!=null&&session.canUndo());
+        readiness.setText(session!=null&&session.canExport()
+                ?"Cambios confirmados: listos para un BPS de muestra."
+                :"Sin borrador listo para exportar.");
+    }
+
+    private void openSample(){
+        cleanup();
         try{
-            var view=withSample(file->sample.preview(file,proposal.getText().toString()));
-            description.setText("Antes: "+view.left+"["+view.original+"]"+view.right
+            fixture=File.createTempFile("dialogue-sample",".bin",cache);
+            Files.write(fixture.toPath(),DialogueDraft.authored());
+            session=new DialogueDraftPanelAdapter(fixture.toPath());
+            refresh("Primero revisa el cambio.");
+        }catch(IOException e){
+            cleanup();
+            refresh("No se pudo abrir la muestra.");
+        }
+    }
+
+    private void cleanup(){
+        if(session!=null)session.cancel();
+        session=null;
+        if(fixture!=null)fixture.delete();
+        fixture=null;
+    }
+
+    private void discardPreview(){
+        try{if(session!=null)session.discard();refresh("Primero revisa el cambio.");}
+        catch(IOException e){refresh(e.getMessage());}
+    }
+
+    private void review(){
+        try{
+            var view=session.preview(selected(),proposal.getText().toString());
+            refresh("Antes: "+view.left+"["+view.original+"]"+view.right
                     +"\nDespués: "+view.left+"["+view.proposed+"]"+view.right
                     +(view.trailingPadding==0?"":"\nRelleno: "+view.trailingPadding+" espacios"));
-            confirm.setEnabled(true);
-        }catch(IOException e){invalidatePreview(e.getMessage());}
+        }catch(IOException e){refresh(e.getMessage());}
     }
 
     private void confirm(){
-        try{
-            withSample(file->{sample.confirm(file,proposal.getText().toString());return null;});
-            invalidatePreview("Muestra verificada. No se modificó ningún archivo de juego.");
-        }catch(IOException e){invalidatePreview(e.getMessage());}
+        try{session.confirm(selected(),proposal.getText().toString());refresh("Cambio añadido al borrador.");}
+        catch(IOException e){refresh(e.getMessage());}
     }
 
-    private interface Operation<T>{T run(RandomAccessFile file)throws IOException;}
+    private void undo(){
+        try{session.undo();refresh("Se deshizo el último cambio.");}
+        catch(IOException e){refresh(e.getMessage());}
+    }
 
-    private <T> T withSample(Operation<T> operation)throws IOException{
-        File temp=File.createTempFile("dialogue-sample",".bin",cache);
-        try{
-            try(var out=new FileOutputStream(temp)){out.write(DialoguePreviewSample.fixture());}
-            try(var file=new RandomAccessFile(temp,"r")){return operation.run(file);}
-        }finally{
-            if(!temp.delete())throw new IOException("No se pudo limpiar la muestra temporal.");
-        }
+    private void cancel(){
+        openSample();
+        if(session!=null)refresh("Borrador cancelado. No se modificó ningún archivo de juego.");
     }
 }

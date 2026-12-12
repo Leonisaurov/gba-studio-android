@@ -94,6 +94,14 @@ final class DialogueDraft {
         accepted.add(proposal.witness);
     }
 
+    synchronized void discardPreview()throws IOException{change();}
+
+    synchronized boolean canUndo(){return !closed&&!accepted.isEmpty();}
+
+    synchronized boolean canExport(){
+        return canUndo()&&pending==null&&reserved==null;
+    }
+
     synchronized void undo()throws IOException{
         change();
         if(accepted.isEmpty())throw rejected("empty draft");
