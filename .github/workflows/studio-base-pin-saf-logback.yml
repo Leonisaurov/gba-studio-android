@@ -18,13 +18,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Validate exact source and disposable environment
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 806b526e30cec8cefa44415458392e18d55f4a7c
-          test -z "$(git diff --name-only HEAD^ HEAD | grep -Ev '^(harnesses/base-pin-android/|[.]github/workflows/studio-base-pin-saf-logback[.]yml$)' || true)"
+          test "$(git rev-parse HEAD^)" = df84cf75e7596b8a542de5e83b78aa729ad4654a
+          test "$(git rev-parse HEAD^^)" = 806b526e30cec8cefa44415458392e18d55f4a7c
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/studio-base-pin-saf-logback.yml
+          test -z "$(git diff --name-only HEAD^^ HEAD | grep -Ev '^(harnesses/base-pin-android/|[.]github/workflows/studio-base-pin-saf-logback[.]yml$)' || true)"
           if git ls-files harnesses/base-pin-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then exit 1; fi
           test -c /dev/kvm
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -44,6 +46,13 @@ jobs:
             'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' \
             'system-images;android-35;default;x86_64'
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+      # Match the standard Android build's cache on this exact branch.
+      - name: Reuse Studio standard Gradle dependency cache
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
       - name: Exercise the real Studio project and system file picker
         run: |
           set -euo pipefail
