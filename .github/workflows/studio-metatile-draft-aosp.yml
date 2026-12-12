@@ -18,12 +18,13 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Validate exact source and disposable environment
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 5f35276d094367aeffe122da764e7fddd5d019e7
+          test "$(git rev-parse HEAD^)" = f3c973e684c8223d6dfe350d5933ffaba28232fe
+          test "$(git rev-parse HEAD^^)" = 5f35276d094367aeffe122da764e7fddd5d019e7
           test -z "$(git diff --name-only HEAD^ HEAD | grep -Ev '^(harnesses/metatile-draft-android/|[.]github/workflows/studio-metatile-draft-aosp[.]yml$)' || true)"
           if git ls-files harnesses/metatile-draft-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then exit 1; fi
           JAVA_HOME="${JAVA_HOME_21_X64:?}" PATH="${JAVA_HOME_21_X64}/bin:$PATH" bash harnesses/metatile-draft-android/check-host.sh
@@ -65,6 +66,7 @@ jobs:
             accel=on
             boot_attempts=100
           fi
+          if [[ "$accel" == off ]]; then export ANDROID_I_WANT_MY_TCG=yes; fi
           printf 'Isolated AVD acceleration: %s\n' "$accel"
           "$ANDROID_HOME/emulator/emulator" -avd studio-metatile-draft -port 5558 -accel "$accel" \
             -gpu swiftshader_indirect -no-window -noaudio -no-snapshot -no-boot-anim -no-metrics \
