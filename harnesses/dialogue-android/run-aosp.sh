@@ -3,10 +3,6 @@ set -euo pipefail
 : "${ANDROID_HOME:?}"
 : "${RUNNER_TEMP:?}"
 [[ "${GITHUB_ACTIONS:-}" = true && "${GITHUB_REF:-}" = refs/heads/studio-dialogue-ui-aosp ]]
-if [[ ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-    echo 'KVM unavailable; this probe will not fall back to the unrelated slow guest configuration.' >&2
-    exit 1
-fi
 sdkmanager emulator 'system-images;android-35;default;x86_64'
 work=$(mktemp -d "$RUNNER_TEMP/studio-dialogue-aosp.XXXXXXXX")
 export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/user"
@@ -32,6 +28,31 @@ diagnose(){
         grep -E 'mCurrentFocus|mFocusedApp|mShowingLockscreen' | tail -15 || :
 }
 trap diagnose ERR
+# Same unprivileged selection as the green Maker API35 probe. Never change device access.
+accel=off
+attach_budget=180
+boot_budget=650
+if [[ ! -e /dev/kvm ]]; then
+    echo 'KVM device: absent'
+elif [[ ! -c /dev/kvm ]]; then
+    echo 'KVM device: not a character device'
+elif [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+    printf 'KVM device: character device but insufficient access (read=%s write=%s)\n' \
+        "$(if [[ -r /dev/kvm ]]; then echo yes; else echo no; fi)" \
+        "$(if [[ -w /dev/kvm ]]; then echo yes; else echo no; fi)"
+elif timeout 15 "$emulator" -accel-check >"$work/accel.log" 2>&1 &&
+     grep -Eiq '^KVM([[:space:]]+\([^)]*\))?[[:space:]]+is[[:space:]]+(installed and[[:space:]]+)?usable[.]?$' "$work/accel.log"; then
+    echo 'KVM device: readable/writable; emulator confirms usability'
+    accel=on
+    attach_budget=120
+    boot_budget=300
+else
+    echo 'KVM device: readable/writable; emulator did not confirm usability'
+    tail -10 "$work/accel.log" || :
+fi
+if [[ "$accel" = off ]]; then export ANDROID_I_WANT_MY_TCG=yes; fi
+printf 'Isolated AVD acceleration: %s (SwiftShader GPU, attach %ss, boot %ss)\n' \
+    "$accel" "$attach_budget" "$boot_budget"
 test -s "$app"
 test -s "$test_apk"
 printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name dialogue-qa \
@@ -41,22 +62,27 @@ if "${adb[@]}" devices | grep -Fq "$serial"; then
     echo 'Refusing to reuse a live emulator.' >&2
     exit 1
 fi
-"$emulator" -avd dialogue-qa -port 5558 -accel on -gpu swiftshader_indirect \
+"$emulator" -avd dialogue-qa -port 5558 -accel "$accel" -gpu swiftshader_indirect \
     -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 2048 \
     >"$work/boot.log" 2>&1 &
 pid=$!
-timeout 120 "${adb[@]}" wait-for-device
+timeout "$attach_budget" "${adb[@]}" wait-for-device
 prop(){ timeout 10 "${adb[@]}" shell getprop "$1" | tr -d '\r'; }
 ready=false
-deadline=$((SECONDS+300))
+stable=0
+deadline=$((SECONDS+boot_budget))
 while (( SECONDS < deadline )); do
     if [[ "$(prop sys.boot_completed || :)" = 1 ]] &&
        timeout 12 "${adb[@]}" shell cmd package resolve-activity --brief \
             -a android.intent.action.MAIN -c android.intent.category.HOME |
-            grep -q '/'; then
-        ready=true
-        break
+            grep -q '/' &&
+       [[ "$(timeout 12 "${adb[@]}" shell am get-current-user | tr -d '\r' || :)" =~ ^[0-9]+$ ]]; then
+        stable=$((stable+1))
+        if (( stable >= 2 )); then ready=true; break; fi
+    else
+        stable=0
     fi
+    kill -0 "$pid" 2>/dev/null || break
     sleep 3
 done
 [[ "$ready" = true && "$(prop ro.kernel.qemu)" = 1 && "$(prop ro.build.version.sdk)" = 35 ]]
