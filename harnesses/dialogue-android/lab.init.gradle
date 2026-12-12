@@ -1,0 +1,9 @@
+// Only used in the disposable dialogue UI job; keeps the main/release package untouched.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('android').with {
+            defaultConfig.testInstrumentationRunner = 'studio.gba.qa.DialogueLabRunner'
+            buildTypes.getByName('debug').applicationIdSuffix = '.dialogueqa'
+        }
+    }
+}

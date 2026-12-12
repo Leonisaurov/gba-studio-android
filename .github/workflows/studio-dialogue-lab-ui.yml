@@ -1,0 +1,44 @@
+name: Studio dialogue lab (disposable Android UI)
+
+on:
+  push:
+    branches: [studio-dialogue-ui-aosp]
+    paths:
+      - '.github/workflows/studio-dialogue-lab-ui.yml'
+      - 'app/src/androidTest/java/studio/gba/qa/DialogueLabRunner.java'
+      - 'harnesses/dialogue-android/**'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lab:
+    if: github.repository == 'Leonisaurov/gba-studio-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+      - name: Compile the exact Studio debug app and fixture-only instrumentation
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+          bash harnesses/run-firered-dialogue-harness.sh
+          ./tools/build-gba-engine.sh
+          ./gradlew --no-daemon --init-script "$PWD/harnesses/dialogue-android/lab.init.gradle" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run once through the dashboard and the genuine picker on disposable AOSP 35
+        run: bash harnesses/dialogue-android/run-aosp.sh
