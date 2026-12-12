@@ -66,6 +66,7 @@ public final class PixelCanvasView extends View {
         this.romMap = null;
         this.romSelection = null;
         this.romBackground = null;
+        this.romCollisionPreview = java.util.Collections.emptyList();
         this.scene = scene;
         this.project = project;
         this.selectedId = selectedId;
@@ -75,10 +76,10 @@ public final class PixelCanvasView extends View {
         invalidate();
     }
 
-    private RomMapView.Cell romCollisionPreview;
+    private java.util.List<RomMapView.Cell> romCollisionPreview=java.util.Collections.emptyList();
 
-    public void setRomCollisionPreview(RomMapView.Cell cell) {
-        romCollisionPreview=romMap==null?null:cell;
+    public void setRomCollisionPreview(java.util.List<RomMapView.Cell> cells) {
+        romCollisionPreview=romMap==null?java.util.Collections.emptyList():new java.util.ArrayList<>(cells);
         invalidate();
     }
 
@@ -89,7 +90,7 @@ public final class PixelCanvasView extends View {
         listener = null;
         cameraX = cameraY = 0;
         romMap = java.util.Objects.requireNonNull(map);
-        romCollisionPreview = null;
+        romCollisionPreview = java.util.Collections.emptyList();
         romSelection = selection;
         romBackground = background;
         setContentDescription((background == null ? "Mapa de estructura: " : "Vista previa del fondo: ") + map.label);
@@ -156,9 +157,11 @@ public final class PixelCanvasView extends View {
             float l = viewport.logicalX(x * viewport.cellPixels), t = viewport.logicalY(y * viewport.cellPixels);
             canvas.drawRect(l, t, l+edge, t+edge, paint);
         }
-        if (romCollisionPreview != null) {
-            float l=viewport.logicalX(romCollisionPreview.x * viewport.cellPixels);
-            float t=viewport.logicalY(romCollisionPreview.y * viewport.cellPixels);
+        for (RomMapView.Cell previewCell : romCollisionPreview) {
+            if(previewCell.x<cells.firstColumn||previewCell.x>=cells.endColumn||
+                previewCell.y<cells.firstRow||previewCell.y>=cells.endRow)continue;
+            float l=viewport.logicalX(previewCell.x * viewport.cellPixels);
+            float t=viewport.logicalY(previewCell.y * viewport.cellPixels);
             paint.setColor(0xB2FF704A);
             canvas.drawRect(l,t,l+edge,t+edge,paint);
         }

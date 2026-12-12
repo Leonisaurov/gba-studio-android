@@ -14,5 +14,7 @@ JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}java
     "$ROOT/core/src/main/java/studio/gba/core/MapCollisionPolicy.java" \
     "$ROOT/core/src/main/java/studio/gba/core/FireRedRasterReader.java" \
     "$ROOT/core/src/main/java/studio/gba/core/FireRedStaticRaster.java" \
+    "$ROOT/harnesses/MapCollisionPolicyHarness.java" \
     "$ROOT/harnesses/FireRedMapReaderHarness.java"
+"$JAVA" -Xmx24m -cp "$OUT" studio.gba.core.MapCollisionPolicyHarness
 "$JAVA" -Xmx24m -cp "$OUT" studio.gba.core.FireRedMapReaderHarness "$@"

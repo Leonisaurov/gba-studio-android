@@ -213,30 +213,30 @@ public final class FireRedMapReaderHarness {
             half(fixture.rom,fixture.grid+2*(y*fixture.w+x),0x3000|x+y);
         Files.write(file.toPath(),fixture.rom);
         RomMapView map=FireRedMapReader.readSchema(file,BASE+fixture.header,"Synthetic");
-        BedroomCollisionDraft ui=new BedroomCollisionDraft(map);
-        expect(!ui.canBlock()&&ui.pending()==null,"initial dialog cannot export");
-        ui.select(map.cell(7,7));ui.block();
-        expect(ui.pending()==null,"another cell cannot be edited");
+        BedroomCollisionDraft ui=new BedroomCollisionDraft(new MapCollisionPolicy(map,6,6));
+        expect(!ui.canBlock()&&!ui.hasEdits(),"initial dialog cannot export");
+        ui.select(map.cell(6,6));ui.block();
+        expect(!ui.hasEdits(),"spawn cannot be edited");
         ui.select(map.cell(8,7));
-        expect(ui.canBlock(),"verified coordinate can be staged");
+        expect(ui.canBlock(),"first coordinate can be staged");
         ui.block();
-        expect(!ui.canBlock()&&ui.pending()==map.cell(8,7),"export gated by explicit staging");
+        expect(!ui.canBlock()&&ui.pending().equals(java.util.List.of(map.cell(8,7))),"prevent duplicate stage");
         ui.select(map.cell(9,6));ui.block();
-        expect(ui.pending()==map.cell(8,7),"another verified cell cannot replace a pending draft");
+        java.util.List<RomMapView.Cell> snapshot=ui.pending();
+        expect(snapshot.equals(java.util.List.of(map.cell(8,7),map.cell(9,6))),"one draft keeps both selections");
         ui.undo();
-        expect(ui.pending()==null&&ui.canBlock(),"undo clears export but permits editing the selection");
-        ui.select(map.cell(9,7));ui.block();
-        expect(ui.pending()==null,"other structural candidates are not admitted");
-        ui.select(map.cell(9,6));ui.block();
+        expect(ui.pending().equals(java.util.List.of(map.cell(8,7)))&&ui.canBlock(),"undo removes only the last block");
+        expect(snapshot.size()==2,"export snapshot cannot change with later UI edits");
+        ui.block();
         try(RandomAccessFile rom=new RandomAccessFile(file,"r")){
-            RomMapView.Cell exported=ui.pending();
-            expect(exported.x==9&&exported.y==6,"second coordinate uses same draft entry");
-            FireRedMapReader.CollisionEdit plan=FireRedMapReader.prepareCollision(
-                rom,map,BASE+fixture.layout,exported.x,exported.y,exported.raw);
-            expect((plan.original^plan.replacement)==0x0400,"stage reaches typed edit unchanged");
+            for(RomMapView.Cell exported:ui.pending()){
+                FireRedMapReader.CollisionEdit plan=FireRedMapReader.prepareCollision(
+                    rom,map,BASE+fixture.layout,exported.x,exported.y,exported.raw);
+                expect((plan.original^plan.replacement)==0x0400,"stage reaches typed edit unchanged");
+            }
         }
         try {
-            FireRedMapReader.planBedroomCollision(file,8,7,ui.pending().raw);
+            FireRedMapReader.planBedroomCollisions(file,ui.pending());
             throw new AssertionError("production accepted synthetic map");
         } catch(IOException expected) { checks++; }
         expect(Arrays.equals(fixture.rom,Files.readAllBytes(file.toPath())),"draft never writes source");

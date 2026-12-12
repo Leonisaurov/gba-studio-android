@@ -48,12 +48,31 @@ public final class MapCollisionPolicyHarness {
         MapCollisionPolicy blockedStart=new MapCollisionPolicy(map(List.of(),"#####","##..#","#...#","#####"),1,1);
         check(!blockedStart.canBlock(2,2),"blocked spawn fails closed");
         // Two parallel routes exist separately, but not after both sides are blocked.
-        MapCollisionPolicy routes=new MapCollisionPolicy(map(List.of(),
-            "#########","#.......#","#...#...#","#.......#","#########"),1,2);
+        RomMapView routeMap=map(List.of(),
+            "#########","#.......#","#...#...#","#.......#","#########");
+        MapCollisionPolicy routes=new MapCollisionPolicy(routeMap,1,2);
+        RomMapView.Cell top=routeMap.cell(4,1),bottom=routeMap.cell(4,3);
         check(routes.canBlock(4,1)&&routes.canBlock(4,3),"either independent edit is admissible");
-        MapCollisionPolicy afterFirst=new MapCollisionPolicy(map(List.of(),
-            "#########","#...#...#","#...#...#","#.......#","#########"),1,2);
-        check(!afterFirst.canBlock(4,3),"revalidate the combined draft before admitting a second edit");
+        check(!routes.canBlockAll(List.of(top,bottom))&&!routes.canBlockAll(List.of(bottom,top)),
+            "reject combined cut in either order");
+        check(!routes.canBlockAll(List.of(top,top)),"reject duplicate");
+        check(!routes.canBlockAll(List.of(new RomMapView.Cell(4,1,top.raw^1))),"reject stale preimage");
+        BedroomCollisionDraft draft=new BedroomCollisionDraft(routes);
+        draft.select(top);draft.block();draft.select(bottom);
+        check(!draft.canBlock(),"draft prevents a jointly disconnecting pair");
+        draft.block();
+        check(draft.pending().equals(List.of(top)),"refusal preserves earlier draft");
+        draft.undo();draft.block();
+        check(draft.pending().equals(List.of(bottom)),"undo restores earlier valid topology");
+
+        RomMapView ordinaryMap=map(List.of(),"#######","#.....#","#.....#","#.....#","#.....#","#######");
+        boolean[] normal=new boolean[ordinaryMap.cells.size()];
+        java.util.Arrays.fill(normal,true);
+        normal[2*7+4]=false;
+        MapCollisionPolicy behavior=new MapCollisionPolicy(ordinaryMap,1,1,normal);
+        check(!behavior.canBlock(4,2)&&!behavior.canBlock(4,3)&&!behavior.canBlock(3,2),
+            "keep special behavior and cardinal approaches");
+        check(behavior.canBlock(2,3),"ordinary route remains eligible");
         System.out.println("PASS structural collision policy: "+checks+" controls");
     }
 }
