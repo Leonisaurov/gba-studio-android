@@ -1,0 +1,9 @@
+// Applies only to the disposable staged project; never invoke on normal builds.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('android').with {
+            defaultConfig.testInstrumentationRunner = 'studio.gba.qa.CollisionDraftRunner'
+            buildTypes.getByName('debug').applicationIdSuffix = '.collisionqa'
+        }
+    }
+}
