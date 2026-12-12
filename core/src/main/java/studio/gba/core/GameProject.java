@@ -22,6 +22,7 @@ public final class GameProject {
     private String name;
     private String startSceneId;
     private Template template;
+    private RomBaseIdentity patchBaseIdentity;
     private final LinkedHashMap<String, String> cSourceFiles = new LinkedHashMap<>();
     private boolean cModeEnabled;
     private boolean cBlocksEnabled;
@@ -87,6 +88,8 @@ public final class GameProject {
         return new GameDataTable(null, name, Arrays.asList(fields));
     }
 
+    public RomBaseIdentity getPatchBaseIdentity() { return patchBaseIdentity; }
+    public void setPatchBaseIdentity(RomBaseIdentity identity) { patchBaseIdentity = identity; }
     public String getId() { return id; }
     public String getName() { return name; }
     public void setName(String name) { if (name != null && !name.trim().isEmpty()) this.name = name.trim(); }

@@ -54,6 +54,45 @@ public final class CompiledBpsExportHarness {
         check(little(p,p.length-4)==crc(p,p.length-4),"patch CRC");
     }
 
+    private static void assertProjectBinding(Path base,Path alias,CompiledBpsExport.Reference reference)throws Exception{
+        ProjectCodec codec=new ProjectCodec();
+        byte[] unchanged=Files.readAllBytes(base), wrong=unchanged.clone();
+        wrong[wrong.length-1]^=1;
+        Files.write(alias,wrong);
+        CompiledBpsExport.Reference other=CompiledBpsExport.inspectReference(alias.toFile());
+        check(other.size==reference.size&&other.revision==reference.revision&&
+            other.title.equals(reference.title)&&other.gameCode.equals(reference.gameCode),
+            "the wrong base has the same size and visible GBA header");
+        for(String preset:new String[]{"none","c-multifile","c-blocks"}){
+            GameProject project=preset.equals("none")?GameProject.blank("Base binding"):
+                studio.gba.core.ExampleProjectCatalog.create(preset,"Base binding");
+            String unbound=codec.encode(project);
+            check(unbound.contains("\"formatVersion\":23")&&codec.decode(unbound).getPatchBaseIdentity()==null,
+                "unbound projects remain backward compatible");
+            project.setPatchBaseIdentity(reference.identity());
+            String bound=codec.encode(project);
+            check(bound.contains("\"formatVersion\":24")&&!bound.contains(base.toString())&&
+                !bound.contains(alias.toString()),"never store paths or document references");
+            GameProject imported=codec.decode(bound);
+            check(codec.encode(imported).equals(bound),"binding round trips with project contents");
+            CompiledBpsExport.inspectReference(base.toFile(),imported.getPatchBaseIdentity());
+            rejects(()->CompiledBpsExport.inspectReference(alias.toFile(),imported.getPatchBaseIdentity()),
+                "imported project rejects same-looking replacement");
+            imported.setPatchBaseIdentity(null);
+            check(codec.encode(imported).equals(unbound),"unlink leaves all project contents untouched");
+            CompiledBpsExport.inspectReference(alias.toFile(),imported.getPatchBaseIdentity());
+            for(String broken:new String[]{bound.replace(reference.sha256,"wrong"),
+                    bound.replace("\"size\":"+reference.size,"\"size\":1.5"),
+                    bound.replace("\"patchBase\"","\"missingBase\"")}){
+                try{codec.decode(broken);throw new AssertionError("malformed binding accepted");}
+                catch(IllegalArgumentException expected){}
+            }
+        }
+        check(Arrays.equals(unchanged,Files.readAllBytes(base))&&Arrays.equals(wrong,Files.readAllBytes(alias)),
+            "binding must not write either cartridge");
+        Files.delete(alias);
+    }
+
     public static void main(String[] args)throws Exception{
         Path temp=Files.createTempDirectory("studio-compiled-bps-");
         try{
@@ -65,6 +104,7 @@ public final class CompiledBpsExportHarness {
             CompiledBpsExport.Reference ref=CompiledBpsExport.inspectReference(base.toFile());
             check(ref.gameCode.equals("GBAS")&&ref.revision==0&&ref.size==Files.size(base)&&
                 ref.sha256.matches("[0-9a-f]{64}"),"real cartridge reference identity");
+            assertProjectBinding(base,alias,ref);
             project.getStartScene().setBackgroundColor("#C048A3");
             Files.write(projectFile,new ProjectCodec().encode(project).getBytes(StandardCharsets.UTF_8));
             Files.write(target,exporter.exportProject(project));
@@ -113,7 +153,7 @@ public final class CompiledBpsExportHarness {
             try(java.util.stream.Stream<Path> files=Files.list(temp)){
                 check(files.noneMatch(p->p.toString().endsWith(".part")),"no leftover work products");
             }
-            System.out.println("PASS real Studio project compilation to verified BPS; exact reference, no-op, aliases, size changes, CRCs");
+            System.out.println("PASS real Studio project compilation to verified BPS; exact reference, no-op, aliases, size changes, CRCs, persisted base bindings");
         }finally{
             try(java.util.stream.Stream<Path> files=Files.list(temp)){
                 for(Path p:(Iterable<Path>)files::iterator)Files.delete(p);

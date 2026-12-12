@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -d "$out" \
-  core/src/main/java/studio/gba/core/{RomMapView,BedroomCollisionDraft,MapCollisionPolicy,FireRedMapReader,FireRedRasterReader,FireRedStaticRaster}.java \
+  core/src/main/java/studio/gba/core/{RomMapView,RomBaseIdentity,BedroomCollisionDraft,MapCollisionPolicy,FireRedMapReader,FireRedRasterReader,FireRedStaticRaster}.java \
   core/src/main/java/app/gbafangame/editor/*.java harnesses/FangameEditorTest.java harnesses/FireRedCollisionLocalHarness.java
 java -Xmx8m -XX:-UsePerfData -cp "$out" app.gbafangame.editor.FangameEditorTest
 if [[ $# == 1 ]]; then

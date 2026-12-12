@@ -7,12 +7,21 @@ import java.util.Map;
 
 /** Guarda proyectos como JSON versionado para poder compartirlos entre dispositivos. */
 public final class ProjectCodec {
-    private static final int FORMAT_VERSION = 23;
+    private static final int FORMAT_VERSION = 24;
 
     public String encode(GameProject project) {
         if (project == null) throw new IllegalArgumentException("El proyecto no puede ser nulo.");
         Map<String, Object> root = map();
-        root.put("formatVersion", FORMAT_VERSION);
+        RomBaseIdentity base = project.getPatchBaseIdentity();
+        // Old builds must not silently drop a saved identity. Unbound projects
+        // remain exportable in the format older builds already understand.
+        root.put("formatVersion", base == null ? 23 : FORMAT_VERSION);
+        if (base != null) {
+            Map<String, Object> binding = map();
+            binding.put("size", base.size);
+            binding.put("sha256", base.sha256);
+            root.put("patchBase", binding);
+        }
         root.put("id", project.getId());
         root.put("name", project.getName());
         root.put("screenWidth", GameProject.SCREEN_WIDTH);
@@ -129,6 +138,13 @@ public final class ProjectCodec {
         if (version > FORMAT_VERSION) throw new IllegalArgumentException("Este archivo usa una versión de proyecto más nueva.");
         GameProject.Template template = enumValue(GameProject.Template.class, string(root.get("template"), "BLANK"), GameProject.Template.BLANK);
         GameProject project = new GameProject(string(root.get("id"), ""), string(root.get("name"), "Mi juego"), string(root.get("startSceneId"), ""), template);
+        if (version == FORMAT_VERSION || root.containsKey("patchBase")) {
+            Map<String, Object> base = object(root.get("patchBase"), "la identidad de la ROM base");
+            Object size = base.get("size");
+            if (!(size instanceof Number) || ((Number) size).doubleValue() != ((Number) size).longValue())
+                throw new IllegalArgumentException("Tamaño no válido para la ROM base.");
+            project.setPatchBaseIdentity(new RomBaseIdentity(((Number) size).longValue(), string(base.get("sha256"), null)));
+        }
         project.setCSource(string(root.get("cSource"), ""));
         project.setCModeEnabled(bool(root.get("cModeEnabled"), false));
         project.setCBlocksEnabled(bool(root.get("cBlocksEnabled"), false));
