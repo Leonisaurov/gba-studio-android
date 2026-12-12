@@ -72,6 +72,60 @@ public final class FireRedMapCatalog {
         private Preview(MapView map,int[] backgroundArgb){this.map=map;this.backgroundArgb=backgroundArgb;}
     }
 
+    public enum WarpKind { STATIC, DYNAMIC, UNDEFINED, NO_WARP_SLOT, UNKNOWN_MAP, UNKNOWN_WARP, OFF_MAP }
+
+    /** A frozen inspection, never a plan for editing or moving the player. */
+    public static final class WarpDestination {
+        public final WarpKind kind;
+        public final int group, map, warp, sourceX, sourceY;
+        public final Integer targetX, targetY;
+        private WarpDestination(WarpKind kind, RomMapView.Overlay source, RomMapView.Overlay target) {
+            this.kind = kind;
+            group = source.destinationMapGroup;
+            map = source.destinationMapNumber;
+            warp = source.destinationWarpId;
+            sourceX = source.x; sourceY = source.y;
+            targetX = target == null ? null : target.x;
+            targetY = target == null ? null : target.y;
+        }
+    }
+
+    /** Read the declared destination of a zero-based warp slot in the exact cartridge. */
+    public static WarpDestination inspectWarp(File rom, int group, int map, int warp) throws IOException {
+        try (RandomAccessFile file = openExact(rom)) {
+            return inspectWarpSchema(file, GROUP_ROOT, LAYOUT_ROOT, COUNTS, 512, group, map, warp);
+        }
+    }
+
+    static WarpDestination inspectWarpSchema(RandomAccessFile file, long groupRoot, long layoutRoot,
+                                             int[] limits, int layoutLimit,
+                                             int group, int map, int warp) throws IOException {
+        MapView from = select(file, groupRoot, layoutRoot, limits, layoutLimit, group, map);
+        RomMapView.Overlay source = warpAt(from, warp);
+        if (source == null) throw invalid("ranura de salida");
+        // FireRed's SetupWarp checks the destination map number, not the warp ID.
+        int g = source.destinationMapGroup, m = source.destinationMapNumber, id = source.destinationWarpId;
+        if (m == 0x7f) return new WarpDestination(WarpKind.DYNAMIC, source, null);
+        if (g == 0xff && m == 0xff) return new WarpDestination(WarpKind.UNDEFINED, source, null);
+        if (!validId(g, m, limits)) return new WarpDestination(WarpKind.UNKNOWN_MAP, source, null);
+        if (id == 0xff) return new WarpDestination(WarpKind.NO_WARP_SLOT, source, null);
+        if (id >= 0x80) return new WarpDestination(WarpKind.UNKNOWN_WARP, source, null);
+        MapView to = (g == group && m == map) ? from
+            : select(file, groupRoot, layoutRoot, limits, layoutLimit, g, m);
+        RomMapView.Overlay target = warpAt(to, id);
+        if (target == null) return new WarpDestination(WarpKind.UNKNOWN_WARP, source, null);
+        if (!source.inMap || !target.inMap) return new WarpDestination(WarpKind.OFF_MAP, source, null);
+        return new WarpDestination(WarpKind.STATIC, source, target);
+    }
+
+    private static RomMapView.Overlay warpAt(MapView view, int slot) {
+        if (slot < 0 || slot >= view.entry.warps) return null;
+        for (RomMapView.Overlay row : view.structure.overlays) {
+            if (row.kind == RomMapView.OverlayKind.WARP && slot-- == 0) return row;
+        }
+        return null;
+    }
+
     private FireRedMapCatalog() {}
 
     public static List<Entry> index(File rom) throws IOException {
@@ -101,9 +155,17 @@ public final class FireRedMapCatalog {
     }
 
     private static MapView select(RandomAccessFile file,int group,int map) throws IOException {
-        long table=u32(read(file,GROUP_ROOT,COUNTS.length*4,4),group*4);
-        long anchor=u32(read(file,table,COUNTS[group]*4,4),map*4);
-        Entry entry=decodeEntry(file,group,map,anchor,LAYOUT_ROOT,COUNTS,512);
+        return select(file, GROUP_ROOT, LAYOUT_ROOT, COUNTS, 512, group, map);
+    }
+
+    private static MapView select(RandomAccessFile file, long groupRoot, long layoutRoot,
+                                  int[] limits, int layoutLimit, int group, int map) throws IOException {
+        if (limits == null || limits.length > 256 || !validId(group, map, limits)
+                || limits[group] > 256 || layoutLimit < 1 || layoutLimit > 1024)
+            throw invalid("identificador de mapa");
+        long table=u32(read(file,groupRoot,limits.length*4,4),group*4);
+        long anchor=u32(read(file,table,limits[group]*4,4),map*4);
+        Entry entry=decodeEntry(file,group,map,anchor,layoutRoot,limits,layoutLimit);
         return new MapView(entry,FireRedMapReader.decode(file,anchor,entry.label()));
     }
 

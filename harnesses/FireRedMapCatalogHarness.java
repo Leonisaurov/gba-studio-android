@@ -77,6 +77,57 @@ public final class FireRedMapCatalogHarness {
             catch(IOException expected){}
         }finally{Files.delete(p.toPath());}
     }
+    private static ByteBuffer warpFixture(){
+        ByteBuffer b=fixture();
+        b.put(0x301,(byte)1); b.putInt(0x308,pointer(0x3a0));
+        b.putShort(0x3a0,(short)7); b.putShort(0x3a2,(short)8);
+        b.put(0x3a4,(byte)2); b.put(0x3a5,(byte)1); b.put(0x3a7,(byte)1);
+        b.putInt(TWO+4,pointer(0x470));
+        b.put(0x471,(byte)2); b.putInt(0x478,pointer(0x490));
+        b.putShort(0x498,(short)3); b.putShort(0x49a,(short)2);
+        return b;
+    }
+
+    private static FireRedMapCatalog.WarpDestination warp(File path,ByteBuffer b,int slot)throws IOException{
+        Files.write(path.toPath(),b.array());
+        try(RandomAccessFile file=new RandomAccessFile(path,"r")){
+            return FireRedMapCatalog.inspectWarpSchema(file,BASE+ROOT,BASE+LAYOUTS,new int[]{2,1},2,0,0,slot);
+        }
+    }
+
+    private static void warpKind(File p, ByteBuffer b, FireRedMapCatalog.WarpKind kind)throws IOException{
+        var result=warp(p,b,0);
+        check(result.kind==kind&&result.targetX==null&&result.targetY==null,"warp classification "+kind);
+    }
+
+    private static void warps()throws IOException{
+        File p=File.createTempFile("studio-warp-test",".gba");
+        try{
+            var good=warp(p,warpFixture(),0);
+            check(good.kind==FireRedMapCatalog.WarpKind.STATIC
+                &&good.sourceX==7&&good.sourceY==8&&good.group==1&&good.map==0&&good.warp==1
+                &&good.targetX==3&&good.targetY==2,"exact destination slot coordinates");
+            var self=warp(p,warpFixture().put(0x3a7,(byte)0).put(0x3a5,(byte)0),0);
+            check(self.kind==FireRedMapCatalog.WarpKind.STATIC&&self.targetX==7&&self.targetY==8,"self reference");
+            warpKind(p,warpFixture().put(0x3a6,(byte)0x7f),FireRedMapCatalog.WarpKind.DYNAMIC);
+            warpKind(p,warpFixture().put(0x3a6,(byte)0xff).put(0x3a7,(byte)0xff),FireRedMapCatalog.WarpKind.UNDEFINED);
+            warpKind(p,warpFixture().put(0x3a5,(byte)0xff),FireRedMapCatalog.WarpKind.NO_WARP_SLOT);
+            warpKind(p,warpFixture().put(0x3a7,(byte)4),FireRedMapCatalog.WarpKind.UNKNOWN_MAP);
+            warpKind(p,warpFixture().put(0x3a5,(byte)2),FireRedMapCatalog.WarpKind.UNKNOWN_WARP);
+            warpKind(p,warpFixture().put(0x3a5,(byte)0x80),FireRedMapCatalog.WarpKind.UNKNOWN_WARP);
+            warpKind(p,warpFixture().putShort(0x498,(short)-1),FireRedMapCatalog.WarpKind.OFF_MAP);
+            warpKind(p,warpFixture().putShort(0x3a2,(short)9),FireRedMapCatalog.WarpKind.OFF_MAP);
+            try{warp(p,warpFixture(),1);throw new AssertionError("accepted nonexistent source slot");}
+            catch(IOException expected){}
+            try{warp(p,warpFixture().putInt(0x478,pointer(0x7fa)),0);throw new AssertionError("accepted truncated target table");}
+            catch(IOException expected){}
+            try{warp(p,warpFixture().putInt(0x478,pointer(0x600)),0);throw new AssertionError("accepted aliased target map grid");}
+            catch(IOException expected){}
+            try{FireRedMapCatalog.inspectWarp(p,0,0,0);throw new AssertionError("synthetic ROM reached production");}
+            catch(IOException expected){}
+        }finally{Files.delete(p.toPath());}
+    }
+
     private static void exact(File rom)throws IOException{
         var entries=FireRedMapCatalog.index(rom);
         int links=0,events=0,cells=0;
@@ -96,6 +147,7 @@ public final class FireRedMapCatalogHarness {
     }
     public static void main(String[] args)throws Exception{
         synthetic();
+        warps();
         if(args.length==1)exact(new File(args[0]));
         else if(args.length!=0)throw new IllegalArgumentException("optional local exact ROM only");
         System.out.println("STUDIO_MAP_CATALOG_HARNESS_OK");
