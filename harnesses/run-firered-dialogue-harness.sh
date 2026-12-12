@@ -9,6 +9,7 @@ java -XX:-UsePerfData -m jdk.compiler/com.sun.tools.javac.Main -source 17 -targe
     core/src/main/java/studio/gba/core/RomBaseIdentity.java \
     core/src/main/java/app/gbafangame/editor/BpsPatch.java \
     core/src/main/java/studio/gba/core/DialoguePreviewSample.java \
+    core/src/main/java/studio/gba/core/DialogueDraft.java \
     harnesses/FireRedDialogueStructureHarness.java harnesses/FireRedDialogueEditHarness.java \
     harnesses/DialoguePreviewSampleHarness.java harnesses/DialogueBatchBpsHarness.java
 java -XX:-UsePerfData -cp "$out/classes" studio.gba.core.FireRedDialogueStructureHarness
