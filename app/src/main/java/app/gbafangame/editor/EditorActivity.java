@@ -198,7 +198,7 @@ public final class EditorActivity extends Activity {
                                 if(closed||busy||base!=original)return;
                                 FireRedMapCatalog.Entry e=maps.get(j);
                                 if(e.group==4&&e.map==1)showRomMap();
-                                else showMapStructure(base,e);
+                                else showMapStructure(base,e.group,e.map);
                             }).setNegativeButton("Cerrar",null).show();
                         }).setNegativeButton("Cerrar",null).show();
                 });
@@ -208,12 +208,12 @@ public final class EditorActivity extends Activity {
         });
     }
 
-    private void showMapStructure(File base,FireRedMapCatalog.Entry chosen) {
+    private void showMapStructure(File base,int group,int map) {
         if(base!=original||busy)return;
         controls(true);
         worker.execute(()->{
             try {
-                FireRedMapCatalog.Preview preview=FireRedMapCatalog.preview(base,chosen.group,chosen.map);
+                FireRedMapCatalog.Preview preview=FireRedMapCatalog.preview(base,group,map);
                 FireRedMapCatalog.MapView view=preview.map;
                 Bitmap background=preview.backgroundArgb==null?null:Bitmap.createBitmap(preview.backgroundArgb,
                     view.structure.width*view.structure.cellPixelSize,view.structure.height*view.structure.cellPixelSize,
@@ -238,8 +238,23 @@ public final class EditorActivity extends Activity {
                     body.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
                     ScrollView area=new ScrollView(this);
                     area.addView(body);
-                    new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
-                        .setPositiveButton("Cerrar",null).show();
+                    AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
+                        .setPositiveButton("Cerrar",null);
+                    if(!e.links.isEmpty())builder.setNeutralButton("Conexiones",null);
+                    AlertDialog mapDialog=builder.show();
+                    if(!e.links.isEmpty())mapDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                        CharSequence[] labels=new CharSequence[e.links.size()];
+                        for(int i=0;i<labels.length;i++)labels[i]=e.links.get(i).label();
+                        new AlertDialog.Builder(this).setTitle("Conexiones")
+                            .setItems(labels,(links,index)->{
+                                if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                FireRedMapCatalog.Link destination=e.links.get(index);
+                                mapDialog.dismiss();
+                                // This route is an inspector, not a grant to edit the destination.
+                                showMapStructure(base,destination.group,destination.map);
+                            }).setNegativeButton("Volver",null).show();
+                    });
                 });
             } catch (IOException problem) {
                 mapCatalogError(base,problem);

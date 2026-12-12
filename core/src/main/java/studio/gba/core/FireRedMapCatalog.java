@@ -24,6 +24,20 @@ public final class FireRedMapCatalog {
         private Link(int direction, int offset, int group, int map) {
             this.direction = direction; this.offset = offset; this.group = group; this.map = map;
         }
+
+        public String label() {
+            String name;
+            switch (direction) {
+                case 1: name = "Sur"; break;
+                case 2: name = "Norte"; break;
+                case 3: name = "Oeste"; break;
+                case 4: name = "Este"; break;
+                case 5: name = "Sumergirse"; break;
+                case 6: name = "Emerger"; break;
+                default: throw new IllegalStateException("Dirección de conexión inválida.");
+            }
+            return name + " · Mapa " + group + " · " + map;
+        }
     }
 
     public static final class Entry {

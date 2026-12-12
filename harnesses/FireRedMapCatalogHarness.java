@@ -57,6 +57,12 @@ public final class FireRedMapCatalogHarness {
             check(e.get(0).layoutId==e.get(1).layoutId&&e.get(1).layoutId!=e.get(2).layoutId,"shared layout identities");
             var l=e.get(1).links.get(0);
             check(l.offset==-8&&l.group==1&&l.map==0&&l.direction==3,"signed directed connection");
+            String[] directions={"Sur","Norte","Oeste","Este","Sumergirse","Emerger"};
+            for(int direction=1;direction<=directions.length;direction++){
+                var link=read(p,fixture().put(ROW,(byte)direction)).get(1).links.get(0);
+                check(link.label().equals(directions[direction-1]+" · Mapa 1 · 0"),"label and exact destination");
+                check(link.map==0&&link.group==1&&link.offset==-8,"navigation does not rewrite connection");
+            }
             check(e.get(0).width==12&&e.get(2).height==3,"different maps");
             rejects(p,fixture().putInt(ROOT,pointer(0x7fc)),"truncated map pointer table");
             rejects(p,fixture().putInt(ZERO,pointer(0x224)),"false layout pointer");
