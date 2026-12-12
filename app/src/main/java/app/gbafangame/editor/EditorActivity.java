@@ -23,6 +23,7 @@ import studio.gba.core.GbaCodeInspector;
 import studio.gba.core.BedroomCollisionDraft;
 import studio.gba.core.FireRedMapReader;
 import studio.gba.core.FireRedMapCatalog;
+import studio.gba.core.MapWarpInspection;
 import studio.gba.core.RomMapView;
 import studio.gba.app.PixelCanvasView;
 import java.io.*;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 
 public final class EditorActivity extends Activity {
     private static final int OPEN=10, SAVE=11;
@@ -209,7 +211,12 @@ public final class EditorActivity extends Activity {
     }
 
     private void showMapStructure(File base,int group,int map) {
-        if(base!=original||busy)return;
+        showMapStructure(base,group,map,null,()->true,()->{},null);
+    }
+
+    private void showMapStructure(File base,int group,int map,FireRedMapCatalog.WarpDestination arrival,
+                                 BooleanSupplier stillCurrent,Runnable onOpened,Runnable onUnreadable) {
+        if(closed||base!=original||busy||!stillCurrent.getAsBoolean())return;
         controls(true);
         worker.execute(()->{
             try {
@@ -221,6 +228,8 @@ public final class EditorActivity extends Activity {
                 runOnUiThread(()->{
                     if(closed||base!=original)return;
                     controls(false);
+                    if(!stillCurrent.getAsBoolean())return;
+                    onOpened.run();
                     LinearLayout body=new LinearLayout(this);
                     body.setOrientation(LinearLayout.VERTICAL);
                     body.setPadding(dp(12),dp(8),dp(12),dp(8));
@@ -231,6 +240,10 @@ public final class EditorActivity extends Activity {
                         +(e.coordinateEvents+e.backgroundEvents)+" eventos",13);
                     detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                     body.addView(detail);
+                    if(arrival!=null)body.addView(text("Llegada · Celda "+arrival.targetX+", "+arrival.targetY,14));
+                    Button warps=new Button(this);
+                    warps.setText("Accesos");
+                    if(e.warps>0)body.addView(warps);
                     PixelCanvasView canvas=new PixelCanvasView(this);
                     canvas.setRomMap(view.structure,background,cell->detail.setText(
                         "Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
@@ -242,6 +255,7 @@ public final class EditorActivity extends Activity {
                         .setPositiveButton("Cerrar",null);
                     if(!e.links.isEmpty())builder.setNeutralButton("Conexiones",null);
                     AlertDialog mapDialog=builder.show();
+                    if(e.warps>0)warps.setOnClickListener(v->showWarpList(base,e.group,e.map,view.structure,mapDialog,()->true));
                     if(!e.links.isEmpty())mapDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
                         CharSequence[] labels=new CharSequence[e.links.size()];
@@ -257,8 +271,65 @@ public final class EditorActivity extends Activity {
                     });
                 });
             } catch (IOException problem) {
-                mapCatalogError(base,problem);
+                if(onUnreadable==null)mapCatalogError(base,problem);
+                else runOnUiThread(()->{
+                    if(closed||base!=original)return;
+                    controls(false);
+                    if(stillCurrent.getAsBoolean())onUnreadable.run();
+                });
             }
+        });
+    }
+
+    private void showWarpList(File base,int group,int map,RomMapView view,AlertDialog source,
+                              BooleanSupplier mayLeaveSource){
+        if(closed||busy||base!=original||!source.isShowing())return;
+        List<MapWarpInspection.Row> rows=MapWarpInspection.rows(view);
+        if(rows.isEmpty())return;
+        CharSequence[] labels=new CharSequence[rows.size()];
+        for(int i=0;i<labels.length;i++)labels[i]=rows.get(i).label();
+        new AlertDialog.Builder(this).setTitle("Accesos del mapa")
+            .setItems(labels,(list,i)->{
+                if(closed||busy||base!=original||!source.isShowing())return;
+                showWarpDetails(base,group,map,rows.get(i),source,mayLeaveSource);
+            }).setNegativeButton("Volver",null).show();
+    }
+
+    private void showWarpDetails(File base,int group,int map,MapWarpInspection.Row row,AlertDialog source,
+                                 BooleanSupplier mayLeaveSource){
+        MapWarpInspection.Selection selection=new MapWarpInspection.Selection(base);
+        AlertDialog details=new AlertDialog.Builder(this).setTitle(row.label())
+            .setMessage("Leyendo el destino…").setNegativeButton("Volver",null)
+            .setPositiveButton("Ver mapa de destino",null).create();
+        details.setOnDismissListener(d->selection.cancel());
+        details.show();
+        Button navigate=details.getButton(AlertDialog.BUTTON_POSITIVE);
+        navigate.setVisibility(View.GONE);
+        BooleanSupplier current=()->!closed&&selection.permits(original,source.isShowing(),details.isShowing());
+        worker.execute(()->{
+            FireRedMapCatalog.WarpDestination loaded;
+            try{loaded=FireRedMapCatalog.inspectWarp(base,group,map,row.slot);}
+            catch(IOException|SecurityException failure){loaded=null;}
+            final FireRedMapCatalog.WarpDestination destination=loaded;
+            runOnUiThread(()->{
+                if(!current.getAsBoolean())return;
+                String description=MapWarpInspection.description(destination);
+                if(!mayLeaveSource.getAsBoolean()&&MapWarpInspection.canNavigate(destination,true))
+                    description+="\nGuarda o deshaz el borrador antes de abrir otro mapa.";
+                details.setMessage(description);
+                if(!MapWarpInspection.canNavigate(destination,mayLeaveSource.getAsBoolean()))return;
+                navigate.setVisibility(View.VISIBLE);
+                navigate.setOnClickListener(v->{
+                    if(busy||!current.getAsBoolean()||!mayLeaveSource.getAsBoolean())return;
+                    navigate.setEnabled(false);
+                    details.setMessage("Abriendo el mapa de destino…");
+                    showMapStructure(base,destination.group,destination.map,destination,
+                        ()->current.getAsBoolean()&&mayLeaveSource.getAsBoolean(),
+                        ()->{details.dismiss();source.dismiss();},
+                        ()->{details.setMessage("No se pudo abrir el mapa de destino. Puedes volver al mapa de origen.");
+                             navigate.setEnabled(true);});
+                });
+            });
         });
     }
 
@@ -283,7 +354,7 @@ public final class EditorActivity extends Activity {
                         preview.backgroundArgb,decoded.width*decoded.cellPixelSize,
                         decoded.height*decoded.cellPixelSize,Bitmap.Config.ARGB_8888);
                 runOnUiThread(()->{
-                    if(closed)return;
+                    if(closed||base!=original)return;
                     controls(false);
                     if(!result.supported){
                         status.setText(result.reason);
@@ -332,12 +403,16 @@ public final class EditorActivity extends Activity {
                     actions.addView(block,new LinearLayout.LayoutParams(0,-2,1));
                     actions.addView(undo,new LinearLayout.LayoutParams(0,-2,1));
                     body.addView(actions);
+                    Button warps=new Button(this);
+                    warps.setText("Accesos");
+                    if(!MapWarpInspection.rows(map).isEmpty())body.addView(warps);
                     ScrollView mapScroll=new ScrollView(this); mapScroll.addView(body);
                     AlertDialog dialog=new AlertDialog.Builder(this).setTitle(map.label)
                         .setView(mapScroll).setNegativeButton("Cerrar",null)
                         .setPositiveButton("Exportar BPS",null).create();
                     block.setOnClickListener(v->{draft.block();refresh.run();});
                     undo.setOnClickListener(v->{draft.undo();refresh.run();});
+                    warps.setOnClickListener(v->showWarpList(base,4,1,map,dialog,()->!draft.hasEdits()));
                     dialog.setOnShowListener(unused->{
                         Button exportButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
                         dialogRef[0]=dialog;

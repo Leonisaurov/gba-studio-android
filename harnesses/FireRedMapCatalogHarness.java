@@ -107,6 +107,33 @@ public final class FireRedMapCatalogHarness {
             check(good.kind==FireRedMapCatalog.WarpKind.STATIC
                 &&good.sourceX==7&&good.sourceY==8&&good.group==1&&good.map==0&&good.warp==1
                 &&good.targetX==3&&good.targetY==2,"exact destination slot coordinates");
+            check(MapWarpInspection.description(good).equals("Destino fijo · Mapa 1 · 0\nAcceso 2 · 3, 2"),
+                "static detail names parsed target and exact coordinate");
+            check(MapWarpInspection.canNavigate(good,true)&&!MapWarpInspection.canNavigate(good,false),
+                "destination shown only when source can close without discarding a draft");
+            var dynamic=warp(p,warpFixture().put(0x3a6,(byte)0x7f),0);
+            check(MapWarpInspection.description(dynamic).contains("Destino dinámico")
+                &&!MapWarpInspection.canNavigate(dynamic,true),"runtime-only destination cannot navigate");
+            var unknownMap=warp(p,warpFixture().put(0x3a7,(byte)4),0);
+            check(MapWarpInspection.description(unknownMap).contains("no está reconocido")
+                &&!MapWarpInspection.canNavigate(unknownMap,true),"unrecognized row has no navigation");
+            check(MapWarpInspection.description(null).startsWith("No se pudo leer")
+                 &&!MapWarpInspection.canNavigate(null,true),"failed read has no navigation");
+            Files.write(p.toPath(),warpFixture().put(0x301,(byte)2)
+                .putShort(0x3a8,(short)7).putShort(0x3aa,(short)8).array());
+            try(RandomAccessFile f=new RandomAccessFile(p,"r")){
+                var rows=MapWarpInspection.rows(FireRedMapReader.decode(f,BASE+ZERO,"Origin"));
+                check(rows.size()==2&&rows.get(0).slot==0&&rows.get(1).slot==1
+                    &&rows.get(0).label().equals("Acceso 1 · 7, 8")
+                    &&rows.get(1).label().equals("Acceso 2 · 7, 8"),
+                    "ordered underlying warp slots even when two share coordinates and other overlay precedes them");
+            }
+            var selected=new MapWarpInspection.Selection(p);
+            check(selected.permits(p,true,true),"same visible base and dialogs");
+            check(!selected.permits(new File(p.getPath()),true,true),"same filename is a fresh import");
+            check(!selected.permits(p,false,true)&&!selected.permits(p,true,false),"dismissed dialog denies completion");
+            selected.cancel();
+            check(!selected.permits(p,true,true),"cancel permanently invalidates request");
             var self=warp(p,warpFixture().put(0x3a7,(byte)0).put(0x3a5,(byte)0),0);
             check(self.kind==FireRedMapCatalog.WarpKind.STATIC&&self.targetX==7&&self.targetY==8,"self reference");
             warpKind(p,warpFixture().put(0x3a6,(byte)0x7f),FireRedMapCatalog.WarpKind.DYNAMIC);
