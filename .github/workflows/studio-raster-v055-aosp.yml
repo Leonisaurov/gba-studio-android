@@ -18,16 +18,17 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          fetch-depth: 6
+          fetch-depth: 7
       - name: Validate exact source and disposable environment
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 32006ae81d8fcb989d69b0c7195ede13f972e4ef
-          test "$(git rev-parse HEAD^^)" = 9f741344ea8798860be1cd685fac8b8ad0eb7771
-          test "$(git rev-parse HEAD^^^^^)" = 7fc27e734e5b0f13a5e9712d5ee8d74d627a378c
-          git diff --quiet HEAD^^^^^ HEAD -- app core gba-sdk
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/studio-raster-v055-aosp.yml
+          test "$(git rev-parse HEAD^)" = c4603296ad19573b5c9f1da57bb151eafdea0893
+          test "$(git rev-parse HEAD^^)" = 32006ae81d8fcb989d69b0c7195ede13f972e4ef
+          test "$(git rev-parse HEAD^^^^^^)" = 7fc27e734e5b0f13a5e9712d5ee8d74d627a378c
+          git diff --quiet HEAD^^^^^^ HEAD -- app core gba-sdk
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' \
+            .github/workflows/studio-raster-v055-aosp.yml harnesses/map-raster-android/MapRasterRunner.java)"
           if git ls-files harnesses/map-raster-android | grep -Ei '\.(gba|agb|sav|bps|apk|jks|pem|p12|pk8|key)$'; then exit 1; fi
           JAVA_HOME="${JAVA_HOME_21_X64:?}" PATH="${JAVA_HOME_21_X64}/bin:$PATH" bash harnesses/map-raster-android/host.sh
           export JAVA_HOME="${JAVA_HOME_21_X64:?}"
@@ -219,6 +220,8 @@ jobs:
               grep -Ei 'documentsui|rasterqa|keyguard' | tail -80 || true
             timeout 15 "${adb[@]}" shell dumpsys window |
               grep -E 'mCurrentFocus|mFocusedApp|mScreenOn|mShowingLockscreen' | tail -30 || true
+            printf '%s\n' '--- Disposable guest storage volumes ---'
+            timeout 12 "${adb[@]}" shell sm list-volumes all || true
             false
           fi
           [[ "$(grep -Fxc 'INSTRUMENTATION_RESULT: studio_map_raster=STUDIO_MAP_RASTER_DOCUMENTSUI_OK' "$temp/result")" == 1 ]]

@@ -10,6 +10,7 @@ import android.graphics.Rect;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.view.InputDevice;
@@ -18,6 +19,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import app.gbafangame.editor.EditorActivity;
 import java.io.InputStream;
+import java.io.IOException;
+import java.util.Set;
 import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.Locale;
@@ -34,11 +37,14 @@ public final class MapRasterRunner extends Instrumentation {
     private EditorActivity editor;
     private String stage="init";
 
-    private long pickerWaitMillis=35_000;
+    private long pickerWaitMillis=35_000, volumeWaitMillis=30_000;
 
     @Override public void onCreate(Bundle args){
         super.onCreate(args);
-        if(args!=null&&"true".equals(args.getString("slowGuest")))pickerWaitMillis=120_000;
+        if(args!=null&&"true".equals(args.getString("slowGuest"))){
+            pickerWaitMillis=120_000;
+            volumeWaitMillis=100_000;
+        }
         start();
     }
     @Override public void onStart(){
@@ -71,7 +77,9 @@ public final class MapRasterRunner extends Instrumentation {
             byte[] source;
             try(InputStream in=getContext().getAssets().open("authored.gba")){source=in.readAllBytes();}
             check(source.length==0x4000&&source[0xac]=='S',"unexpected authored fixture");
+            stage="prepare mounted MediaStore primary Downloads for synthetic fixture";
             input=publishInput(name,source);
+            stage="import synthetic map through DocumentsUI";
             editor=(EditorActivity)startActivitySync(new Intent(getTargetContext(),EditorActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitFor(()->picker(node->true,false),"DocumentsUI import",pickerWaitMillis);
@@ -212,15 +220,43 @@ public final class MapRasterRunner extends Instrumentation {
         meta.put(MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream");
         meta.put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/");
         meta.put(MediaStore.MediaColumns.IS_PENDING,1);
-        Uri uri=getTargetContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,meta);
-        check(uri!=null,"cannot publish fixture");
-        try(OutputStream out=getTargetContext().getContentResolver().openOutputStream(uri,"wt")){
-            check(out!=null,"fixture output");out.write(source);
+        Uri downloads=MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        Uri uri=null;
+        String observation="storage not sampled";
+        long deadline=SystemClock.elapsedRealtime()+volumeWaitMillis;
+        do {
+            String state=Environment.getExternalStorageState();
+            Set<String> mounted=MediaStore.getExternalVolumeNames(getTargetContext());
+            observation="state="+state+" volumes="+mounted;
+            if (Environment.MEDIA_MOUNTED.equals(state)&&mounted.contains(MediaStore.VOLUME_EXTERNAL_PRIMARY)){
+                try {
+                    // MediaProvider may still be attaching the mounted volume after vold publishes it.
+                    uri=getTargetContext().getContentResolver().insert(downloads,meta);
+                } catch(IllegalArgumentException e) {
+                    if (!"Volume external_primary not found".equals(e.getMessage()))throw e;
+                    observation+="; MediaProvider volume not attached";
+                }
+                if(uri!=null)break;
+            }
+            SystemClock.sleep(1000);
+        } while(SystemClock.elapsedRealtime()<deadline);
+        if(uri==null)throw new IOException("Primary Downloads not writable: "+observation);
+        try {
+            try(OutputStream out=getTargetContext().getContentResolver().openOutputStream(uri,"wt")){
+                check(out!=null,"fixture output");out.write(source);
+            }
+            ContentValues ready=new ContentValues();
+            ready.put(MediaStore.MediaColumns.IS_PENDING,0);
+            check(getTargetContext().getContentResolver().update(uri,ready,null,null)==1,"fixture not visible");
+            return uri;
+        } catch(Exception | AssertionError failure) {
+            try {
+                getTargetContext().getContentResolver().delete(uri,null,null);
+            } catch(RuntimeException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
         }
-        ContentValues ready=new ContentValues();
-        ready.put(MediaStore.MediaColumns.IS_PENDING,0);
-        check(getTargetContext().getContentResolver().update(uri,ready,null,null)==1,"fixture not visible");
-        return uri;
     }
     private static CharSequence pkg(AccessibilityNodeInfo n){return n.getPackageName()==null?"":n.getPackageName();}
     private static String text(AccessibilityNodeInfo n){return n.getText()==null?"":n.getText().toString().trim();}
