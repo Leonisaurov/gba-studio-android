@@ -6,7 +6,10 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.HashSet;
+import app.gbafangame.editor.BpsPatch;
+import app.gbafangame.editor.CompiledBpsExport;
 import java.util.List;
 import java.util.Set;
 
@@ -155,6 +158,86 @@ public final class FireRedMapCatalogHarness {
         }finally{Files.delete(p.toPath());}
     }
 
+    private static ByteBuffer redirectFixture(){
+        ByteBuffer b=warpFixture();
+        b.putInt(ONE+4,pointer(0x4a8));
+        b.put(0x4a9,(byte)1);
+        b.putInt(0x4b0,pointer(0x4c0));
+        b.putShort(0x4c0,(short)5);b.putShort(0x4c2,(short)3);
+        b.put(0xb2,(byte)0x96);b.put(0xbd,(byte)-(0x19+0x96));
+        return b;
+    }
+
+    private static FireRedMapCatalog.RedirectWitness redirect(File file,int destGroup,int destMap,int destSlot)
+            throws IOException{
+        try(RandomAccessFile f=new RandomAccessFile(file,"r")){
+            return FireRedMapCatalog.previewRedirectSchema(f,BASE+ROOT,BASE+LAYOUTS,new int[]{2,1},2,
+                0,0,0,destGroup,destMap,destSlot);
+        }
+    }
+
+    private static void redirectReject(File bad,ByteBuffer data,int g,int m,int w,String why)throws IOException{
+        Files.write(bad.toPath(),data.array());
+        try{redirect(bad,g,m,w);throw new AssertionError(why);}catch(IOException expected){
+            if(why.startsWith("ownership:")){
+                check(expected.getMessage().contains("comparte bytes"),"ownership proof rejected the overlap: "+why);
+            }
+        }
+        check(Arrays.equals(data.array(),Files.readAllBytes(bad.toPath())),"read-only rejection");
+    }
+
+    private static void redirectWitness()throws IOException{
+        var dir=Files.createTempDirectory("studio-warp-authoring-witness");
+        File source=dir.resolve("authored.gba").toFile(), bad=dir.resolve("bad.gba").toFile(),
+             target=dir.resolve("target.gba").toFile(), patch=dir.resolve("delta.bps").toFile(),
+             replay=dir.resolve("replay.gba").toFile(), save=dir.resolve("unrelated.sav").toFile();
+        try{
+            byte[] original=redirectFixture().array();
+            Files.write(source.toPath(),original);
+            byte[] sentinel={45,60,12};
+            Files.write(save.toPath(),sentinel);
+            var plan=redirect(source,0,1,0);
+            check(plan.rowOffset==0x3a0,"exact authored event slot address");
+            check(Arrays.equals(plan.preimage(),Arrays.copyOfRange(original,0x3a0,0x3a8)),"checked full preimage");
+            byte[] changed=original.clone();
+            byte[] replacement=plan.replacement();
+            replacement[2]^=1;
+            check(plan.replacement()[2]==original[0x3a2],"immutable replacement");
+            System.arraycopy(plan.replacement(),0,changed,(int)plan.rowOffset,8);
+            for(int i=0;i<original.length;i++)
+                check((original[i]!=changed[i])==(i>=0x3a5&&i<=0x3a7),"only destination triple changed");
+            Files.write(target.toPath(),changed);
+            var ref=CompiledBpsExport.inspectReference(source);
+            check(!CompiledBpsExport.export(source,ref,target,patch).noOp,"exported authored BPS");
+            BpsPatch.apply(source,patch,replay);
+            check(Arrays.equals(changed,Files.readAllBytes(replay.toPath())),"BPS replays exact authored bytes");
+            FireRedMapCatalog.WarpDestination arrived;
+            try(RandomAccessFile f=new RandomAccessFile(replay,"r")){
+                arrived=FireRedMapCatalog.inspectWarpSchema(f,BASE+ROOT,BASE+LAYOUTS,new int[]{2,1},2,0,0,0);
+            }
+            check(arrived.kind==FireRedMapCatalog.WarpKind.STATIC&&arrived.group==0&&arrived.map==1
+                &&arrived.warp==0&&arrived.targetX==5&&arrived.targetY==3,"replayed source resolves new arrival");
+            check(Arrays.equals(original,Files.readAllBytes(source.toPath())),"source unchanged");
+            check(Arrays.equals(sentinel,Files.readAllBytes(save.toPath())),"unrelated save unchanged");
+            redirectReject(bad,redirectFixture(),1,0,1,"unchanged target");
+            redirectReject(bad,redirectFixture(),0,0,0,"self return cannot be authored");
+            redirectReject(bad,redirectFixture(),0,1,2,"destination slot missing");
+            redirectReject(bad,redirectFixture().putShort(0x4c0,(short)-1),0,1,0,"destination outside its map");
+            redirectReject(bad,redirectFixture().put(0x3a6,(byte)0x7f),0,1,0,"dynamic source");
+            redirectReject(bad,redirectFixture().putInt(0x4b0,pointer(0x3a2)),1,0,0,"ownership: partial sibling warp overlap");
+            redirectReject(bad,redirectFixture().putInt(ONE+4,pointer(0x300)),1,0,0,"ownership: shared event owner");
+            redirectReject(bad,redirectFixture().putInt(0x304,pointer(0x3a0)),0,1,0,"object overlap");
+            redirectReject(bad,redirectFixture().putInt(TWO+8,pointer(0x3a7)),0,1,0,"ownership: script pointer enters row");
+            try{BpsPatch.apply(bad,patch,dir.resolve("wrong-replay.gba").toFile());
+                throw new AssertionError("BPS accepted changed source");}catch(IOException expected){}
+            check(!Files.exists(dir.resolve("wrong-replay.gba")),"no partial result for wrong preimage");
+            System.out.println("STUDIO_SYNTHETIC_WARP_PREFLIGHT_BPS_EXACT_OK");
+        }finally{
+            for(File f:new File[]{source,bad,target,patch,replay,save})Files.deleteIfExists(f.toPath());
+            Files.delete(dir);
+        }
+    }
+
     private static void exact(File rom)throws IOException{
         var entries=FireRedMapCatalog.index(rom);
         int links=0,events=0,cells=0;
@@ -182,6 +265,7 @@ public final class FireRedMapCatalogHarness {
     public static void main(String[] args)throws Exception{
         synthetic();
         warps();
+        redirectWitness();
         if(args.length==1)exact(new File(args[0]));
         else if(args.length!=0)throw new IllegalArgumentException("optional local exact ROM only");
         System.out.println("STUDIO_MAP_CATALOG_HARNESS_OK");

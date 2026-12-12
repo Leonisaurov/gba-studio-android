@@ -118,6 +118,86 @@ public final class FireRedMapCatalog {
         return new WarpDestination(WarpKind.STATIC, source, target);
     }
 
+    /** Package-private witness for synthetic authoring tests; never a retail write permit. */
+    static final class RedirectWitness {
+        final long rowOffset;
+        private final byte[] before, after;
+        private RedirectWitness(long rowOffset, byte[] before, byte[] after) {
+            this.rowOffset=rowOffset; this.before=before; this.after=after;
+        }
+        byte[] preimage(){return before.clone();}
+        byte[] replacement(){return after.clone();}
+    }
+
+    static RedirectWitness previewRedirectSchema(RandomAccessFile file,long groupRoot,long layoutRoot,
+             int[] limits,int layoutLimit,int group,int map,int slot,int destGroup,int destMap,int destSlot)
+             throws IOException {
+        if(slot<0||slot>=128||destSlot<0||destSlot>=128||destMap==0x7f
+            ||(group==destGroup&&map==destMap&&slot==destSlot))
+            throw invalid("ranura de redirección");
+        List<Entry> entries=indexSchema(file,groupRoot,layoutRoot,limits,layoutLimit);
+        WarpDestination old=inspectWarpSchema(file,groupRoot,layoutRoot,limits,layoutLimit,group,map,slot);
+        if(old.kind!=WarpKind.STATIC)throw invalid("la salida de origen no es fija");
+        if(old.group==destGroup&&old.map==destMap&&old.warp==destSlot)
+            throw invalid("el destino no cambió");
+        RomMapView.Overlay target=warpAt(select(file,groupRoot,layoutRoot,limits,layoutLimit,destGroup,destMap),destSlot);
+        if(target==null||!target.inMap)throw invalid("el acceso de destino no tiene posición");
+        Entry owner=null;
+        for(Entry e:entries)if(e.group==group&&e.map==map){owner=e;break;}
+        if(owner==null)throw invalid("mapa de origen");
+        byte[] ownerHeader=read(file,owner.anchor,28,4);
+        byte[] ownerEvents=read(file,u32(ownerHeader,4),20,4);
+        long address=u32(ownerEvents,8)+slot*8L;
+        byte[] before=read(file,address,8,2);
+        if(u8(before,5)!=old.warp||u8(before,6)!=old.map||u8(before,7)!=old.group)
+            throw invalid("el acceso de origen cambió");
+
+        // Reject overlap with other catalog rows and the known structural spans.
+        // This does not infer unknown script/code owners or grant retail edit authority.
+        noAlias(address,groupRoot,4L*limits.length);
+        noAlias(address,layoutRoot,4L*layoutLimit);
+        byte[] groups=read(file,groupRoot,limits.length*4,4);
+        for(int g=0;g<limits.length;g++)noAlias(address,u32(groups,g*4),4L*limits[g]);
+        for(Entry e:entries) {
+            byte[] header=read(file,e.anchor,28,4);
+            noAlias(address,e.anchor,28);
+            long layout=u32(header,0);
+            byte[] geometry=read(file,layout,28,4);
+            noAlias(address,layout,28);
+            noAlias(address,u32(geometry,8),2L*u8(geometry,24)*u8(geometry,25));
+            noAlias(address,u32(geometry,12),2L*e.width*e.height);
+            noAlias(address,u32(geometry,16),24);
+            noAlias(address,u32(geometry,20),24);
+            if(u32(header,8)!=0)noAlias(address,u32(header,8),1);
+            long events=u32(header,4);
+            if(events!=0){
+                noAlias(address,events,20);
+                byte[] tables=read(file,events,20,4);
+                int[] stride={24,8,16,12};
+                for(int i=0;i<stride.length;i++){
+                    long length=(long)u8(tables,i)*stride[i],start=u32(tables,4+4*i);
+                    if(i!=1||e!=owner)noAlias(address,start,length);
+                }
+            }
+            long links=u32(header,12);
+            if(links!=0){
+                noAlias(address,links,8);
+                byte[] table=read(file,links,8,4);
+                noAlias(address,u32(table,4),12L*u32(table,0));
+            }
+        }
+        byte[] after=before.clone();
+        after[5]=(byte)destSlot;
+        after[6]=(byte)destMap;
+        after[7]=(byte)destGroup;
+        return new RedirectWitness(address-BASE,before,after);
+    }
+
+    private static void noAlias(long address,long start,long length)throws IOException {
+        if(length>0&&address<start+length&&start<address+8)
+            throw invalid("la salida comparte bytes con otra estructura");
+    }
+
     private static RomMapView.Overlay warpAt(MapView view, int slot) {
         if (slot < 0 || slot >= view.entry.warps) return null;
         for (RomMapView.Overlay row : view.structure.overlays) {
