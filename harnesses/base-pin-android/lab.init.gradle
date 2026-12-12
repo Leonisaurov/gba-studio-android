@@ -1,0 +1,10 @@
+// Added only when the explicit disposable Android test script runs.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('android').with {
+            defaultConfig.testInstrumentationRunner = 'studio.gba.qa.StudioBasePinRunner'
+            sourceSets.getByName('androidTest').java.srcDir(
+                new File(project.rootDir, 'harnesses/base-pin-android'))
+        }
+    }
+}
