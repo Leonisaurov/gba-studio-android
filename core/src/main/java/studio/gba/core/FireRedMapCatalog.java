@@ -52,6 +52,12 @@ public final class FireRedMapCatalog {
         }
     }
 
+    public static final class Preview {
+        public final MapView map;
+        public final int[] backgroundArgb;
+        private Preview(MapView map,int[] backgroundArgb){this.map=map;this.backgroundArgb=backgroundArgb;}
+    }
+
     private FireRedMapCatalog() {}
 
     public static List<Entry> index(File rom) throws IOException {
@@ -63,11 +69,28 @@ public final class FireRedMapCatalog {
     public static MapView open(File rom, int group, int map) throws IOException {
         if (!validId(group, map, COUNTS)) throw invalid("identificador de mapa");
         try (RandomAccessFile file = openExact(rom)) {
-            long table = u32(read(file, GROUP_ROOT, COUNTS.length * 4, 4), group * 4);
-            long anchor = u32(read(file, table, COUNTS[group] * 4, 4), map * 4);
-            Entry entry = decodeEntry(file, group, map, anchor, LAYOUT_ROOT, COUNTS, 512);
-            return new MapView(entry, FireRedMapReader.decode(file, anchor, entry.label()));
+            return select(file,group,map);
         }
+    }
+
+    public static Preview preview(File rom,int group,int map) throws IOException {
+        if(!validId(group,map,COUNTS))throw invalid("identificador de mapa");
+        try(RandomAccessFile file=openExact(rom)){
+            MapView selected=select(file,group,map);
+            try {
+                int[] pixels=FireRedRasterReader.decodeCatalog(file,selected.structure,selected.entry.anchor).renderBackground();
+                return new Preview(selected,pixels);
+            } catch(IOException unsupportedRaster) {
+                return new Preview(selected,null);
+            }
+        }
+    }
+
+    private static MapView select(RandomAccessFile file,int group,int map) throws IOException {
+        long table=u32(read(file,GROUP_ROOT,COUNTS.length*4,4),group*4);
+        long anchor=u32(read(file,table,COUNTS[group]*4,4),map*4);
+        Entry entry=decodeEntry(file,group,map,anchor,LAYOUT_ROOT,COUNTS,512);
+        return new MapView(entry,FireRedMapReader.decode(file,anchor,entry.label()));
     }
 
     private static RandomAccessFile openExact(File rom) throws IOException {

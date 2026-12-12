@@ -45,6 +45,11 @@ public final class FireRedRasterReaderHarness {
                 B+H,B+L,1,1,p,s);
         }
     }
+    private static FireRedRasterReader.Inspection inferred(File f)throws IOException {
+        try(RandomAccessFile file=new RandomAccessFile(f,"r")){
+            return FireRedRasterReader.decodeCatalog(file,FireRedMapReader.readSchema(f,B+H,"synthetic"),B+H);
+        }
+    }
     private interface Case { void run() throws IOException; }
     private static void reject(Case fn) throws IOException {
         try{fn.run();throw new AssertionError("accepted invalid resource");}
@@ -81,6 +86,22 @@ public final class FireRedRasterReaderHarness {
             }
             Files.write(f.toPath(),image);
             reject(()->read(f,p.length,s.length-1));
+
+            byte[] adjacent=image.clone();
+            ptr(adjacent,P+20,PM+16);ptr(adjacent,S+20,SM+16);word(adjacent,SM+16,1<<29);
+            // Bytes beyond the actual aligned stream are not part of the asset.
+            adjacent[ST+s.length]=(byte)0xff;
+            Files.write(f.toPath(),adjacent);
+            ok(Arrays.equals(flat,inferred(f).renderBackground()),"bounded inferred banks equal explicit fixture");
+            for(int[] damage:new int[][]{{S+16,1},{S,0},{S+1,0},
+                    {SM+17,1},{G+2,0x81},{PM+1,0xd0},{ST+4,0x80}}) {
+                byte[] m=adjacent.clone();m[damage[0]]=(byte)damage[1];
+                if(damage[0]==SM+17)ptr(m,S+20,SM+17);
+                Files.write(f.toPath(),m);reject(()->inferred(f));
+            }
+            byte[] overlapClaim=adjacent.clone();
+            ptr(overlapClaim,S+4,SP); // LZ stream pointer aliases palette.
+            Files.write(f.toPath(),overlapClaim);reject(()->inferred(f));
             byte[] overlap={0x10,32,0,0,0x60,0x51,(byte)0xf0,0,(byte)0xa0,0,0,0};
             byte[] decoded=FireRedRasterReader.decodeLzTiles(overlap,32);
             byte[] expected=new byte[32];Arrays.fill(expected,(byte)0x51);
@@ -102,7 +123,17 @@ public final class FireRedRasterReaderHarness {
                 for(int c:out)ok(c>>>24==255,"opaque flattened result");
             }
             ok(primarySeen&&secondarySeen,"both banks encountered");
-            System.out.println("PASS exact local bedroom, no image persisted");
+            FireRedMapCatalog.Preview catalog=FireRedMapCatalog.preview(new File(args[0]),4,1);
+            ok(Arrays.equals(catalog.backgroundArgb,exact.renderBackground()),"inferred retail bedroom matches fixed oracle");
+            FireRedMapCatalog.Preview lower=FireRedMapCatalog.preview(new File(args[0]),4,0);
+            ok(lower.backgroundArgb!=null&&lower.backgroundArgb.length==13*10*256,"retail lower map raster");
+            FireRedMapCatalog.Preview alternate=FireRedMapCatalog.preview(new File(args[0]),4,2);
+            ok(alternate.backgroundArgb!=null&&alternate.backgroundArgb.length==13*10*256,"different secondary bank");
+            FireRedMapCatalog.Preview animated=FireRedMapCatalog.preview(new File(args[0]),3,0);
+            ok(animated.backgroundArgb==null&&animated.map.structure.width>0,"animated bank falls back");
+            FireRedMapCatalog.Preview plain=FireRedMapCatalog.preview(new File(args[0]),0,0);
+            ok(plain.backgroundArgb==null&&plain.map.structure.width>0,"uncompressed bank falls back");
+            System.out.println("PASS exact local catalog backgrounds and structure fallbacks, no image persisted");
         }
     }
 }

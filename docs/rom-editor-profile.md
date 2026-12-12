@@ -52,12 +52,21 @@ imported the authorized ROM and verified the dimensions and event markers
 against the pinned source. The app does not ship the ROM bytes or use
 search heuristics to enable other revisions.
 
-The optional static preview uses the same canvas and keeps event
-markers and cell inspection. Unsupported raster data falls back to the
-structural view. The preview depicts only the room's static background, not
-sprites, camera movement or a live game frame. The Android build and host
-harness use generated fixtures only; the independent mGBA comparison used a
-local cartridge copy and did not store or upload game images.
+The optional static preview uses the same canvas and keeps event markers
+and cell inspection. The catalog can also draw other small backgrounds when
+both versioned tileset descriptors identify callback-free, compressed
+banks with a bounded metatile layout. Tile streams occupy only the consumed
+and aligned LZ77 bytes. Out-of-range tiles, palette or layer IDs, pointers
+that alias another owned range, animated/raw tilesets and bigger maps stay
+in the structural viewer. The same exact cartridge fingerprint gates both
+views.
+
+This preview depicts only the background assets, not sprites, palette
+effects, camera movement or a live game frame. An independent local mGBA
+comparison reached the player's ground floor through the stock staircase
+and matched all 840 descriptors and 17,920 pixels of its 70 fully visible
+cells. Other maps admitted by the structural rules were not compared in
+game. The test did not store or upload game images.
 
 ### Multi-cell collision draft (exact Rev 1 bedroom)
 
