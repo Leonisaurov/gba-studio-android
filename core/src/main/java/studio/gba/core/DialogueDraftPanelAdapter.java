@@ -2,6 +2,7 @@ package studio.gba.core;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Files;
 
 /** Binds text and selection to one confirmation in the fixture-only editor panel. */
 final class DialogueDraftPanelAdapter {
@@ -60,6 +61,17 @@ final class DialogueDraftPanelAdapter {
     boolean canExport(){return draft.canExport();}
 
     void export(Path destination)throws IOException{draft.export(draft.reservePatch(),destination);}
+
+    /** Make a bounded, verified sample patch with no user document open and no cache leftovers. */
+    byte[] stageExport(Path cache)throws IOException{
+        Path stage=Files.createTempFile(cache,"dialogue-sample-",".bps");
+        try{
+            export(stage);
+            long size=Files.size(stage);
+            if(size<19||size>4096)throw new IOException("Tamaño inesperado del parche de muestra.");
+            return Files.readAllBytes(stage);
+        }finally{Files.deleteIfExists(stage);}
+    }
 
     private void clearDisplay(){displayed=null;proposedText=null;proposal=null;}
 }

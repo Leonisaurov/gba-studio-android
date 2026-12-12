@@ -20,6 +20,7 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import studio.gba.core.GbaCodeInspector;
+import studio.gba.core.DialoguePreviewPanel;
 import studio.gba.core.BedroomCollisionDraft;
 import studio.gba.core.FireRedMapReader;
 import studio.gba.core.FireRedMapCatalog;
@@ -34,7 +35,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class EditorActivity extends Activity {
-    private static final int OPEN=10, SAVE=11;
+    public static final String EXTRA_DIALOGUE_SAMPLE="studio.gba.editor.DIALOGUE_SAMPLE";
+    private static final int OPEN=10, SAVE=11, SAVE_DIALOGUE_SAMPLE=12;
+    private byte[] pendingDialogueSample;
+    private TextView dialogueStatus;
     private static final long ROM_LIMIT=32L*1024*1024;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private File original, pendingPatch;
@@ -72,6 +76,15 @@ public final class EditorActivity extends Activity {
         setContentView(scroll);
         Button back=new Button(this); back.setText("‹  GBA Studio");
         back.setOnClickListener(v->finish()); panel.addView(back);
+        if(getIntent().getBooleanExtra(EXTRA_DIALOGUE_SAMPLE,false)){
+            panel.addView(text("Laboratorio de diálogos",28));
+            panel.addView(text("La muestra es sintética. No se abre ni se modifica una ROM.",16));
+            dialogueStatus=text("",15);
+            dialogueStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            panel.addView(dialogueStatus);
+            panel.addView(new DialoguePreviewPanel(this,this::offerDialogueSample));
+            return;
+        }
         panel.addView(text("Editar una ROM",28));
         panel.addView(text("Edita tu copia y guarda solo el parche.",16));
         open=new Button(this); open.setText("Abrir ROM"); panel.addView(open);
@@ -115,9 +128,48 @@ public final class EditorActivity extends Activity {
             drop(pendingPatch); pendingPatch=null; controls(false); status.setText("No hay un selector de archivos disponible.");
         }
     }
+    private void offerDialogueSample(byte[] patch){
+        if(closed||dialogueStatus==null||pendingDialogueSample!=null)return;
+        pendingDialogueSample=patch.clone();
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Studio-Dialogos-Muestra.bps");
+        try{
+            startActivityForResult(intent,SAVE_DIALOGUE_SAMPLE);
+        }catch(android.content.ActivityNotFoundException unavailable){
+            pendingDialogueSample=null;
+            dialogueStatus.setText("No hay un selector de archivos disponible.");
+        }
+    }
+    private void finishDialogueSample(int outcome,Uri destination){
+        byte[] patch=pendingDialogueSample;
+        pendingDialogueSample=null;
+        if(closed||dialogueStatus==null||patch==null)return;
+        if(outcome!=RESULT_OK||destination==null){
+            dialogueStatus.setText("Guardado cancelado.");
+            return;
+        }
+        if(!"content".equals(destination.getScheme())){
+            dialogueStatus.setText("El destino del parche no es válido.");
+            return;
+        }
+        dialogueStatus.setText("Guardando parche de muestra…");
+        worker.execute(()->{
+            String message;
+            try(OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+                if(out==null)throw new IOException("el destino no está disponible");
+                out.write(patch);
+                message="Parche de muestra guardado. No se modificó una ROM.";
+            }catch(IOException|SecurityException problem){
+                message=error("No se guardó el parche de muestra",problem);
+            }
+            final String result=message;
+            runOnUiThread(()->{if(!closed)dialogueStatus.setText(result);});
+        });
+    }
     @Override public void onActivityResult(int request,int outcome,Intent data){
         super.onActivityResult(request,outcome,data);
         Uri uri=data==null?null:data.getData();
+        if(request==SAVE_DIALOGUE_SAMPLE){finishDialogueSample(outcome,uri);return;}
         if(request==OPEN && outcome==RESULT_OK && uri!=null && !busy){openRom(uri);return;}
         if(request!=SAVE || pendingPatch==null)return;
         File file=pendingPatch; pendingPatch=null;
@@ -443,6 +495,7 @@ public final class EditorActivity extends Activity {
     }
     private static void drop(File file){if(file!=null)file.delete();}
     @Override public void onDestroy(){
+        pendingDialogueSample=null;
         closed=true;
         final File base=original,patch=pendingPatch;
         worker.execute(()->{drop(base);drop(patch);});

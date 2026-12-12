@@ -33,7 +33,12 @@ public final class DialogueDraftPanelAdapterHarness {
             a.preview(SECOND,"Tu");a.confirm(SECOND,"Tu");
             a.undo();
             check(a.canExport(),"undo leaves first confirmed change");
-            a.export(patch);
+            var packet=a.stageExport(dir);
+            check(packet.length>=19&&packet[0]=='B'&&packet[1]=='P'&&packet[2]=='S'&&packet[3]=='1',
+                    "verified patch is returned for the picker");
+            try(var listing=Files.list(dir)){check(listing.count()==1,"temporary patch deleted before launch");}
+            refuses(()->a.stageExport(dir));
+            Files.write(patch,packet);
             check(!a.canExport()&&!a.canUndo(),"finished draft closed");
             BpsPatch.apply(source.toFile(),patch.toFile(),replay.toFile());
             var expected=pristine.clone();expected[0x100]=(byte)0xd2;expected[0x101]=(byte)0xd3;
@@ -44,7 +49,7 @@ public final class DialogueDraftPanelAdapterHarness {
             canceled.preview(SECOND,"Tu");
             canceled.cancel();
             refuses(()->canceled.confirm(SECOND,"Tu"));
-            refuses(()->canceled.export(patch));
+            refuses(()->canceled.stageExport(dir));
             check(!canceled.canConfirm()&&!canceled.canUndo()&&!canceled.canExport(),"detached panel grants nothing");
             check(Arrays.equals(pristine,Files.readAllBytes(source)),"immutable sample");
         }finally{

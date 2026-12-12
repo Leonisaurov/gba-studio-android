@@ -17,15 +17,19 @@ import java.nio.file.Files;
 public final class DialoguePreviewPanel extends LinearLayout {
     private final EditText proposal;
     private final TextView description, readiness;
-    private final Button choose, review, confirm, undo;
+    private final Button choose, review, confirm, undo, export;
+    private final SaveSample onSave;
     private final File cache;
     private File fixture;
     private DialogueDraftPanelAdapter session;
     private int selection;
 
-    public DialoguePreviewPanel(Context context){
+    @FunctionalInterface public interface SaveSample {void request(byte[] checkedPatch);}
+
+    public DialoguePreviewPanel(Context context,SaveSample onSave){
         super(context);
         cache=context.getCacheDir();
+        this.onSave=onSave;
         setOrientation(VERTICAL);
         var title=new TextView(context);
         title.setText("Borrador de diálogos · Muestra");
@@ -42,6 +46,7 @@ public final class DialoguePreviewPanel extends LinearLayout {
         confirm=button("Confirmar cambio",this::confirm);
         undo=button("Deshacer último",this::undo);
         button("Cancelar borrador",this::cancel);
+        export=button("Guardar BPS de muestra",this::export);
         readiness=new TextView(context);
         addView(readiness);
         proposal.addTextChangedListener(new TextWatcher(){
@@ -87,6 +92,7 @@ public final class DialoguePreviewPanel extends LinearLayout {
         review.setEnabled(session!=null);
         confirm.setEnabled(session!=null&&session.canConfirm());
         undo.setEnabled(session!=null&&session.canUndo());
+        export.setEnabled(session!=null&&session.canExport());
         readiness.setText(session!=null&&session.canExport()
                 ?"Cambios confirmados: listos para un BPS de muestra."
                 :"Sin borrador listo para exportar.");
@@ -134,6 +140,15 @@ public final class DialoguePreviewPanel extends LinearLayout {
     private void undo(){
         try{session.undo();refresh("Se deshizo el último cambio.");}
         catch(IOException e){refresh(e.getMessage());}
+    }
+
+    private void export(){
+        if(session==null||!session.canExport())return;
+        try{
+            byte[] patch=session.stageExport(cache.toPath());
+            refresh("Parche de muestra listo. Elige dónde guardarlo.");
+            onSave.request(patch);
+        }catch(IOException e){refresh("No se creó el parche: "+e.getMessage());}
     }
 
     private void cancel(){

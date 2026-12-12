@@ -198,6 +198,10 @@ public final class MainActivity extends Activity {
         TextView openRom = actionButton("Abrir ROM (.gba)", false);
         openRom.setOnClickListener(v -> startActivity(new Intent(this, EditorActivity.class)));
         content.addView(openRom, spaced(0, 0, 0, 12));
+        TextView dialogueSample = actionButton("Laboratorio · Diálogos de muestra", false);
+        dialogueSample.setOnClickListener(v -> startActivity(new Intent(this, EditorActivity.class)
+                .putExtra(EditorActivity.EXTRA_DIALOGUE_SAMPLE,true)));
+        content.addView(dialogueSample, spaced(0, 0, 0, 12));
         TextView templates = actionButton("Ver plantillas de género", false);
         templates.setOnClickListener(v -> showTemplateGallery());
         content.addView(templates, spaced(0, 0, 0, 8));
