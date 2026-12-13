@@ -11,13 +11,14 @@ import java.util.List;
 
 /** Explicit fixed links of the exact imported visual runtime; no event scripts. */
 public final class StudioRomPortals {
+    private final StudioRomTerrain terrain;
     private final File base;
     private final CompiledBpsExport.Reference reference;
     private final List<Portal> portals;
     private final List<Integer> viable;
-    private StudioRomPortals(File base,CompiledBpsExport.Reference reference,
+    private StudioRomPortals(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference reference,
                              List<Portal> portals,List<Integer> viable){
-        this.base=base;this.reference=reference;
+        this.terrain=terrain;this.base=base;this.reference=reference;
         this.portals=List.copyOf(portals);this.viable=List.copyOf(viable);
     }
     public static final class Portal {
@@ -28,7 +29,7 @@ public final class StudioRomPortals {
         }
         public String label(){return "Escena "+(scene+1)+" · Portal "+(object+1)+" ("+x+", "+y+") → Escena "+(destination+1);}
     }
-    static StudioRomPortals inspect(File base,CompiledBpsExport.Reference ref,int count,byte[] rom){
+    static StudioRomPortals inspect(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,int count,byte[] rom){
         var good=new ArrayList<Integer>();
         for(int scene=0;scene<count;scene++){
             int start=start(scene),width=u16(rom,start+8)*GameScene.TILE_SIZE,height=u16(rom,start+10)*GameScene.TILE_SIZE;
@@ -64,7 +65,7 @@ public final class StudioRomPortals {
             }
             if(!ambiguous)all.addAll(local);
         }
-        return new StudioRomPortals(base,ref,all,good);
+        return new StudioRomPortals(terrain,base,ref,all,good);
     }
     public List<Portal> portals(){return portals;}
     public List<Integer> alternatives(Portal portal){
@@ -82,6 +83,7 @@ public final class StudioRomPortals {
     public final class Draft {
         private final LinkedHashMap<Portal,Edit> edits=new LinkedHashMap<>();
         private final ArrayDeque<Change> undo=new ArrayDeque<>();
+        StudioRomTerrain terrain(){return terrain;}
         public int count(){return edits.size();}
         public boolean canUndo(){return !undo.isEmpty();}
         public int destination(Portal portal){
@@ -126,6 +128,10 @@ public final class StudioRomPortals {
         }
         public void export(File output)throws IOException{
             byte[] rom=StudioRomTerrain.read(base,reference);
+            apply(rom);
+            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,output);
+        }
+        void apply(byte[] rom)throws IOException{
             // Validate all original entries first; no partial output on failure.
             for(var edit:edits)if(u16(rom,edit.portal.at)!=edit.portal.destination)
                 throw new IOException("Cambió una transición original.");
@@ -133,7 +139,6 @@ public final class StudioRomPortals {
                 rom[edit.portal.at]=(byte)edit.destination;
                 rom[edit.portal.at+1]=(byte)(edit.destination>>>8);
             }
-            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,output);
         }
     }
     public final class Edit {

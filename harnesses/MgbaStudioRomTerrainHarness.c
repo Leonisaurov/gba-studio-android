@@ -37,7 +37,7 @@ int main(int argc,char**argv){
     color_t beforeA=0,beforeB=0;
     if((argc!=3&&argc!=4)||!render(argv[1],one,portal,&beforeA)||!render(argv[2],two,portal,&beforeB))return 2;
     if(portal){
-        unsigned old=portal==1?31u:31u<<5, changed=portal==1?31u<<5:31u;
+        unsigned old=portal==2?31u<<5:31u, changed=portal==2?31u:31u<<5;
         if(beforeA!=beforeB||beforeA==one[0]||beforeB==two[0]||
                 (one[0]&0xFFFFFF)!=(mColorFrom555(old)&0xFFFFFF)||
                 (two[0]&0xFFFFFF)!=(mColorFrom555(changed)&0xFFFFFF)){

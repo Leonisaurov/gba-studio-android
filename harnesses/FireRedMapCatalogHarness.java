@@ -243,6 +243,19 @@ public final class FireRedMapCatalogHarness {
         var source=decode(p,ONE);
         var opened=decode(p,TWO);
         check(from.warps(catalog.get(2),opened).isEmpty(),"cannot issue a warp from another map");
+        var reported=from.outgoingWarps(catalog.get(1),source);
+        var statuses=reported.stream().map(row->row.status).toList();
+        var S=RomMapNavigation.WarpStatus.INDEXED;
+        check(statuses.equals(List.of(S,RomMapNavigation.WarpStatus.DYNAMIC,
+                RomMapNavigation.WarpStatus.SLOT_NOT_INDEXED,RomMapNavigation.WarpStatus.SOURCE_UNCONFIRMED,
+                RomMapNavigation.WarpStatus.MAP_NOT_INDEXED,S)),"all source slots retain distinct diagnostic reasons");
+        for(int i=0;i<reported.size();i++)check(reported.get(i).sourceSlot==i,"source slot identity");
+        check(reported.get(0).label().contains("se verifica al abrir")&&reported.get(1).label().contains("dinámico"),
+                "indexed reference does not claim a confirmed landing");
+        var filtered=TileRectangle.inside(source.width,source.height,1,2,1,2);
+        check(reported.stream().filter(row->row.inside(filtered)).count()==2,"stacked output retained at one cell");
+        check(from.outgoingWarps(catalog.get(2),opened).isEmpty(),"report belongs to active source map");
+        System.out.println("STUDIO_STATIC_WARP_DIAGNOSTIC_STATUS_SLOT_AND_RECTANGLE_OK");
         var choices=from.warps(catalog.get(1),source);
         check(choices.size()==2,"only valid static source/destination references");
         var outbound=choices.get(0);

@@ -26,9 +26,15 @@ public final class StudioRomPortalsHarness {
         eastDoor.setWidth(48);eastDoor.setHeight(48);eastDoor.setSpritePixels("0".repeat(64));
         a.getObjects().add(eastDoor);
         a.getEvents().add(new GameEvent(null,GameEvent.Trigger.INTERACT,GameEvent.Action.GO_TO_SCENE,eastDoor.getId(),c.getId(),""));
+        var redTile=GameTile.create("Rojo");redTile.setColor("#FF0000");redTile.setFriction(0);
+        var greenTile=GameTile.create("Verde");greenTile.setColor("#00FF00");greenTile.setFriction(0);
+        project.getTiles().add(redTile);project.getTiles().add(greenTile);
+        a.setTileAt(9,10,1);
+        a.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"SELECT","","A0"));
         byte[] rom=new GbaRomExporter().exportProject(project);
         Path root=Path.of(args[0]),base=Files.write(root.resolve("origin.gba"),rom), patch=root.resolve("portal.bps");
-        var source=StudioRomTerrain.open(base.toFile()).inspectPortals();
+        var terrain=StudioRomTerrain.open(base.toFile());
+        var source=terrain.inspectPortals();
         require(source.portals().size()==2,"exact number of fixed portals");
         var portal=source.portals().get(0);
         require(portal.scene==0&&portal.object==1&&portal.x==16&&portal.y==16&&portal.destination==1,"record is typed");
@@ -61,6 +67,18 @@ public final class StudioRomPortalsHarness {
         require(Arrays.equals(rom,Files.readAllBytes(base)),"immutable base");
         var updated=StudioRomTerrain.open(target.toFile()).inspectPortals().portals();
         require(updated.get(0).destination==2&&updated.get(1).destination==1,"reopen both patched routes");
+        var tiles=terrain.newDraft();var area=terrain.scenes().get(0);
+        tiles.add(area,TileRectangle.inside(area.width,area.height,9,10,9,10),2);
+        var texts=terrain.inspectDialogues();var captions=texts.draft();
+        captions.add(texts.plan(texts.lines().get(0),"A1"));
+        draft.set(portal,2);draft.set(east,1);
+        Path full=root.resolve("three-types.bps"), fullRom=root.resolve("three-types.gba");
+        terrain.preparePatch(tiles,captions,draft).export(full.toFile());
+        BpsPatch.apply(base.toFile(),full.toFile(),fullRom.toFile());
+        var readback=StudioRomTerrain.open(fullRom.toFile());
+        require(readback.scenes().get(0).tile(9,10)==2&&readback.inspectDialogues().lines().get(0).original.equals("A1")
+            &&readback.inspectPortals().portals().get(0).destination==2&&readback.inspectPortals().portals().get(1).destination==1,
+            "all three types present in the interactive portal witness");
         var fixed=Files.readAllBytes(patch);
         refuse(()->edit.export(base.toFile()),"cannot overwrite base");
         byte[] ambiguous=rom.clone();ambiguous[record]=(byte)255;ambiguous[record+1]=(byte)255;

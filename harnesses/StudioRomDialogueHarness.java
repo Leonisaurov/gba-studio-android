@@ -16,10 +16,19 @@ public final class StudioRomDialogueHarness {
         project.getTiles().add(red);project.getTiles().add(green);
         room.setTileAt(2,4,1);room.setTileAt(3,4,1);
         room.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SHOW_TEXT,"","","A0"));
-        var gate=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","LUEGO");
+        var gate=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"SELECT","","LUEGO");
         gate.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
         room.getEvents().add(gate);
         room.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SAVE_GAME,"START","",""));
+        var first=new GameScene("first","Destino original","#FF0000");
+        var secondScene=new GameScene("second","Destino nuevo","#00FF00");
+        project.getScenes().add(first);project.getScenes().add(secondScene);
+        for(var scene:java.util.List.of(room,first,secondScene))
+            scene.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+        var portal=GameObject.create(GameObject.Kind.PORTAL,16,16);
+        portal.setWidth(48);portal.setHeight(48);portal.setSpritePixels("0".repeat(64));
+        room.getObjects().add(portal);
+        room.getEvents().add(new GameEvent(null,GameEvent.Trigger.INTERACT,GameEvent.Action.GO_TO_SCENE,portal.getId(),first.getId(),""));
         byte[] rom=new GbaRomExporter().exportProject(project);
         Path work=Path.of(args[0]),base=Files.write(work.resolve("origin.gba"),rom),patch=work.resolve("dialogue.bps");
         Path replay=work.resolve("replay.gba");
@@ -80,7 +89,13 @@ public final class StudioRomDialogueHarness {
         refuse(()->other.preparePatch(land,null),"foreign terrain, even same exact source bytes");
         refuse(()->other.preparePatch(null,draft),"foreign text, even same exact source bytes");
         refuse(()->terrain.preparePatch(null,null),"require at least one change");
-        land.undo();draft.restore(onStart);
+        var routes=terrain.inspectPortals();
+        var portalDraft=routes.newDraft();
+        require(portalDraft.set(routes.portals().get(0),2),"valid distinct destination");
+        refuse(()->other.preparePatch(null,null,portalDraft),"foreign portal draft despite identical bytes");
+        var trio=terrain.preparePatch(land,draft,portalDraft);
+        require(trio.cells==2&&trio.lines==2&&trio.portals==1&&trio.portalChanges().size()==1,"joint snapshot of all three types");
+        land.undo();draft.restore(onStart);portalDraft.undo();
         Path mixed=work.resolve("mixed.bps"), mixedRom=work.resolve("mixed.gba");
         joint.export(mixed.toFile());BpsPatch.apply(base.toFile(),mixed.toFile(),mixedRom.toFile());
         int header=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET;
@@ -89,6 +104,14 @@ public final class StudioRomDialogueHarness {
         var mixedExpected=guarded.clone();
         mixedExpected[grid+4*30+2]=mixedExpected[grid+4*30+3]=2;
         require(Arrays.equals(mixedExpected,Files.readAllBytes(mixedRom)),"mixed BPS exact terrain + text only");
+        Path full=work.resolve("three-types.bps"),fullRom=work.resolve("three-types.gba");
+        trio.export(full.toFile());BpsPatch.apply(base.toFile(),full.toFile(),fullRom.toFile());
+        var fullExpected=mixedExpected.clone();
+        fullExpected[header+GbaRomExporter.TRANSITIONS_OFFSET+2]=2;
+        require(Arrays.equals(fullExpected,Files.readAllBytes(fullRom)),"exact terrain, text and destination from frozen drafts");
+        require(StudioRomTerrain.open(fullRom.toFile()).inspectPortals().portals().get(0).destination==2,
+                "read back the new fixed destination");
+        refuse(()->trio.export(base.toFile()),"three types cannot replace the base");
         refuse(()->joint.export(base.toFile()),"combined export cannot replace the base");
         require(Arrays.equals(rom,Files.readAllBytes(base)),"mixed base remains exact");
         var stale=rom.clone();stale[at+17]='2';Files.write(base,stale);
@@ -103,6 +126,10 @@ public final class StudioRomDialogueHarness {
         refuse(()->joint.export(mixed.toFile()),"stale mixed base");
         require(Arrays.equals(keptMixed,Files.readAllBytes(mixed)),"stale combined draft preserves BPS");
         System.out.println("STUDIO_IMPORTED_ROM_TERRAIN_AND_DIALOGUE_ONE_EXACT_BPS_OK");
+        var keptFull=Files.readAllBytes(full);
+        refuse(()->trio.export(full.toFile()),"stale three-type base");
+        require(Arrays.equals(keptFull,Files.readAllBytes(full)),"stale base preserves three-type BPS");
+        System.out.println("STUDIO_THREE_TYPED_DRAFTS_ONE_EXACT_BPS_OK");
         var hidden=rom.clone();hidden[at+300]=1;Files.write(base,hidden);
         var less=StudioRomTerrain.open(base.toFile()).inspectDialogues();
         require(less.lines().size()==1&&less.lines().get(0).event==1,"unknown suffix refuses only that record");

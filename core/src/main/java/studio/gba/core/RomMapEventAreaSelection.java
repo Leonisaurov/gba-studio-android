@@ -23,6 +23,7 @@ public final class RomMapEventAreaSelection {
         this.incoming = List.copyOf(incoming);
     }
 
+    public boolean complete() { return phase == Phase.COMPLETE; }
     public boolean active() { return phase != Phase.INACTIVE; }
     public TileRectangle preview() { return preview; }
     public List<RomMapEventInspector.PlacedEvent> confirmedRows() { return confirmedRows; }

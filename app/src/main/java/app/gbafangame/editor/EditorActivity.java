@@ -300,32 +300,57 @@ public final class EditorActivity extends Activity {
     private boolean terrainCurrent(StudioRomTerrain terrain){
         return !closed&&!busy&&terrain!=null&&terrain==studioTerrain&&original!=null;
     }
-    private void reviewStudioPatch(StudioRomTerrain terrain,boolean fromMap){
+    private enum StudioPatchKind{
+        TERRAIN("terreno"),DIALOGUE("diálogos"),PORTALS("portales");
+        final String label;
+        StudioPatchKind(String label){this.label=label;}
+    }
+    private void reviewStudioPatch(StudioRomTerrain terrain,StudioPatchKind from){
         if(!terrainCurrent(terrain))return;
         StudioRomDialogue.Draft text=dialogueTerrain==terrain?dialogueDraft:null;
         StudioRomTerrain.Draft map=terrainDraft;
+        StudioRomPortals source=portalSource;
+        StudioRomPortals.Draft routes=portalDraft;
         try{
-            var patch=terrain.preparePatch(map,text);
-            if(patch.cells==0||patch.lines==0){
-                stagePatch(patch.cells>0?"terreno-studio.bps":"dialogos-studio.bps",patch::export);
-                return;
-            }
-            var single=terrain.preparePatch(fromMap?map:null,fromMap?null:text);
-            new AlertDialog.Builder(this).setTitle("Combinar cambios en un BPS")
-                    .setMessage(patch.cells+" casillas de terreno y "+patch.lines+" diálogos pendientes. La ROM base no se modifica.")
+            var patch=terrain.preparePatch(map,text,routes);
+            int types=(patch.cells>0?1:0)+(patch.lines>0?1:0)+(patch.portals>0?1:0);
+            boolean own=from==StudioPatchKind.TERRAIN?patch.cells>0:
+                    from==StudioPatchKind.DIALOGUE?patch.lines>0:patch.portals>0;
+            var single=own?terrain.preparePatch(from==StudioPatchKind.TERRAIN?map:null,
+                    from==StudioPatchKind.DIALOGUE?text:null,from==StudioPatchKind.PORTALS?routes:null):null;
+            String suffix=patch.cells>0?"terreno":patch.lines>0?"dialogos":"portales";
+            String file=types>1?"cambios-studio.bps":suffix+"-studio.bps";
+            StringBuilder summary=new StringBuilder();
+            if(patch.cells>0)summary.append(patch.cells).append(" casillas de terreno\n");
+            if(patch.lines>0)summary.append(patch.lines).append(" diálogos\n");
+            if(patch.portals>0)summary.append(patch.portals).append(" destinos de portales\n");
+            var details=patch.portalChanges();
+            for(int i=0;i<Math.min(5,details.size());i++)summary.append(details.get(i)).append('\n');
+            if(details.size()>5)summary.append("… y ").append(details.size()-5).append(" destinos más.\n");
+            summary.append("La ROM base no se modifica.");
+            var dialog=new AlertDialog.Builder(this).setTitle(types>1?"Combinar cambios en un BPS":"Revisar BPS")
+                    .setMessage(summary)
                     .setNegativeButton("Volver",(d,n)->{
                         if(!terrainCurrent(terrain))return;
-                        if(fromMap)chooseStudioTerrain();else chooseStudioDialogue();
-                    })
-                    .setNeutralButton(fromMap?"Solo terreno":"Solo diálogos",(d,n)->{
-                        if(terrainCurrent(terrain)&&map==terrainDraft&&text==dialogueDraft)
-                            stagePatch(fromMap?"terreno-studio.bps":"dialogos-studio.bps",single::export);
-                    })
-                    .setPositiveButton("Exportar juntos",(d,n)->{
-                        if(terrainCurrent(terrain)&&map==terrainDraft&&text==dialogueDraft)
-                            stagePatch("cambios-studio.bps",patch::export);
-                    }).show();
+                        switch(from){
+                            case TERRAIN:chooseStudioTerrain();break;
+                            case DIALOGUE:chooseStudioDialogue();break;
+                            case PORTALS:showStudioPortals(terrain,source,routes);break;
+                        }
+                    }).setPositiveButton(types>1?"Exportar juntos":"Exportar BPS",(d,n)->{
+                        if(reviewDraftsCurrent(terrain,map,text,source,routes))stagePatch(file,patch::export);
+                    });
+            if(types>1&&single!=null)dialog.setNeutralButton("Solo "+from.label,(d,n)->{
+                if(reviewDraftsCurrent(terrain,map,text,source,routes))
+                    stagePatch((from==StudioPatchKind.DIALOGUE?"dialogos":from.label)+"-studio.bps",single::export);
+            });
+            dialog.show();
         }catch(IOException denied){status.setText(denied.getMessage());}
+    }
+    private boolean reviewDraftsCurrent(StudioRomTerrain terrain,StudioRomTerrain.Draft map,
+            StudioRomDialogue.Draft text,StudioRomPortals source,StudioRomPortals.Draft routes){
+        return terrainCurrent(terrain)&&map==terrainDraft&&text==(dialogueTerrain==terrain?dialogueDraft:null)
+                &&source==portalSource&&routes==portalDraft;
     }
     private void chooseStudioPortal(StudioRomTerrain terrain){
         if(!terrainCurrent(terrain))return;
@@ -385,16 +410,7 @@ public final class EditorActivity extends Activity {
                     if(portalCurrent(terrain,source,draft)&&draft.undo())showStudioPortals(terrain,source,draft);
                 })
                 .setPositiveButton("Revisar BPS",(d,n)->{
-                    if(!portalCurrent(terrain,source,draft))return;
-                    try{
-                        var batch=draft.freeze();
-                        new AlertDialog.Builder(this).setTitle(batch.count()+" destinos en un BPS")
-                            .setItems(batch.changes().toArray(new String[0]),null)
-                            .setNegativeButton("Volver",(p,i)->showStudioPortals(terrain,source,draft))
-                            .setPositiveButton("Exportar BPS",(p,i)->{
-                                if(portalCurrent(terrain,source,draft))stagePatch("portales-studio.bps",batch::export);
-                            }).show();
-                    }catch(IOException denied){status.setText(denied.getMessage());}
+                    if(portalCurrent(terrain,source,draft))reviewStudioPatch(terrain,StudioPatchKind.PORTALS);
                 }).show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(draft.canUndo());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.count()>0);
@@ -429,7 +445,7 @@ public final class EditorActivity extends Activity {
             })
             .setPositiveButton("Exportar BPS",(d,i)->{
                 if(!terrainCurrent(terrain)||draft!=terrainDraft)return;
-                reviewStudioPatch(terrain,true);
+                reviewStudioPatch(terrain,StudioPatchKind.TERRAIN);
             }).create();
         panel.show();
         panel.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.count()>0);
@@ -547,7 +563,7 @@ public final class EditorActivity extends Activity {
                 .setNeutralButton("Deshacer",(d,n)->{draft.undo();showStudioDialogues(terrain,source,draft);})
                 .setPositiveButton("Exportar BPS",(d,n)->{
                     if(!terrainCurrent(terrain))return;
-                    if(draft==dialogueDraft)reviewStudioPatch(terrain,false);
+                    if(draft==dialogueDraft)reviewStudioPatch(terrain,StudioPatchKind.DIALOGUE);
                 }).create();
         panel.show();
         panel.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(draft.canUndo());
@@ -643,6 +659,8 @@ public final class EditorActivity extends Activity {
                     throw new IOException("La casilla de llegada no está confirmada.");
                 var sharedTerrain=navigation.layoutPeers();
                 var incoming=navigation.incomingWarps(view);
+                var outgoing=navigation.outgoingWarps(view);
+                var warps=navigation.warps(view);
                 var events=new studio.gba.core.RomMapEventInspector(view.structure);
                 runOnUiThread(()->{
                     if(closed||base!=original)return;
@@ -666,6 +684,7 @@ public final class EditorActivity extends Activity {
                         .setPositiveButton("Cerrar",null).create();
 
                     var selection=new studio.gba.core.RomMapEventAreaSelection(events,incoming);
+                    Button outgoingReport=new Button(this);
                     Button inspectArea=new Button(this);inspectArea.setText("Inspeccionar área");
                     Button areaEvents=new Button(this);areaEvents.setVisibility(View.GONE);
                     Button areaTerrain=new Button(this);areaTerrain.setVisibility(View.GONE);
@@ -676,6 +695,7 @@ public final class EditorActivity extends Activity {
                         areaEvents.setVisibility(View.GONE);
                         areaTerrain.setVisibility(View.GONE);
                         areaIncoming.setVisibility(View.GONE);
+                        outgoingReport.setText("Inspeccionar salidas ("+outgoing.size()+")");
                     };
                     inspectArea.setOnClickListener(v->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
@@ -761,6 +781,12 @@ public final class EditorActivity extends Activity {
                             int arrivals=selection.incomingRows().size();
                             areaIncoming.setVisibility(arrivals==0?View.GONE:View.VISIBLE);
                             if(arrivals>0)areaIncoming.setText("Ver accesos entrantes ("+arrivals+")");
+                            if(selection.preview()!=null&&selection.complete()){
+                                var rectangle=selection.preview();
+                                int departures=0;
+                                for(var row:outgoing)if(row.inside(rectangle))departures++;
+                                outgoingReport.setText("Inspeccionar salidas del área ("+departures+")");
+                            }
                             return;
                         }
                         if(selection.active())clearSelection.run();
@@ -806,7 +832,25 @@ public final class EditorActivity extends Activity {
                         });
                         body.addView(travel);
                     }
-                    List<RomMapNavigation.Warp> warps=navigation.warps(view);
+                    if(!outgoing.isEmpty()){
+                        outgoingReport.setText("Inspeccionar salidas ("+outgoing.size()+")");
+                        outgoingReport.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            var rectangle=selection.complete()?selection.preview():null;
+                            var rows=new java.util.ArrayList<String>();
+                            for(var row:outgoing)if(rectangle==null||row.inside(rectangle))rows.add(row.label());
+                            var dialog=new AlertDialog.Builder(this).setTitle("Salidas estáticas · Solo lectura")
+                                .setPositiveButton("Volver al mapa",null);
+                            if(rows.isEmpty())dialog.setMessage("Sin accesos salientes registrados en el área.");
+                            else dialog.setItems(rows.toArray(new String[0]),(picker,i2)->{
+                                if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                detail.setText(rows.get(i2));
+                                area.smoothScrollTo(0,0);
+                            });
+                            dialog.show();
+                        });
+                        body.addView(outgoingReport);
+                    }
                     if(!warps.isEmpty()){
                         Button follow=new Button(this);
                         follow.setText("Seguir un acceso ("+warps.size()+")");

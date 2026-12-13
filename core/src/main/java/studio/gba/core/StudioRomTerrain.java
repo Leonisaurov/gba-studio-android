@@ -79,7 +79,7 @@ public final class StudioRomTerrain {
     }
 
     public StudioRomPortals inspectPortals() throws IOException {
-        return StudioRomPortals.inspect(base,reference,scenes.size(),read(base,reference));
+        return StudioRomPortals.inspect(this,base,reference,scenes.size(),read(base,reference));
     }
 
     public List<Scene> scenes(){return scenes;}
@@ -107,29 +107,39 @@ public final class StudioRomTerrain {
 
     public Draft newDraft(){return new Draft();}
 
-    /** Freeze both drafts for one export; only the current admitted ROM may supply edits. */
     public Patch preparePatch(Draft terrain,StudioRomDialogue.Draft dialogue)throws IOException{
-        if(terrain!=null&&terrain.terrain()!=this||dialogue!=null&&dialogue.terrain()!=this)
+        return preparePatch(terrain,dialogue,null);
+    }
+
+    /** Freeze the three disjoint tables of the current admitted ROM for one export. */
+    public Patch preparePatch(Draft terrain,StudioRomDialogue.Draft dialogue,StudioRomPortals.Draft portals)throws IOException{
+        if(terrain!=null&&terrain.terrain()!=this||dialogue!=null&&dialogue.terrain()!=this
+                ||portals!=null&&portals.terrain()!=this)
             throw new IOException("No se pueden combinar borradores de ROM distintas.");
         Edit map=terrain==null||terrain.count()==0?null:terrain.prepare();
         StudioRomDialogue.Batch text=dialogue==null||dialogue.count()==0?null:dialogue.snapshot();
-        if(map==null&&text==null)throw new IOException("El borrador no tiene cambios.");
-        return new Patch(map,text);
+        StudioRomPortals.Batch routes=portals==null||portals.count()==0?null:portals.freeze();
+        if(map==null&&text==null&&routes==null)throw new IOException("El borrador no tiene cambios.");
+        return new Patch(map,text,routes);
     }
 
     public final class Patch {
         private final Edit terrain;
         private final StudioRomDialogue.Batch text;
-        public final int cells,lines;
-        private Patch(Edit terrain,StudioRomDialogue.Batch text){
-            this.terrain=terrain;this.text=text;
+        private final StudioRomPortals.Batch routes;
+        public final int cells,lines,portals;
+        private Patch(Edit terrain,StudioRomDialogue.Batch text,StudioRomPortals.Batch routes){
+            this.terrain=terrain;this.text=text;this.routes=routes;
             cells=terrain==null?0:terrain.changed;
             lines=text==null?0:text.count();
+            portals=routes==null?0:routes.count();
         }
+        public List<String> portalChanges(){return routes==null?List.of():routes.changes();}
         public void export(File destination)throws IOException{
             byte[] compiled=read(base,reference);
             if(terrain!=null)terrain.apply(compiled);
             if(text!=null)text.apply(compiled);
+            if(routes!=null)routes.apply(compiled);
             writeVerifiedPatch(base,reference,compiled,destination);
         }
     }

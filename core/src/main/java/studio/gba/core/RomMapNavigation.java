@@ -179,17 +179,73 @@ public final class RomMapNavigation {
     }
 
     List<Warp> warps(FireRedMapCatalog.Entry source, RomMapView structure) {
-        if (!sameMap(current, source)) return List.of();
         List<Warp> results = new ArrayList<>();
+        for (var row : outgoingWarps(source, structure)) if (row.reference != null)
+            results.add(row.reference);
+        return Collections.unmodifiableList(results);
+    }
+
+    public enum WarpStatus { SOURCE_UNCONFIRMED, DYNAMIC, INVALID_RECORD, MAP_NOT_INDEXED, SLOT_NOT_INDEXED, INDEXED }
+
+    public static final class OutgoingWarp {
+        public final int sourceSlot, x, y;
+        public final WarpStatus status;
+        private final RomMapView.Overlay overlay;
+        private final Warp reference;
+
+        private OutgoingWarp(int sourceSlot, RomMapView.Overlay overlay, WarpStatus status, Warp reference) {
+            this.sourceSlot = sourceSlot; this.overlay = overlay; this.status = status; this.reference = reference;
+            x = overlay.x; y = overlay.y;
+        }
+
+        public boolean inside(TileRectangle area) {
+            return area != null && x >= area.left && x <= area.right && y >= area.top && y <= area.bottom;
+        }
+
+        public String label() {
+            String source = "Acceso #" + sourceSlot + " (" + x + ", " + y + ")";
+            switch (status) {
+                case SOURCE_UNCONFIRMED: return source + " · Casilla de origen no confirmada";
+                case DYNAMIC: return source + " · Destino dinámico; no se puede seguir en este visor";
+                case MAP_NOT_INDEXED: return source + " · Mapa " + overlay.destinationMapGroup + " · "
+                        + overlay.destinationMapNumber + " fuera del catálogo";
+                case SLOT_NOT_INDEXED: return source + " · Acceso #" + overlay.destinationWarpId
+                        + " no registrado en el mapa " + overlay.destinationMapGroup + " · " + overlay.destinationMapNumber;
+                case INDEXED: return source + " → " + reference.target.label() + " · Acceso #" + reference.slot
+                        + "\nLa casilla de llegada se verifica al abrir el destino.";
+                default: return source + " · Registro de destino incompleto o inválido";
+            }
+        }
+    }
+
+    public List<OutgoingWarp> outgoingWarps(FireRedMapCatalog.MapView source) {
+        return outgoingWarps(source.entry, source.structure);
+    }
+
+    /** Preserve the table's original slots even for dynamic or unresolved records. */
+    List<OutgoingWarp> outgoingWarps(FireRedMapCatalog.Entry source, RomMapView structure) {
+        if (!sameMap(current, source)) return List.of();
+        List<OutgoingWarp> results = new ArrayList<>();
         for (var placed : new RomMapEventIndex(structure).entries) {
             var overlay = placed.overlay;
-            if (placed.location != RomMapEventIndex.Location.DEFINED_CELL
-                    || overlay.kind != RomMapView.OverlayKind.WARP) continue;
+            if (overlay.kind != RomMapView.OverlayKind.WARP) continue;
             Integer group = overlay.destinationMapGroup, map = overlay.destinationMapNumber, slot = overlay.destinationWarpId;
-            if (group == null || map == null || slot == null || group < 0 || group >= 255
-                    || map < 0 || map >= 255 || slot < 0 || slot >= 255) continue;
-            var target = catalog.get(id(group, map));
-            if (target != null && slot < target.warps) results.add(new Warp(this, target, overlay));
+            WarpStatus status;
+            Warp reference = null;
+            if (placed.location != RomMapEventIndex.Location.DEFINED_CELL) status = WarpStatus.SOURCE_UNCONFIRMED;
+            else if (group == null || map == null || slot == null || (group & ~255) != 0
+                    || (map & ~255) != 0 || (slot & ~255) != 0) status = WarpStatus.INVALID_RECORD;
+            else if (group == 255 || map == 255 || slot == 255) status = WarpStatus.DYNAMIC;
+            else {
+                var target = catalog.get(id(group, map));
+                if (target == null) status = WarpStatus.MAP_NOT_INDEXED;
+                else if (slot >= target.warps) status = WarpStatus.SLOT_NOT_INDEXED;
+                else {
+                    status = WarpStatus.INDEXED;
+                    reference = new Warp(this, target, overlay);
+                }
+            }
+            results.add(new OutgoingWarp(results.size(), overlay, status, reference));
         }
         return Collections.unmodifiableList(results);
     }
