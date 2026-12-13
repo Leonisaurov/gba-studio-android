@@ -3,11 +3,14 @@ package studio.gba.core;
 import app.gbafangame.editor.CompiledBpsExport;
 
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** Two test crossings and one protected exit on an authored landscape; no cartridge input. */
 final class TerrainImpactSample {
@@ -52,6 +55,35 @@ final class TerrainImpactSample {
     static final class AuthoredBps {
         private final byte[] base, target;
         private AuthoredBps(byte[] base,byte[] target){this.base=base;this.target=target;}
+
+        /** Keep the original synthetic base next to the BPS so it can actually be reapplied. */
+        byte[] bundle()throws IOException {
+            Path scratch=Files.createTempDirectory("studio-terrain-bundle-");
+            Path patch=scratch.resolve("terrain.bps");
+            try {
+                writeTo(patch);
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream(512);
+                try(ZipOutputStream out=new ZipOutputStream(bytes)){
+                    entry(out,"terreno-base.bin",base);
+                    entry(out,"terreno.bps",Files.readAllBytes(patch));
+                    entry(out,"LEEME.txt",("Muestra de GBA Studio; no contiene una ROM.\n"
+                            +"Aplica terreno.bps a terreno-base.bin; el resultado no es un juego ejecutable.\n")
+                            .getBytes(StandardCharsets.UTF_8));
+                }
+                return bytes.toByteArray();
+            } finally {
+                try { Files.deleteIfExists(patch); }
+                finally { Files.deleteIfExists(scratch); }
+            }
+        }
+
+        private static void entry(ZipOutputStream out,String name,byte[] content)throws IOException {
+            ZipEntry item=new ZipEntry(name);
+            item.setTime(0);
+            out.putNextEntry(item);
+            out.write(content);
+            out.closeEntry();
+        }
 
         CompiledBpsExport.Result writeTo(Path output)throws IOException {
             Path temp=Files.createTempDirectory("studio-authored-terrain-");

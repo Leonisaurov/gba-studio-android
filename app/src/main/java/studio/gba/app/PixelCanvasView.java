@@ -166,7 +166,8 @@ public final class PixelCanvasView extends View {
             canvas.drawRect(l,t,l+edge,t+edge,paint);
         }
         for (RomMapView.Overlay mark : romMap.overlays) {
-            if (!mark.inMap) continue;
+            if (!mark.inMap || mark.x < 0 || mark.x >= romMap.width
+                    || mark.y < 0 || mark.y >= romMap.height) continue;
             float x = viewport.logicalX((mark.x + .5f) * viewport.cellPixels);
             float y = viewport.logicalY((mark.y + .5f) * viewport.cellPixels);
             paint.setColor(mark.kind == RomMapView.OverlayKind.WARP ? 0xFFFFBE4A :

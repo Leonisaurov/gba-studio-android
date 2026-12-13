@@ -5,12 +5,12 @@ import java.util.Collections;
 import java.util.List;
 
 /** Read-only event inspector; source order and metadata are independent of the terrain image. */
-final class RomMapEventInspector {
+public final class RomMapEventInspector {
     final int width, height;
     private final RomMapView map;
     private final RomMapEventIndex index;
 
-    RomMapEventInspector(RomMapView map) {
+    public RomMapEventInspector(RomMapView map) {
         this.map = map;
         width = map.width;
         height = map.height;
@@ -42,21 +42,21 @@ final class RomMapEventInspector {
         return count == 0 ? "·" : String.valueOf(count);
     }
 
-    String cellLabel(int x, int y) {
+    public String cellLabel(int x, int y) {
         return "Casilla " + x + ", " + y + " · " + countLabel(index.at(x, y).size())
                 + (map.cell(x, y).defined ? "" : " · Terreno sin definir");
     }
 
-    List<String> details(int x, int y) {
+    public List<String> details(int x, int y) {
         map.cell(x, y); // Validate that this is a selectable map cell.
         return format(index.at(x, y), false);
     }
 
-    List<String> unresolved() {
+    public List<String> unresolved() {
         return format(index.unplaced, true);
     }
 
-    int unresolvedCount() {
+    public int unresolvedCount() {
         return index.unplaced.size();
     }
 
@@ -78,7 +78,12 @@ final class RomMapEventInspector {
                 case DISAGREES_WITH_MAP: status = " · Ubicación contradictoria"; break;
                 default: throw new AssertionError(entry.location);
             }
-            lines.add(kind(o.kind) + where + elevation + status);
+            String identifiers = o.localId == null ? "" : " · ID " + o.localId;
+            if (o.trigger != null) identifiers += " · Activador " + o.trigger;
+            if (o.destinationMapGroup != null && o.destinationMapNumber != null && o.destinationWarpId != null)
+                identifiers += " · Destino registrado " + o.destinationMapGroup + "/"
+                        + o.destinationMapNumber + " #" + o.destinationWarpId;
+            lines.add(kind(o.kind) + where + elevation + identifiers + status);
         }
         return Collections.unmodifiableList(lines);
     }

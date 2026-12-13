@@ -17,3 +17,8 @@ cambio, y que un bloqueo que corta la salida no cambia nada. El BPS se aplica
 a un mapa sintético no arrancable: la prueba comprueba los dos bytes que cambian,
 rechaza una base distinta y limpia los archivos temporales. No necesita una ROM
 comercial ni modifica una copia del juego.
+
+En **Muestra de terreno**, después de simular un cambio válido, **Exportar
+muestra (.zip)** prepara juntos `terreno-base.bin` y `terreno.bps`. La base
+es un mapa de laboratorio, no una ROM arrancable. El arnés abre el mismo
+ZIP que prepara la interfaz y reaplica su BPS a los bytes del archivo base.

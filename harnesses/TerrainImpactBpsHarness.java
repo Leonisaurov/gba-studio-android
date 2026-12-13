@@ -2,7 +2,10 @@ package studio.gba.core;
 
 import app.gbafangame.editor.BpsPatch;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -82,16 +85,35 @@ public final class TerrainImpactBpsHarness {
         unchanged(patch,raw);
         confirmed.writeTo(second);
         unchanged(second,raw); // Writing the already confirmed action is detached from later editor changes.
+        byte[] archive=confirmed.bundle(); // The complete picker payload uses the same frozen draft.
+        check(archive.length<1024,"bounded sample archive");
+        try(ZipInputStream zip=new ZipInputStream(new ByteArrayInputStream(archive))){
+            check(zip.getNextEntry().getName().equals("terreno-base.bin"),"original base packaged first");
+            byte[] zipBase=zip.readAllBytes();
+            check(Arrays.equals(zipBase,source),"archive contains base, not modified target");
+            check(zip.getNextEntry().getName().equals("terreno.bps"),"BPS packaged separately");
+            byte[] zipPatch=zip.readAllBytes();
+            check(Arrays.equals(zipPatch,raw),"same offline BPS bytes");
+            check(zip.getNextEntry().getName().equals("LEEME.txt"),"instructions included");
+            check(new String(zip.readAllBytes(),StandardCharsets.UTF_8).contains("no contiene una ROM"),
+                "not advertised as a retail cartridge");
+            check(zip.getNextEntry()==null,"no extra files in shareable sample");
+            Files.write(base,zipBase);
+            Files.write(second,zipPatch);
+            BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
+            unchanged(replay,target);
+        }
         try(var entries=Files.list(dir)){
             check(entries.map(p->p.getFileName().toString()).sorted().toList()
                 .equals(List.of("broken.bps","replayed.bin","sample.bin","sample.bps","second.bps","wrong.bin")),
                 "nothing partially written or left staged");
         }
         try(var entries=Files.list(Path.of(System.getProperty("java.io.tmpdir")))){
-            check(entries.noneMatch(p->p.getFileName().toString().startsWith("studio-authored-terrain-")),
+            check(entries.noneMatch(p->p.getFileName().toString().startsWith("studio-authored-terrain-")||p.getFileName().toString().startsWith("studio-terrain-bundle-")),
                 "all private generated source/target fixtures cleaned up");
         }
         System.out.println("STUDIO_AUTHORED_TERRAIN_BATCH_BPS_REPLAY_AND_REFUSALS_OK");
+        System.out.println("STUDIO_AUTHORED_TERRAIN_SAF_BUNDLE_PAYLOAD_REPLAYS_HOST_OK");
     }
 
     interface Step { void run()throws IOException; }

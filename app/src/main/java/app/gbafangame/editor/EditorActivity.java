@@ -36,8 +36,10 @@ import java.util.concurrent.Executors;
 
 public final class EditorActivity extends Activity {
     public static final String EXTRA_DIALOGUE_SAMPLE="studio.gba.editor.DIALOGUE_SAMPLE";
-    private static final int OPEN=10, SAVE=11, SAVE_DIALOGUE_SAMPLE=12;
-    private byte[] pendingDialogueSample;
+    private static final int OPEN=10, SAVE=11, SAVE_LAB_SAMPLE=12;
+    private byte[] pendingLabSample;
+    private boolean sampleExportBusy;
+    private boolean terrainArchive;
     private TextView dialogueStatus;
     private static final long ROM_LIMIT=32L*1024*1024;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -138,9 +140,10 @@ public final class EditorActivity extends Activity {
     }
     private void showTerrainSample(){
         ScrollView container=new ScrollView(this);
-        container.addView(new studio.gba.core.TerrainImpactSamplePanel(this));
-        new AlertDialog.Builder(this).setTitle("Impacto en las rutas de suelo")
-                .setView(container).setPositiveButton("Cerrar",null).show();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Impacto en las rutas de suelo")
+                .setView(container).setPositiveButton("Cerrar",null).create();
+        container.addView(new studio.gba.core.TerrainImpactSamplePanel(this,source->prepareTerrainArchive(source,dialog)));
+        dialog.show();
     }
     private void showEventSample(){
         ScrollView container=new ScrollView(this);
@@ -148,21 +151,43 @@ public final class EditorActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Eventos del mapa de muestra")
                 .setView(container).setPositiveButton("Cerrar",null).show();
     }
-    private void offerDialogueSample(byte[] patch){
-        if(closed||dialogueStatus==null||pendingDialogueSample!=null)return;
-        pendingDialogueSample=patch.clone();
-        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
-                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Studio-Dialogos-Muestra.bps");
+    private void prepareTerrainArchive(studio.gba.core.TerrainImpactSamplePanel.Bundle build,AlertDialog owner){
+        if(closed||dialogueStatus==null||sampleExportBusy||pendingLabSample!=null||!owner.isShowing())return;
+        sampleExportBusy=true;
+        worker.execute(()->{
+            try{
+                byte[] zip=build.build();
+                runOnUiThread(()->{
+                    sampleExportBusy=false;
+                    if(owner.isShowing())offerLabExport(zip,true);
+                });
+            }catch(IOException|SecurityException problem){
+                runOnUiThread(()->{
+                    sampleExportBusy=false;
+                    if(!closed&&owner.isShowing())dialogueStatus.setText(error("No se pudo preparar la muestra",problem));
+                });
+            }
+        });
+    }
+    private void offerDialogueSample(byte[] patch){offerLabExport(patch,false);}
+    private void offerLabExport(byte[] bytes,boolean isTerrain){
+        if(closed||dialogueStatus==null||sampleExportBusy||pendingLabSample!=null)return;
+        pendingLabSample=bytes.clone();
+        terrainArchive=isTerrain;
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(isTerrain?"application/zip":"application/octet-stream")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,isTerrain?
+                        "Studio-Terreno-Muestra.zip":"Studio-Dialogos-Muestra.bps");
         try{
-            startActivityForResult(intent,SAVE_DIALOGUE_SAMPLE);
+            startActivityForResult(intent,SAVE_LAB_SAMPLE);
         }catch(android.content.ActivityNotFoundException unavailable){
-            pendingDialogueSample=null;
+            pendingLabSample=null;
             dialogueStatus.setText("No hay un selector de archivos disponible.");
         }
     }
-    private void finishDialogueSample(int outcome,Uri destination){
-        byte[] patch=pendingDialogueSample;
-        pendingDialogueSample=null;
+    private void finishLabSample(int outcome,Uri destination){
+        byte[] patch=pendingLabSample;
+        boolean isTerrain=terrainArchive;
+        pendingLabSample=null;
         if(closed||dialogueStatus==null||patch==null)return;
         if(outcome!=RESULT_OK||destination==null){
             dialogueStatus.setText("Guardado cancelado.");
@@ -172,24 +197,29 @@ public final class EditorActivity extends Activity {
             dialogueStatus.setText("El destino del parche no es válido.");
             return;
         }
-        dialogueStatus.setText("Guardando parche de muestra…");
+        dialogueStatus.setText(isTerrain?"Guardando ZIP de muestra…":"Guardando parche de muestra…");
+        sampleExportBusy=true;
         worker.execute(()->{
             String message;
             try(OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
                 if(out==null)throw new IOException("el destino no está disponible");
                 out.write(patch);
-                message="Parche de muestra guardado. No se modificó una ROM.";
+                message=isTerrain?"Guardados la base de muestra y el BPS. No se modificó una ROM."
+                        :"Parche de muestra guardado. No se modificó una ROM.";
             }catch(IOException|SecurityException problem){
                 message=error("No se guardó el parche de muestra",problem);
             }
             final String result=message;
-            runOnUiThread(()->{if(!closed)dialogueStatus.setText(result);});
+            runOnUiThread(()->{
+                sampleExportBusy=false;
+                if(!closed)dialogueStatus.setText(result);
+            });
         });
     }
     @Override public void onActivityResult(int request,int outcome,Intent data){
         super.onActivityResult(request,outcome,data);
         Uri uri=data==null?null:data.getData();
-        if(request==SAVE_DIALOGUE_SAMPLE){finishDialogueSample(outcome,uri);return;}
+        if(request==SAVE_LAB_SAMPLE){finishLabSample(outcome,uri);return;}
         if(request==OPEN && outcome==RESULT_OK && uri!=null && !busy){openRom(uri);return;}
         if(request!=SAVE || pendingPatch==null)return;
         File file=pendingPatch; pendingPatch=null;
@@ -286,6 +316,7 @@ public final class EditorActivity extends Activity {
         worker.execute(()->{
             try {
                 FireRedMapCatalog.MapView view=FireRedMapCatalog.open(base,chosen.group,chosen.map);
+                var events=new studio.gba.core.RomMapEventInspector(view.structure);
                 runOnUiThread(()->{
                     if(closed||base!=original)return;
                     controls(false);
@@ -297,12 +328,33 @@ public final class EditorActivity extends Activity {
                     TextView detail=text(e.objects+" objetos · "+e.warps+" accesos · "
                         +(e.coordinateEvents+e.backgroundEvents)+" eventos",13);
                     detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                    body.addView(detail);
                     PixelCanvasView canvas=new PixelCanvasView(this);
-                    canvas.setRomMap(view.structure,null,cell->detail.setText(
-                        "Celda "+cell.x+", "+cell.y+" · Metatile "+cell.metatileId+
-                        " · Altura "+cell.elevation+" · Colisión "+cell.collision));
+                    canvas.setRomMap(view.structure,null,cell->{
+                        List<String> localEvents=events.details(cell.x,cell.y);
+                        detail.setText(events.cellLabel(cell.x,cell.y)+"\nMetatile "+cell.metatileId+
+                            " · Altura "+cell.elevation+" · Colisión "+cell.collision+
+                            (localEvents.isEmpty()?"":"\n• "+String.join("\n• ",localEvents)));
+                    });
                     body.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
+                    body.addView(detail);
+                    if(events.unresolvedCount()>0){
+                        Button unresolved=new Button(this);
+                        unresolved.setText("Eventos sin ubicación confirmada ("+events.unresolvedCount()+")");
+                        unresolved.setOnClickListener(v->{
+                            if(closed||base!=original)return;
+                            ScrollView list=new ScrollView(this);
+                            TextView rows=new TextView(this);
+                            rows.setText("• "+String.join("\n• ",events.unresolved()));
+                            rows.setPadding(dp(16),dp(8),dp(16),dp(8));
+                            // Dialog appearance is theme-provided; unlike the map surface,
+                            // its background need not be dark.
+                            rows.setTextAppearance(android.R.style.TextAppearance_Material_Body1);
+                            list.addView(rows);
+                            new AlertDialog.Builder(this).setTitle("Ubicaciones sin confirmar")
+                                .setView(list).setPositiveButton("Volver al mapa",null).show();
+                        });
+                        body.addView(unresolved);
+                    }
                     ScrollView area=new ScrollView(this);
                     area.addView(body);
                     new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
@@ -515,7 +567,7 @@ public final class EditorActivity extends Activity {
     }
     private static void drop(File file){if(file!=null)file.delete();}
     @Override public void onDestroy(){
-        pendingDialogueSample=null;
+        pendingLabSample=null;
         closed=true;
         final File base=original,patch=pendingPatch;
         worker.execute(()->{drop(base);drop(patch);});

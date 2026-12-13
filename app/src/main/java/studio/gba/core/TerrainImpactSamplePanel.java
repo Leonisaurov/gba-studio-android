@@ -5,20 +5,23 @@ import android.graphics.Typeface;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.IOException;
+import java.util.function.Consumer;
 
-/** Authored terrain test hosted by Studio's existing lab; all simulated edits remain in memory. */
+/** Authored terrain lab. Export is optional and never takes a cartridge. */
 public final class TerrainImpactSamplePanel extends LinearLayout {
     private final TerrainImpactSample sample=new TerrainImpactSample();
     private final TextView map, feedback;
-    private final Button simulate, undo;
+    private final Button simulate, undo, export;
+    public interface Bundle {byte[] build()throws IOException;}
 
-    public TerrainImpactSamplePanel(Context context){
+    public TerrainImpactSamplePanel(Context context,Consumer<Bundle> onExport){
         super(context);
         setOrientation(VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         setPadding(pad,pad,pad,pad);
         var intro=new TextView(context);
-        intro.setText("Prueba cambios de una o varias casillas. No se abre una ROM ni se guardan cambios.");
+        intro.setText("Prueba cambios de terreno. Puedes exportar la base de muestra y su BPS, sin abrir una ROM.");
         addView(intro);
 
         map=new TextView(context);
@@ -58,6 +61,15 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         undo=button("Deshacer simulación",()->{sample.undo();refresh();});
         addView(undo);
         addView(button("Quitar selección",()->{sample.clear();refresh();}));
+        export=button("Exportar muestra (.zip)",()->{
+            try{
+                var snapshot=sample.prepareAuthoredBps();
+                onExport.accept(snapshot::bundle);
+            }catch(IOException problem){
+                refresh("No hay cambios de muestra para exportar.");
+            }
+        });
+        addView(export);
         refresh();
     }
 
@@ -84,5 +96,6 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         feedback.setText(details);
         simulate.setEnabled(sample.canSimulate());
         undo.setEnabled(sample.hasSimulation());
+        export.setEnabled(sample.hasSimulation());
     }
 }

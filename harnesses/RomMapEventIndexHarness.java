@@ -54,6 +54,23 @@ public final class RomMapEventIndexHarness {
         System.out.println("STUDIO_AUTHORED_EVENT_INSPECTOR_LABELS_STACKS_AND_STATUS_OK");
     }
 
+    private static void authoredMetadata() {
+        var warp = new RomMapView.Overlay(WARP, 0, 0, true, 1, null, null, null, 4, 2, 0, null, null);
+        var trigger = new RomMapView.Overlay(COORDINATE, 0, 0, true, 2, null, null, null,
+                null, null, null, 9, null);
+        var npc = new RomMapView.Overlay(OBJECT, 0, 0, true, 3, 7, 2, null, null, null, null, null, null);
+        var incomplete = new RomMapView.Overlay(WARP, 1, 0, true, 1, null, null, null, 4, null, 0,
+                null, null);
+        var inspector = new RomMapEventInspector(new RomMapView("Metadata fixture", 1, 1, null,
+                List.of(new RomMapView.Cell(0, 0, 0x1001)), List.of(warp, trigger, npc, incomplete)));
+        check(inspector.details(0, 0).equals(List.of(
+                "Acceso · Altura 1 · Destino registrado 4/2 #0",
+                "Disparador · Altura 2 · Activador 9",
+                "Objeto · Altura 3 · ID 7")));
+        check(inspector.unresolved().equals(List.of("Acceso · 1, 0 · Altura 1 · Ubicación contradictoria")));
+        System.out.println("STUDIO_MAP_EVENT_METADATA_CONSERVATIVE_LABELS_OK");
+    }
+
     public static void main(String[] args) {
         List<RomMapView.Cell> cells = new ArrayList<>();
         for (int y = 0; y < 3; y++) for (int x = 0; x < 4; x++)
@@ -91,5 +108,6 @@ public final class RomMapEventIndexHarness {
         check(empty.entries.isEmpty() && empty.unplaced.isEmpty() && empty.at(0, 0).isEmpty());
         System.out.println("STUDIO_AUTHORED_EVENT_INDEX_STACKED_UNDEFINED_OUTSIDE_IMMUTABLE_OK");
         authoredInspector();
+        authoredMetadata();
     }
 }
