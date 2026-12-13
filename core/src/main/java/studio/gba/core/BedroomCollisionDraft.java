@@ -45,6 +45,14 @@ public final class BedroomCollisionDraft {
         if(canBlock())stage(Collections.singletonList(selected));
     }
 
+    Feedback batchImpact(List<RomMapView.Cell> cells) {
+        if(policy==null)return Feedback.readOnly();
+        if(cells==null||cells.isEmpty())return Feedback.noSelection();
+        List<RomMapView.Cell> combined=new ArrayList<>(pending);
+        combined.addAll(cells);
+        return Feedback.from(policy.inspect(combined));
+    }
+
     // Validate the entire operation, including the edits staged before it.
     // A rejected batch must not change either pending cells or the undo stack.
     Feedback blockBatch(List<RomMapView.Cell> cells) {
@@ -52,11 +60,9 @@ public final class BedroomCollisionDraft {
         if(cells==null||cells.isEmpty())
             return Feedback.from(policy.inspect(Collections.emptyList()));
         List<RomMapView.Cell> batch=new ArrayList<>(cells);
-        List<RomMapView.Cell> combined=new ArrayList<>(pending);
-        combined.addAll(batch);
-        MapCollisionPolicy.Impact impact=policy.inspect(combined);
-        if(impact.kind==MapCollisionPolicy.ImpactKind.PRESERVED)stage(batch);
-        return Feedback.from(impact);
+        Feedback impact=batchImpact(batch);
+        if(impact.kind==Feedback.Kind.STRUCTURE_PRESERVED)stage(batch);
+        return impact;
     }
 
     private void stage(List<RomMapView.Cell> batch) {

@@ -337,6 +337,42 @@ public final class EditorActivity extends Activity {
                     });
                     body.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
                     body.addView(detail);
+                    ScrollView area=new ScrollView(this);
+                    area.addView(body);
+                    AlertDialog mapDialog=new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
+                        .setPositiveButton("Cerrar",null).create();
+                    RomMapView.OverlayKind[] types={RomMapView.OverlayKind.OBJECT, RomMapView.OverlayKind.WARP,
+                        RomMapView.OverlayKind.COORDINATE, RomMapView.OverlayKind.BACKGROUND};
+                    String[] names={"Objetos", "Accesos", "Disparadores", "Eventos de fondo"};
+                    List<String> labels=new ArrayList<>();
+                    List<List<studio.gba.core.RomMapEventInspector.PlacedEvent>> groups=new ArrayList<>();
+                    for(int i=0;i<types.length;i++){
+                        var rows=events.placed(types[i]);
+                        if(rows.isEmpty())continue;
+                        labels.add(names[i]+" ("+rows.size()+")");
+                        groups.add(rows);
+                    }
+                    if(!groups.isEmpty()){
+                        Button locate=new Button(this);
+                        locate.setText("Localizar evento…");
+                        locate.setOnClickListener(v->{
+                            if(closed||base!=original||!mapDialog.isShowing())return;
+                            new AlertDialog.Builder(this).setTitle("Tipo de evento")
+                                .setItems(labels.toArray(new String[0]),(typesDialog,which)->{
+                                    if(closed||base!=original||!mapDialog.isShowing())return;
+                                    var group=groups.get(which);
+                                    String[] rows=new String[group.size()];
+                                    for(int i=0;i<rows.length;i++)rows[i]=group.get(i).label;
+                                    new AlertDialog.Builder(this).setTitle(labels.get(which))
+                                        .setItems(rows,(eventDialog,row)->{
+                                            if(closed||base!=original||!mapDialog.isShowing())return;
+                                            var target=group.get(row);
+                                            if(canvas.focusRomCell(target.x,target.y))area.smoothScrollTo(0,0);
+                                        }).setNegativeButton("Volver al mapa",null).show();
+                                }).setNegativeButton("Cancelar",null).show();
+                        });
+                        body.addView(locate);
+                    }
                     if(events.unresolvedCount()>0){
                         Button unresolved=new Button(this);
                         unresolved.setText("Eventos sin ubicación confirmada ("+events.unresolvedCount()+")");
@@ -355,10 +391,7 @@ public final class EditorActivity extends Activity {
                         });
                         body.addView(unresolved);
                     }
-                    ScrollView area=new ScrollView(this);
-                    area.addView(body);
-                    new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
-                        .setPositiveButton("Cerrar",null).show();
+                    mapDialog.show();
                 });
             } catch (IOException problem) {
                 mapCatalogError(base,problem);

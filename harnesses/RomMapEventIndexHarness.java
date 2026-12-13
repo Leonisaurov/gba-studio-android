@@ -43,6 +43,14 @@ public final class RomMapEventIndexHarness {
                 "Evento de fondo · 3, 1 · Altura no indicada · Terreno sin definir",
                 "Objeto · -1, 2 · Altura 1 · Fuera del mapa",
                 "Acceso · 1, 2 · Altura 1 · Ubicación contradictoria")));
+        var access = inspector.placed(WARP);
+        check(access.size() == 1);
+        check(access.get(0).x == 1 && access.get(0).y == 2);
+        check(access.get(0).label.equals("Acceso · 1, 2 · Altura 1"));
+        check(inspector.placed(COORDINATE).get(0).label.equals("Disparador · 1, 2 · Altura 2"));
+        check(inspector.placed(BACKGROUND).isEmpty() && inspector.placed(OBJECT).isEmpty());
+        immutable(access);
+        System.out.println("STUDIO_MAP_EVENT_PICKER_FILTERS_UNRESOLVED_AND_KEEPS_STACKS_OK");
         immutable(inspector.details(1, 2));
         immutable(inspector.unresolved());
         try {
@@ -59,14 +67,20 @@ public final class RomMapEventIndexHarness {
         var trigger = new RomMapView.Overlay(COORDINATE, 0, 0, true, 2, null, null, null,
                 null, null, null, 9, null);
         var npc = new RomMapView.Overlay(OBJECT, 0, 0, true, 3, 7, 2, null, null, null, null, null, null);
+        var secondWarp = new RomMapView.Overlay(WARP, 0, 0, true, 4, null, null, null, 3, 5, 2, null, null);
         var incomplete = new RomMapView.Overlay(WARP, 1, 0, true, 1, null, null, null, 4, null, 0,
                 null, null);
         var inspector = new RomMapEventInspector(new RomMapView("Metadata fixture", 1, 1, null,
-                List.of(new RomMapView.Cell(0, 0, 0x1001)), List.of(warp, trigger, npc, incomplete)));
+                List.of(new RomMapView.Cell(0, 0, 0x1001)), List.of(warp, trigger, npc, secondWarp, incomplete)));
         check(inspector.details(0, 0).equals(List.of(
                 "Acceso · Altura 1 · Destino registrado 4/2 #0",
                 "Disparador · Altura 2 · Activador 9",
-                "Objeto · Altura 3 · ID 7")));
+                "Objeto · Altura 3 · ID 7",
+                "Acceso · Altura 4 · Destino registrado 3/5 #2")));
+        var access = inspector.placed(WARP);
+        check(access.size() == 2);
+        check(access.get(0).label.equals("Acceso · 0, 0 · Altura 1 · Destino registrado 4/2 #0"));
+        check(access.get(1).label.equals("Acceso · 0, 0 · Altura 4 · Destino registrado 3/5 #2"));
         check(inspector.unresolved().equals(List.of("Acceso · 1, 0 · Altura 1 · Ubicación contradictoria")));
         System.out.println("STUDIO_MAP_EVENT_METADATA_CONSERVATIVE_LABELS_OK");
     }

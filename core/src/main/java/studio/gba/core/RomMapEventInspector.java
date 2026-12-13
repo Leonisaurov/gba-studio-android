@@ -52,6 +52,29 @@ public final class RomMapEventInspector {
         return format(index.at(x, y), false);
     }
 
+    public static final class PlacedEvent {
+        public final int x, y;
+        public final String label;
+
+        private PlacedEvent(int x, int y, String label) {
+            this.x = x;
+            this.y = y;
+            this.label = label;
+        }
+    }
+
+    /** Only confirmed terrain and coordinates can be picked from this list. */
+    public List<PlacedEvent> placed(RomMapView.OverlayKind type) {
+        List<PlacedEvent> rows = new ArrayList<>();
+        for (RomMapEventIndex.Entry entry : index.entries) {
+            RomMapView.Overlay overlay = entry.overlay;
+            if (entry.location == RomMapEventIndex.Location.DEFINED_CELL && overlay.kind == type) {
+                rows.add(new PlacedEvent(overlay.x, overlay.y, format(entry, true)));
+            }
+        }
+        return Collections.unmodifiableList(rows);
+    }
+
     public List<String> unresolved() {
         return format(index.unplaced, true);
     }
@@ -66,26 +89,28 @@ public final class RomMapEventInspector {
 
     private static List<String> format(List<RomMapEventIndex.Entry> entries, boolean includeCoordinates) {
         List<String> lines = new ArrayList<>();
-        for (RomMapEventIndex.Entry entry : entries) {
-            RomMapView.Overlay o = entry.overlay;
-            String where = includeCoordinates ? " · " + o.x + ", " + o.y : "";
-            String elevation = o.elevation == null ? " · Altura no indicada" : " · Altura " + o.elevation;
-            String status;
-            switch (entry.location) {
-                case DEFINED_CELL: status = ""; break;
-                case UNDEFINED_CELL: status = " · Terreno sin definir"; break;
-                case OUTSIDE_LAYOUT: status = " · Fuera del mapa"; break;
-                case DISAGREES_WITH_MAP: status = " · Ubicación contradictoria"; break;
-                default: throw new AssertionError(entry.location);
-            }
-            String identifiers = o.localId == null ? "" : " · ID " + o.localId;
-            if (o.trigger != null) identifiers += " · Activador " + o.trigger;
-            if (o.destinationMapGroup != null && o.destinationMapNumber != null && o.destinationWarpId != null)
-                identifiers += " · Destino registrado " + o.destinationMapGroup + "/"
-                        + o.destinationMapNumber + " #" + o.destinationWarpId;
-            lines.add(kind(o.kind) + where + elevation + identifiers + status);
-        }
+        for (RomMapEventIndex.Entry entry : entries) lines.add(format(entry, includeCoordinates));
         return Collections.unmodifiableList(lines);
+    }
+
+    private static String format(RomMapEventIndex.Entry entry, boolean includeCoordinates) {
+        RomMapView.Overlay o = entry.overlay;
+        String where = includeCoordinates ? " · " + o.x + ", " + o.y : "";
+        String elevation = o.elevation == null ? " · Altura no indicada" : " · Altura " + o.elevation;
+        String status;
+        switch (entry.location) {
+            case DEFINED_CELL: status = ""; break;
+            case UNDEFINED_CELL: status = " · Terreno sin definir"; break;
+            case OUTSIDE_LAYOUT: status = " · Fuera del mapa"; break;
+            case DISAGREES_WITH_MAP: status = " · Ubicación contradictoria"; break;
+            default: throw new AssertionError(entry.location);
+        }
+        String identifiers = o.localId == null ? "" : " · ID " + o.localId;
+        if (o.trigger != null) identifiers += " · Activador " + o.trigger;
+        if (o.destinationMapGroup != null && o.destinationMapNumber != null && o.destinationWarpId != null)
+            identifiers += " · Destino registrado " + o.destinationMapGroup + "/"
+                    + o.destinationMapNumber + " #" + o.destinationWarpId;
+        return kind(o.kind) + where + elevation + identifiers + status;
     }
 
     private static String kind(RomMapView.OverlayKind kind) {

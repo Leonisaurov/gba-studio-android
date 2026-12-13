@@ -11,7 +11,8 @@ import java.util.function.Consumer;
 /** Authored terrain lab. Export is optional and never takes a cartridge. */
 public final class TerrainImpactSamplePanel extends LinearLayout {
     private final TerrainImpactSample sample=new TerrainImpactSample();
-    private final TextView map, feedback;
+    private final TextView feedback;
+    private final Button[][] map;
     private final Button simulate, undo, export;
     public interface Bundle {byte[] build()throws IOException;}
 
@@ -21,13 +22,26 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         setPadding(pad,pad,pad,pad);
         var intro=new TextView(context);
-        intro.setText("Prueba cambios de terreno. Puedes exportar la base de muestra y su BPS, sin abrir una ROM.");
+        intro.setText("Toca casillas para marcarlas y simula el bloqueo en conjunto. La muestra no abre una ROM.");
         addView(intro);
 
-        map=new TextView(context);
-        map.setTypeface(Typeface.MONOSPACE);
-        map.setTextSize(18);
-        addView(map);
+        map=new Button[sample.height()][sample.width()];
+        for(int y=0;y<map.length;y++){
+            var tiles=new LinearLayout(context);
+            for(int x=0;x<map[y].length;x++){
+                final int column=x, row=y;
+                var tile=button("·",()->{sample.toggle(column,row);refresh();});
+                tile.setTypeface(Typeface.MONOSPACE);
+                tile.setTextSize(16);
+                tile.setMinWidth(0);
+                tile.setMinimumWidth(0);
+                tile.setPadding(0,0,0,0);
+                tile.setMinHeight(Math.round(44*getResources().getDisplayMetrics().density));
+                tiles.addView(tile,new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
+                map[y][x]=tile;
+            }
+            addView(tiles);
+        }
         var legend=new TextView(context);
         legend.setText("E Entrada   S Salida   + Acceso protegido\n◆ Selección   × Bloqueo simulado   ! Casilla aislada");
         addView(legend);
@@ -50,10 +64,12 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         addView(simulate);
         var examples=new LinearLayout(context);
         examples.addView(button("Bloquear franja",()->{
+            if(sample.markedCount()>0)sample.clear();
             var result=sample.simulateLowerStrip();
             refresh(batchResult(result));
         }),new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
         examples.addView(button("Bloquear ambos cruces",()->{
+            if(sample.markedCount()>0)sample.clear();
             var result=sample.simulateCrossingPair();
             refresh(batchResult(result));
         }),new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
@@ -80,6 +96,19 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         return button;
     }
 
+    private static String cellLabel(String glyph){
+        switch(glyph){
+            case "◆":return "seleccionada";
+            case "×":return "bloqueo simulado";
+            case "!":return "quedaría aislada";
+            case "■":return "pared";
+            case "S":return "salida";
+            case "+":return "acceso protegido";
+            case "E":return "entrada";
+            default:return "suelo";
+        }
+    }
+
     static String batchResult(BedroomCollisionDraft.Feedback result){
         return result.kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED
                 ? "Dos casillas bloqueadas. Puedes deshacerlas juntas."
@@ -91,9 +120,19 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
     }
 
     private void refresh(String details){
-        map.setText(sample.render());
-        map.setContentDescription("Mapa de muestra. "+details);
-        feedback.setText(details);
+        String[] rows=sample.render().split("\n");
+        for(int y=0;y<map.length;y++){
+            for(int x=0;x<map[y].length;x++){
+                String glyph=rows[y].substring(2*x,2*x+1);
+                Button tile=map[y][x];
+                tile.setText(glyph);
+                tile.setSelected(glyph.equals("◆"));
+                tile.setContentDescription("Casilla "+(x+1)+", "+(y+1)+": "+cellLabel(glyph));
+            }
+        }
+        int count=sample.markedCount();
+        feedback.setText(count==0?details:count+" seleccionadas. "+details);
+        simulate.setText(count>1?"Simular bloqueo de selección":"Simular bloqueo");
         simulate.setEnabled(sample.canSimulate());
         undo.setEnabled(sample.hasSimulation());
         export.setEnabled(sample.hasSimulation());

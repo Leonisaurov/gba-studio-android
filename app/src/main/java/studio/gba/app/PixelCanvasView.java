@@ -33,6 +33,7 @@ public final class PixelCanvasView extends View {
     public interface CellSelection { void selected(RomMapView.Cell cell); }
     private RomMapView romMap;
     private CellSelection romSelection;
+    private RomMapView.Cell focusedRomCell;
     private Bitmap romBackground;
     private final RectF romBackgroundBounds = new RectF();
     private GameScene scene;
@@ -65,6 +66,7 @@ public final class PixelCanvasView extends View {
                   int cameraX, int cameraY) {
         this.romMap = null;
         this.romSelection = null;
+        focusedRomCell = null;
         this.romBackground = null;
         this.romCollisionPreview = java.util.Collections.emptyList();
         this.scene = scene;
@@ -92,9 +94,21 @@ public final class PixelCanvasView extends View {
         romMap = java.util.Objects.requireNonNull(map);
         romCollisionPreview = java.util.Collections.emptyList();
         romSelection = selection;
+        focusedRomCell = null;
         romBackground = background;
         setContentDescription((background == null ? "Mapa de estructura: " : "Vista previa del fondo: ") + map.label);
         invalidate();
+    }
+
+    /** Selects an in-bounds read-only cell without changing the fitted map position. */
+    public boolean focusRomCell(int x, int y) {
+        if (romMap == null || romSelection == null || x < 0 || y < 0
+                || x >= romMap.width || y >= romMap.height) return false;
+        focusedRomCell = romMap.cell(x, y);
+        setContentDescription("Mapa: " + romMap.label + " · Casilla seleccionada " + x + ", " + y);
+        invalidate();
+        romSelection.selected(focusedRomCell);
+        return true;
     }
 
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -179,6 +193,17 @@ public final class PixelCanvasView extends View {
         canvas.clipRect(0,0,romMap.width*edge,romMap.height*edge);
         drawGrid(canvas,viewport);
         canvas.restore();
+        if (focusedRomCell != null) {
+            float left = viewport.logicalX(focusedRomCell.x * viewport.cellPixels);
+            float top = viewport.logicalY(focusedRomCell.y * viewport.cellPixels);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.min(edge / 2f, 2f));
+            paint.setColor(0xFFFFFFFF);
+            float inset = paint.getStrokeWidth() / 2f;
+            canvas.drawRect(left + inset, top + inset, left + edge - inset, top + edge - inset, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(1f);
+        }
     }
 
     private void drawBackdrop(Canvas canvas) {
@@ -266,7 +291,8 @@ public final class PixelCanvasView extends View {
                 int y = view.rowAtWorld(view.worldY(event.getY()));
                 if (x >= 0 && y >= 0 && x < romMap.width && y < romMap.height) {
                     performClick();
-                    romSelection.selected(romMap.cell(x,y));
+                    if(focusedRomCell!=null)focusRomCell(x,y);
+                    else romSelection.selected(romMap.cell(x,y));
                 }
             }
             return true;

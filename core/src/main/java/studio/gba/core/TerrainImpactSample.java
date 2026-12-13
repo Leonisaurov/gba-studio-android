@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -20,10 +22,12 @@ final class TerrainImpactSample {
     private static final int EXIT_X=2, EXIT_Y=1;
     enum Target { UPPER_CROSSING, LOWER_CROSSING, EXIT, EXIT_APPROACH }
     private Target target;
+    private final Set<RomMapView.Cell> marked=new LinkedHashSet<>();
     private final RomMapView map=authoredMap();
     private final BedroomCollisionDraft draft=new BedroomCollisionDraft(new MapCollisionPolicy(map,1,2));
 
     void choose(Target target){
+        clear();
         this.target=target;
         switch(target){
             case UPPER_CROSSING:draft.select(map.cell(4,1));break;
@@ -33,8 +37,21 @@ final class TerrainImpactSample {
             default:throw new AssertionError(target);
         }
     }
-    void clear(){target=null;draft.select(null);}
-    void simulateBlock(){draft.block();}
+    int width(){return map.width;}
+    int height(){return map.height;}
+    int markedCount(){return marked.size();}
+    void toggle(int x,int y){
+        if(x<0||y<0||x>=width()||y>=height())return;
+        target=null;draft.select(null);
+        var cell=map.cell(x,y);
+        if(!marked.remove(cell))marked.add(cell);
+    }
+    void clear(){target=null;draft.select(null);marked.clear();}
+    void simulateBlock(){
+        if(marked.isEmpty())draft.block();
+        else if(draft.blockBatch(new ArrayList<>(marked)).kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED)
+            marked.clear();
+    }
     BedroomCollisionDraft.Feedback simulateCrossingPair(){
         return draft.blockBatch(List.of(map.cell(4,1),map.cell(4,3)));
     }
@@ -130,9 +147,11 @@ final class TerrainImpactSample {
     }
 
     void undo(){draft.undo();}
-    boolean canSimulate(){return draft.canBlock();}
+    boolean canSimulate(){return marked.isEmpty()?draft.canBlock():
+        feedback().kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED;}
     boolean hasSimulation(){return draft.hasEdits();}
-    BedroomCollisionDraft.Feedback feedback(){return draft.selectionImpact();}
+    BedroomCollisionDraft.Feedback feedback(){return marked.isEmpty()?draft.selectionImpact():
+        draft.batchImpact(new ArrayList<>(marked));}
 
     String describe(){
         var current=feedback();
@@ -152,7 +171,7 @@ final class TerrainImpactSample {
                 if(x>0)out.append(' ');
                 var cell=map.cell(x,y);
                 if(blocked.contains(cell))out.append('×');
-                else if(draft.selected()==cell)out.append('◆');
+                else if(draft.selected()==cell||marked.contains(cell))out.append('◆');
                 else if(x==EXIT_X&&y==EXIT_Y)out.append('S');
                 else if(isExitApproach(cell))out.append('+');
                 else if(current.lostSample.contains(cell))out.append('!');
