@@ -7,7 +7,51 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 public final class StudioRomDialogueHarness {
+    private static void choicePrompt(Path work)throws Exception{
+        var project=GameProject.blank("Opción propia");
+        var scene=project.getStartScene();
+        var menu=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_CHOICES,
+                "A","ELIGE BIEN","SEGUIR\nSALIR","decision");
+        menu.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(menu);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"B","","OTRO"));
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("choice-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        require(source.lines().size()==2,"choice prompt and independent text are indexed");
+        var prompt=source.lines().get(0);
+        require(prompt.choicePrompt()&&prompt.maxChars==44&&prompt.original.equals("ELIGE BIEN"),"typed choice prompt");
+        refuse(()->source.plan(prompt,"A".repeat(45)),"prompt fits visible width");
+        refuse(()->source.plan(prompt,"ELIGE!"),"unsupported glyph");
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        int start=row+22;
+        for(String replacement:new String[]{"VA","A".repeat(44)}){
+            var patch=work.resolve("choice-"+replacement.length()+".bps");
+            var output=work.resolve("choice-"+replacement.length()+".gba");
+            var draft=source.draft();
+            draft.add(source.plan(prompt,replacement));
+            draft.snapshot().export(patch.toFile());
+            BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+            byte[] expected=original.clone();
+            Arrays.fill(expected,start,row+GbaRomExporter.EVENT_DATA_SIZE,(byte)0);
+            byte[] data=(replacement+"\0SEGUIR\0SALIR\0").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            System.arraycopy(data,0,expected,start,data.length);
+            require(Arrays.equals(expected,Files.readAllBytes(output)),"exact relocated option strings and unchanged condition/next event");
+            var back=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+            require(back.lines().get(0).original.equals(replacement)&&back.lines().get(1).original.equals("OTRO"),"read back");
+            require(Arrays.equals(original,Files.readAllBytes(base)),"base untouched");
+        }
+        for(int broken:new int[]{row+8,start+"ELIGE BIEN".length()+1,start+120}){
+            var unclear=original.clone();unclear[broken]=(byte)(broken==row+8?4:broken==start+120?1:0);
+            Files.write(base,unclear);
+            var read=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+            require(read.lines().size()==1&&!read.lines().get(0).choicePrompt(),"reject ambiguous menu only");
+        }
+        System.out.println("STUDIO_AUTHORED_CHOICE_PROMPT_SHORT_LONG_EXACT_BPS_PRESERVES_OPTIONS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
+        choicePrompt(Path.of(args[0]));
         var project=GameProject.blank("Dialogo propio");
         var room=project.getStartScene();
         room.setMapSize(30,20);

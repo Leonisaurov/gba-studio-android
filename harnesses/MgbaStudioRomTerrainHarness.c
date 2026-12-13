@@ -81,6 +81,7 @@ int main(int argc,char**argv){
         }else puts("STUDIO_IMPORTED_AUTHORED_DIALOGUE_NATIVE_EXACT_GLYPH_OK");
         return 0;
     }
+    int selective=argc==4&&!strcmp(argv[3],"selective");
     int left=W,top=H,right=-1,bottom=-1,count=0;
     color_t before=0,after=0;
     for(int y=0;y<H;y++)for(int x=0;x<W;x++){
@@ -94,11 +95,17 @@ int main(int argc,char**argv){
         if(y>bottom)bottom=y;
         count++;
     }
-    if(count!=128||right-left!=15||bottom-top!=7||
+    if(count!=(selective?192:128)||right-left!=15||bottom-top!=(selective?15:7)||
             (before&0xffffff)!=(mColorFrom555(31u)&0xffffff)||
             (after&0xffffff)!=(mColorFrom555(31u<<5)&0xffffff)){
         fprintf(stderr,"diff=%d box=(%d,%d)-(%d,%d) colors=%x/%x\n",count,left,top,right,bottom,(unsigned)before,(unsigned)after);
         return 4;
+    }
+    if(selective){
+        for(int y=top;y<=bottom;y++) for(int x=left;x<=right;x++)
+            if((one[y*W+x]!=two[y*W+x])!=(y<top+8||x<left+8))return 11;
+        printf("STUDIO_SELECTIVE_BPS_STOCK_MGBA_EXACT_192_PIXELS_AND_ROCK_UNCHANGED_OK %d,%d\n",left,top);
+        return 0;
     }
     printf("STUDIO_AUTHORED_IMPORTED_BPS_STOCK_MGBA_ONLY_128_EXPECTED_PIXELS_OK %d,%d\n",left,top);
     return 0;

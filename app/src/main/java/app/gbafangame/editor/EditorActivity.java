@@ -674,11 +674,12 @@ public final class EditorActivity extends Activity {
         if(!terrainCurrent(terrain))return;
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
-        body.addView(text("Hasta 63 letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
+        body.addView(text("Hasta "+line.maxChars+" letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
+        if(line.choicePrompt())body.addView(text("Solo cambia el encabezado. Se conservan las opciones.",14));
         EditText input=new EditText(this);
         input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         input.setText(draft.text(line));input.setContentDescription("Nuevo texto del diálogo");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle("Editar diálogo").setView(body)
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.choicePrompt()?"Editar encabezado":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
