@@ -88,12 +88,47 @@ public final class MapCollisionPolicyHarness {
         }catch(UnsupportedOperationException expected){}
         System.out.println("STUDIO_AUTHORED_COLLISION_IMPACT_REASONS_AND_BOUNDED_LOSS_OK");
         BedroomCollisionDraft draft=new BedroomCollisionDraft(routes);
-        draft.select(top);draft.block();draft.select(bottom);
+        check(draft.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.NO_SELECTION
+            &&draft.selectionImpact().lostSample.isEmpty(),"empty selection has no highlight");
+        draft.select(top);
+        check(draft.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED
+            &&draft.selectionImpact().message.contains("siguen conectadas"),"report ordinary floor routes");
+        draft.block();
+        check(draft.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.ALREADY_STAGED,"report staged selection");
+        draft.select(bottom);
+        var cut=draft.selectionImpact();
+        check(cut.kind==BedroomCollisionDraft.Feedback.Kind.DISCONNECTED&&cut.message.equals("9 casillas quedarían aisladas.")
+            &&cut.lostCount==9&&cut.lostSample.get(0)==routeMap.cell(5,1),"give accessible exact loss and overlay cells");
+        draft.select(null);
+        check(draft.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.NO_SELECTION
+            &&draft.selectionImpact().lostSample.isEmpty(),"clearing selection clears old loss");
+        draft.select(routeMap.cell(1,1));
+        check(draft.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.PROTECTED
+            &&draft.selectionImpact().message.contains("entrada")&&draft.selectionImpact().lostCount==0
+            &&draft.selectionImpact().lostSample.isEmpty(),"protected selection never reuses old overlay");
+        draft.select(bottom);
         check(!draft.canBlock(),"draft prevents a jointly disconnecting pair");
         draft.block();
         check(draft.pending().equals(List.of(top)),"refusal preserves earlier draft");
-        draft.undo();draft.block();
+        draft.undo();
+        check(draft.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED
+            &&draft.selectionImpact().lostSample.isEmpty(),"undo recomputes instead of retaining cut");
+        draft.block();
         check(draft.pending().equals(List.of(bottom)),"undo restores earlier valid topology");
+
+        BedroomCollisionDraft readOnly=new BedroomCollisionDraft((MapCollisionPolicy)null);
+        readOnly.select(top);
+        check(readOnly.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.READ_ONLY
+            &&readOnly.selectionImpact().message.contains("solo lectura")&&!readOnly.canBlock(),"read-only cannot be promoted");
+        BedroomCollisionDraft stale=new BedroomCollisionDraft(routes);
+        stale.select(new RomMapView.Cell(4,1,top.raw^1));
+        check(stale.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.STALE
+            &&stale.selectionImpact().message.contains("Vuelve a seleccionar"),"old tile has actionable prompt");
+        var sampled=BedroomCollisionDraft.Feedback.from(large);
+        check(sampled.message.equals("24 casillas quedarían aisladas. Se marcan las primeras 16.")
+            &&sampled.lostSample.size()==16,"visual cap is reported separately from exact total");
+        check(draft.selectionImpact().lostCount==0&&cut.lostCount==9,"snapshots remain immutable across draft changes");
+        System.out.println("STUDIO_COLLISION_DRAFT_SELECTION_IMPACT_NO_STALE_OVERLAY_OK");
 
         RomMapView ordinaryMap=map(List.of(),"#######","#.....#","#.....#","#.....#","#.....#","#######");
         boolean[] normal=new boolean[ordinaryMap.cells.size()];
