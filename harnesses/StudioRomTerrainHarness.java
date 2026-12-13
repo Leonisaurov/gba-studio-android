@@ -72,7 +72,18 @@ public final class StudioRomTerrainHarness {
         var draft=terrain.newDraft();
         var first=terrain.scenes().get(0);
         draft.add(first,TileRectangle.inside(30,20,2,4,3,4),2);
+        var proposed=draft.rasterSelection(scene,top,2);
+        int proposedPixel=37*8*520+31*8;
+        require(proposed.render()[proposedPixel]==0xff00ff00,"proposal draws selected replacement");
+        require(draft.count()==2&&draft.tile(scene,31,37)==1
+                &&draft.raster(scene).render()[proposedPixel]==0xffff0000,
+                "proposal does not modify draft");
+        reject(()->draft.rasterSelection(scene,TileRectangle.inside(65,41,31,37,32,38),2),"proposal rejects a mixed material");
         draft.add(scene,top,2);
+        var erase=draft.rasterSelection(scene,top,1);
+        require(erase.render()[proposedPixel]==0xffff0000&&draft.count()==4
+                &&proposed.render()[proposedPixel]==0xff00ff00,"proposal replaces only its snapshot");
+        System.out.println("STUDIO_TERRAIN_PROPOSAL_DRAWN_WITHOUT_MUTATING_DRAFT_OK");
         require(draft.count()==4&&draft.tile(first,2,4)==2&&draft.tile(scene,31,37)==2,"both scenes in one draft");
         var pixels=draft.raster(scene);
         require(pixels.width()==520&&pixels.height()==328,"native pixel size per tile");

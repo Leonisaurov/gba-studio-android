@@ -486,9 +486,9 @@ public final class EditorActivity extends Activity {
         final int[] corner={-1,-1},tile={0};
         final TileRectangle[] area={null};
         var renderToken=new java.util.concurrent.atomic.AtomicInteger();
-        Runnable updateBackground=()->{
+        java.util.function.Consumer<StudioRomTerrain.RasterPlan> updateBackground=plan->{
             if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
-            int token=renderToken.incrementAndGet();var plan=draft.raster(scene);
+            int token=renderToken.incrementAndGet();
             worker.execute(()->{
                 if(renderToken.get()!=token)return;
                 int[] pixels=plan.render();
@@ -510,12 +510,15 @@ public final class EditorActivity extends Activity {
             save.setEnabled(false);
             choose.setText(tile[0]==0?"Tile: vacío":"Tile: "+tile[0]);
             canvas.setRomAreaPreview(area[0]);
-            if(area[0]==null)return;
+            if(area[0]==null){updateBackground.accept(draft.raster(scene));return;}
             try{
                 int edits=draft.preview(scene,area[0],tile[0]);
-                detail.setText(edits+" casillas en esta zona · "+draft.count()+" cambios en el borrador.");
+                updateBackground.accept(draft.rasterSelection(scene,area[0],tile[0]));
+                detail.setText("Vista previa: "+edits+" casillas · "+draft.count()+" cambios ya añadidos.");
                 save.setEnabled(true);
-            }catch(IOException denied){detail.setText(denied.getMessage());}
+            }catch(IOException denied){
+                updateBackground.accept(draft.raster(scene));detail.setText(denied.getMessage());
+            }
         };
         canvas.setRomMap(map,null,cell->{
             if(!terrainCurrent(terrain)||!panel.isShowing()||area[0]!=null)return;
@@ -545,12 +548,12 @@ public final class EditorActivity extends Activity {
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
             try{
                 draft.add(scene,area[0],tile[0]);
-                corner[0]=corner[1]=-1;area[0]=null;refresh.run();updateBackground.run();
+                corner[0]=corner[1]=-1;area[0]=null;refresh.run();
                 detail.setText(draft.count()+" cambios en el borrador. Elige otra zona o vuelve a Mapas.");
             }catch(IOException denied){detail.setText(denied.getMessage());save.setEnabled(false);}
         });
         panel.show();
-        updateBackground.run();
+        updateBackground.accept(draft.raster(scene));
     }
 
     private StudioRomTerrain dialogueTerrain;
@@ -653,30 +656,66 @@ public final class EditorActivity extends Activity {
                 runOnUiThread(()->{
                     if(closed||base!=original)return;
                     controls(false);
-                    java.util.LinkedHashMap<Integer,List<FireRedMapCatalog.Entry>> byGroup=new java.util.LinkedHashMap<>();
-                    for(FireRedMapCatalog.Entry e:all)
-                        byGroup.computeIfAbsent(e.group,key->new ArrayList<>()).add(e);
-                    List<Integer> groups=new ArrayList<>(byGroup.keySet());
-                    CharSequence[] rows=new CharSequence[groups.size()];
-                    for(int i=0;i<groups.size();i++){
-                        int g=groups.get(i); rows[i]="Grupo "+g+" · "+byGroup.get(g).size()+" mapas";
-                    }
-                    new AlertDialog.Builder(this).setTitle(all.size()+" mapas · Rojo Fuego")
-                        .setItems(rows,(d,i)->{
-                            if(closed||busy||base!=original)return;
-                            List<FireRedMapCatalog.Entry> maps=byGroup.get(groups.get(i));
-                            CharSequence[] labels=new CharSequence[maps.size()];
-                            for(int j=0;j<maps.size();j++)labels[j]=maps.get(j).label();
-                            new AlertDialog.Builder(this).setTitle(rows[i]).setItems(labels,(dialog,j)->{
-                                if(closed||busy||base!=original)return;
-                                FireRedMapCatalog.Entry e=maps.get(j);
-                                showMapStructure(base,RomMapNavigation.start(all,e),null);
-                            }).setNegativeButton("Cerrar",null).show();
-                        }).setNegativeButton("Cerrar",null).show();
+                    presentMapCatalog(base,all);
                 });
             } catch (IOException problem) {
                 mapCatalogError(base,problem);
             }
+        });
+    }
+
+    private void presentMapCatalog(File base,List<FireRedMapCatalog.Entry> all) {
+        if(closed||busy||base!=original)return;
+        java.util.LinkedHashMap<Integer,List<FireRedMapCatalog.Entry>> byGroup=new java.util.LinkedHashMap<>();
+        for(FireRedMapCatalog.Entry e:all)
+            byGroup.computeIfAbsent(e.group,key->new ArrayList<>()).add(e);
+        List<Integer> groups=new ArrayList<>(byGroup.keySet());
+        CharSequence[] rows=new CharSequence[groups.size()];
+        for(int i=0;i<groups.size();i++){
+            int g=groups.get(i); rows[i]="Grupo "+g+" · "+byGroup.get(g).size()+" mapas";
+        }
+        new AlertDialog.Builder(this).setTitle(all.size()+" mapas · Rojo Fuego")
+            .setItems(rows,(d,i)->{
+                if(closed||busy||base!=original)return;
+                List<FireRedMapCatalog.Entry> maps=byGroup.get(groups.get(i));
+                CharSequence[] labels=new CharSequence[maps.size()];
+                for(int j=0;j<maps.size();j++)labels[j]=maps.get(j).label();
+                new AlertDialog.Builder(this).setTitle(rows[i]).setItems(labels,(dialog,j)->{
+                    if(closed||busy||base!=original)return;
+                    FireRedMapCatalog.Entry e=maps.get(j);
+                    showMapStructure(base,RomMapNavigation.start(all,e),null);
+                }).setNegativeButton("Cerrar",null).show();
+            }).setNeutralButton("Ir a mapa por ID",(d,i)->showMapIdLookup(base,all))
+            .setNegativeButton("Cerrar",null).show();
+    }
+
+    private void showMapIdLookup(File base,List<FireRedMapCatalog.Entry> all) {
+        if(closed||busy||base!=original)return;
+        LinearLayout fields=new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        EditText group=new EditText(this), map=new EditText(this);
+        group.setHint("Grupo"); map.setHint("Mapa");
+        for(EditText field:new EditText[]{group,map}){
+            field.setSingleLine(true);
+            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            fields.addView(field,new LinearLayout.LayoutParams(-1,-2));
+        }
+        var dialog=new AlertDialog.Builder(this).setTitle("Ir a mapa por ID").setView(fields)
+            .setNegativeButton("Volver al catálogo",(d,n)->{
+                presentMapCatalog(base,all);
+            }).setPositiveButton("Abrir",null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(closed||busy||base!=original||!dialog.isShowing())return;
+            int g=studio.gba.core.RomMapId.parse(group.getText().toString());
+            int m=studio.gba.core.RomMapId.parse(map.getText().toString());
+            group.setError(g<0?"Grupo: usa un número de 0 a 255":null);
+            map.setError(m<0?"Mapa: usa un número de 0 a 255":null);
+            if(g<0||m<0)return;
+            var entry=studio.gba.core.RomMapId.find(all,g,m);
+            if(entry==null){map.setError("Ese mapa no está en el grupo "+g);return;}
+            dialog.dismiss();
+            showMapStructure(base,RomMapNavigation.start(all,entry),null);
         });
     }
 

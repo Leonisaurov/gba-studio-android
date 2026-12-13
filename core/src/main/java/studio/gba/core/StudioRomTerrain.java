@@ -249,6 +249,17 @@ public final class StudioRomTerrain {
             if(!scenes.contains(scene))throw new IllegalArgumentException("Escena de otra ROM.");
             return new RasterPlan(scene,Map.copyOf(changes));
         }
+        /** Render a validated selection without editing the draft or reserving undo history. */
+        public RasterPlan rasterSelection(Scene scene,TileRectangle area,int tile)throws IOException{
+            preview(scene,area,tile);
+            Map<Integer,Byte> shown=new HashMap<>(changes);
+            for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
+                int offset=scene.start+y*scene.width+x;
+                if(scene.tile(x,y)==tile)shown.remove(offset);
+                else shown.put(offset,(byte)tile);
+            }
+            return new RasterPlan(scene,Map.copyOf(shown));
+        }
         public Edit prepare()throws IOException{
             if(changes.isEmpty())throw new IOException("El borrador no tiene cambios.");
             return new Edit(Map.copyOf(changes));

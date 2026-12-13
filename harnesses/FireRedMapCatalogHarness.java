@@ -49,6 +49,21 @@ public final class FireRedMapCatalogHarness {
     private static void rejects(File path,ByteBuffer b,String why)throws IOException{
         try{read(path,b);throw new AssertionError(why);}catch(IOException expected){}
     }
+    private static void directMapLookup(File path) throws IOException {
+        var maps=read(path,fixture());
+        check(RomMapId.parse(" 001 ")==1&&RomMapId.parse("0")==0&&RomMapId.parse("255")==255,
+                "trimmed decimal byte IDs preserve exact values");
+        for(String bad:new String[]{null,"","256","0001","+1","-1","1 0","1.0","０","2:1","9999"})
+            check(RomMapId.parse(bad)==-1,"malformed, out-of-byte and overlong IDs must not truncate");
+        var found=RomMapId.find(List.of(maps.get(2),maps.get(1),maps.get(0)),0,1);
+        check(found==maps.get(1)&&RomMapNavigation.start(maps,found).current==found
+                &&RomMapId.find(maps,1,0)==maps.get(2),"group and map are both required; open exact indexed row");
+        check(RomMapId.find(maps,1,1)==null&&RomMapId.find(maps,256,0)==null
+                &&RomMapId.find(maps,0,-1)==null&&RomMapId.find(maps.subList(0,2),1,0)==null,
+                "not-found, wrapped, stale subset and swapped pair never open another map");
+        System.out.println("STUDIO_MAP_ID_LOOKUP_EXACT_PAIR_BOUNDED_DECIMAL_AND_NOT_FOUND_OK");
+    }
+
     private static void navigation(File path) throws IOException {
         var oneWay = read(path,fixture());
         var first = RomMapNavigation.start(oneWay,oneWay.get(1));
@@ -368,6 +383,7 @@ public final class FireRedMapCatalogHarness {
             rejects(p,fixture().put(ROW,(byte)7),"unknown direction");
             try{FireRedMapCatalog.index(p);throw new AssertionError("synthetic ROM reached production path");}
             catch(IOException expected){}
+            directMapLookup(p);
             navigation(p);
             incomingConnections(p);
             edgeGeometry(p);
