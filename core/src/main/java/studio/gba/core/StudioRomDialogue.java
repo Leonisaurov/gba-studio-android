@@ -66,16 +66,71 @@ public final class StudioRomDialogue {
         return new Edit(line,text);
     }
 
+    public Draft draft(){return new Draft();}
+
+    public final class Draft {
+        private static final int MAX_LINES=64, MAX_UNDO=128;
+        private record Change(Line line,Edit before){}
+        private final java.util.Map<Line,Edit> changes=new java.util.LinkedHashMap<>();
+        private final java.util.ArrayDeque<Change> history=new java.util.ArrayDeque<>();
+        public int count(){return changes.size();}
+        public String text(Line line){
+            var edit=changes.get(line);
+            return edit==null?line.original:edit.replacement;
+        }
+        public void add(Edit edit)throws IOException{
+            if(edit==null||edit.source()!=StudioRomDialogue.this)throw new IOException("Diálogo de otra ROM.");
+            set(edit.line,edit);
+        }
+        public void restore(Line line)throws IOException{
+            if(!lines.contains(line))throw new IOException("Diálogo de otra ROM.");
+            set(line,null);
+        }
+        private void set(Line line,Edit next)throws IOException{
+            Edit old=changes.get(line);
+            if(old==next||old!=null&&next!=null&&old.replacement.equals(next.replacement))return;
+            if(next!=null&&old==null&&changes.size()==MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
+            if(history.size()==MAX_UNDO)history.removeFirst();
+            history.addLast(new Change(line,old));
+            put(line,next);
+        }
+        private void put(Line line,Edit edit){
+            if(edit==null)changes.remove(line);else changes.put(line,edit);
+        }
+        public boolean canUndo(){return !history.isEmpty();}
+        public void undo(){
+            var change=history.pollLast();
+            if(change!=null)put(change.line,change.before);
+        }
+        public Batch snapshot()throws IOException{
+            if(changes.isEmpty())throw new IOException("No hay cambios para exportar.");
+            return new Batch(List.copyOf(changes.values()));
+        }
+    }
+    public final class Batch {
+        private final List<Edit> edits;
+        private Batch(List<Edit> edits){this.edits=edits;}
+        public void export(File path)throws IOException{
+            byte[] rom=StudioRomTerrain.read(base,reference);
+            for(Edit edit:edits)edit.apply(rom);
+            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,path);
+        }
+    }
+
     public final class Edit {
         private final Line line;
         public final String replacement;
         private Edit(Line line,String replacement){this.line=line;this.replacement=replacement;}
         public void export(File path)throws IOException{
             byte[] rom=StudioRomTerrain.read(base,reference);
+            apply(rom);
+            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,path);
+        }
+        private StudioRomDialogue source(){return StudioRomDialogue.this;}
+        private void apply(byte[] rom){
             java.util.Arrays.fill(rom,line.start,line.start+DISPLAY_CHARS+1,(byte)0);
             byte[] text=replacement.getBytes(StandardCharsets.US_ASCII);
             System.arraycopy(text,0,rom,line.start,text.length);
-            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,path);
         }
     }
     private static int u16(byte[] a,int i){return (a[i]&255)|(a[i+1]&255)<<8;}

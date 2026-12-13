@@ -14,3 +14,4 @@ cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
   harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_BUILD/libmgba.a" -lm -lpthread -ldl -o "$w/mgba"
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/replay.gba"
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/replay.gba" dialogue
+"$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/batch.gba" dialogue

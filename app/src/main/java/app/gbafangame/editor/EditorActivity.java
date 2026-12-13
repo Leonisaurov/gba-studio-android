@@ -257,7 +257,7 @@ public final class EditorActivity extends Activity {
         });
     }
     private void openRom(Uri uri){
-        drop(original); original=null; selectedRom=null; studioTerrain=null; terrainDraft=null;
+        drop(original); original=null; selectedRom=null; studioTerrain=null; terrainDraft=null; dialogueTerrain=null; dialogueSource=null; dialogueDraft=null;
         species=Collections.emptyList(); name.setText("");
         controls(true);status.setText("Leyendo la ROM…");
         worker.execute(()->{
@@ -398,9 +398,17 @@ public final class EditorActivity extends Activity {
         panel.show();
     }
 
+    private StudioRomTerrain dialogueTerrain;
+    private StudioRomDialogue dialogueSource;
+    private StudioRomDialogue.Draft dialogueDraft;
     private void chooseStudioDialogue(){
         StudioRomTerrain terrain=studioTerrain;
         if(!terrainCurrent(terrain))return;
+        if(dialogueTerrain==terrain&&dialogueDraft!=null){
+            showStudioDialogues(terrain,dialogueSource,dialogueDraft);
+            return;
+        }
+        dialogueTerrain=null;dialogueSource=null;dialogueDraft=null;
         controls(true);
         worker.execute(()->{
             try{
@@ -413,12 +421,8 @@ public final class EditorActivity extends Activity {
                         status.setText("No se reconocieron diálogos simples editables en esta ROM.");
                         return;
                     }
-                    String[] labels=new String[lines.size()];
-                    for(int i=0;i<labels.length;i++)labels[i]=lines.get(i).label();
-                    new AlertDialog.Builder(this).setTitle("Diálogos del motor visual de Studio")
-                            .setItems(labels,(d,i)->{
-                                if(terrainCurrent(terrain))editStudioDialogue(terrain,source,lines.get(i));
-                            }).setNegativeButton("Cerrar",null).show();
+                    dialogueTerrain=terrain;dialogueSource=source;dialogueDraft=source.draft();
+                    showStudioDialogues(terrain,source,dialogueDraft);
                 });
             }catch(IOException problem){
                 runOnUiThread(()->{
@@ -427,26 +431,61 @@ public final class EditorActivity extends Activity {
             }
         });
     }
-    private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,StudioRomDialogue.Line line){
+    private void showStudioDialogues(StudioRomTerrain terrain,StudioRomDialogue source,StudioRomDialogue.Draft draft){
+        if(!terrainCurrent(terrain))return;
+        var lines=source.lines();
+        String[] labels=new String[lines.size()];
+        for(int i=0;i<labels.length;i++){
+            var line=lines.get(i);
+            String current=draft.text(line);
+            labels[i]=current.equals(line.original)?line.label():line.label()+" → "+current;
+        }
+        var panel=new AlertDialog.Builder(this).setTitle("Diálogos · "+draft.count()+" cambios")
+                .setItems(labels,(d,i)->editStudioDialogue(terrain,source,draft,lines.get(i)))
+                .setNegativeButton("Cerrar",null)
+                .setNeutralButton("Deshacer",(d,n)->{draft.undo();showStudioDialogues(terrain,source,draft);})
+                .setPositiveButton("Exportar BPS",(d,n)->{
+                    if(!terrainCurrent(terrain))return;
+                    try{
+                        var snapshot=draft.snapshot();
+                        stagePatch("dialogos-studio.bps",snapshot::export);
+                    }catch(IOException denied){status.setText(denied.getMessage());}
+                }).create();
+        panel.show();
+        panel.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(draft.canUndo());
+        panel.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.count()>0);
+    }
+    private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
+                                    StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        if(!terrainCurrent(terrain))return;
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
         body.addView(text("Hasta 63 letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
         EditText input=new EditText(this);
         input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
-        input.setText(line.original);input.setContentDescription("Nuevo texto del diálogo");body.addView(input);
+        input.setText(draft.text(line));input.setContentDescription("Nuevo texto del diálogo");body.addView(input);
         AlertDialog editor=new AlertDialog.Builder(this).setTitle("Editar diálogo").setView(body)
-                .setNegativeButton("Cancelar",null).setPositiveButton("Vista previa",null).create();
+                .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
+                .setPositiveButton("Vista previa",null).create();
+        editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
+        if(!draft.text(line).equals(line.original))editor.setButton(AlertDialog.BUTTON_NEUTRAL,"Restaurar original",(d,n)->{
+            if(!terrainCurrent(terrain))return;
+            try{draft.restore(line);showStudioDialogues(terrain,source,draft);}
+            catch(IOException denied){status.setText(denied.getMessage());}
+        });
         editor.show();
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!terrainCurrent(terrain)||!editor.isShowing())return;
             try{
                 StudioRomDialogue.Edit edit=source.plan(line,input.getText().toString());
                 new AlertDialog.Builder(this).setTitle("Así se verá el texto")
-                        .setMessage(edit.replacement+"\n\nSe guardará un BPS de diálogo separado.")
+                        .setMessage(edit.replacement)
                         .setNegativeButton("Volver",null)
-                        .setPositiveButton("Exportar BPS",(p,n)->{
+                        .setPositiveButton("Añadir al borrador",(p,n)->{
                             if(!terrainCurrent(terrain)||!editor.isShowing())return;
-                            editor.dismiss();stagePatch("dialogo-studio.bps",edit::export);
+                            try{
+                                draft.add(edit);editor.dismiss();showStudioDialogues(terrain,source,draft);
+                            }catch(IOException denied){input.setError(denied.getMessage());}
                         }).show();
             }catch(IOException denied){input.setError(denied.getMessage());}
         });
@@ -515,22 +554,49 @@ public final class EditorActivity extends Activity {
                     body.setPadding(dp(12),dp(8),dp(12),dp(8));
                     FireRedMapCatalog.Entry e=view.entry;
                     body.addView(text("Solo lectura · disposición "+e.layoutId+" · "+e.links.size()+" conexiones",14));
-                    TextView detail=text(e.objects+" objetos · "+e.warps+" accesos · "
-                        +(e.coordinateEvents+e.backgroundEvents)+" eventos",13);
+                    String originalDetail=e.objects+" objetos · "+e.warps+" accesos · "
+                        +(e.coordinateEvents+e.backgroundEvents)+" eventos";
+                    TextView detail=text(originalDetail,13);
                     detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                     PixelCanvasView canvas=new PixelCanvasView(this);
-                    canvas.setRomMap(view.structure,null,cell->{
-                        List<String> localEvents=events.details(cell.x,cell.y);
-                        detail.setText(events.cellLabel(cell.x,cell.y)+"\nMetatile "+cell.metatileId+
-                            " · Altura "+cell.elevation+" · Colisión "+cell.collision+
-                            (localEvents.isEmpty()?"":"\n• "+String.join("\n• ",localEvents)));
-                    });
                     body.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
                     body.addView(detail);
                     ScrollView area=new ScrollView(this);
                     area.addView(body);
                     AlertDialog mapDialog=new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
                         .setPositiveButton("Cerrar",null).create();
+
+                    var selection=new studio.gba.core.RomMapEventAreaSelection(events);
+                    Button inspectArea=new Button(this);inspectArea.setText("Inspeccionar área");
+                    Runnable clearSelection=()->{
+                        selection.cancel();canvas.setRomAreaPreview(null);
+                        inspectArea.setText("Inspeccionar área");
+                    };
+                    inspectArea.setOnClickListener(v->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                        if(selection.active()){
+                            clearSelection.run();
+                            detail.setText(originalDetail);
+                        }else{
+                            selection.begin();
+                            detail.setText(selection.label());
+                            inspectArea.setText("Quitar área");
+                        }
+                    });
+                    body.addView(inspectArea);
+                    canvas.setRomMap(view.structure,null,cell->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                        if(selection.capture(cell.x,cell.y)){
+                            canvas.setRomAreaPreview(selection.preview());
+                            detail.setText(selection.label());
+                            return;
+                        }
+                        if(selection.active())clearSelection.run();
+                        List<String> localEvents=events.details(cell.x,cell.y);
+                        detail.setText(events.cellLabel(cell.x,cell.y)+"\nMetatile "+cell.metatileId+
+                            " · Altura "+cell.elevation+" · Colisión "+cell.collision+
+                            (localEvents.isEmpty()?"":"\n• "+String.join("\n• ",localEvents)));
+                    });
                     if(!sharedTerrain.isEmpty()){
                         Button common=new Button(this);
                         common.setText("Terreno compartido ("+sharedTerrain.size()+")");
@@ -539,7 +605,11 @@ public final class EditorActivity extends Activity {
                             String[] aliases=new String[sharedTerrain.size()];
                             for(int i=0;i<aliases.length;i++)aliases[i]=sharedTerrain.get(i).label();
                             new AlertDialog.Builder(this).setTitle("Terreno compartido · solo lectura")
-                                .setItems(aliases,(d,i)->detail.setText(aliases[i]+"\nNo implica eventos ni rutas iguales."))
+                                .setItems(aliases,(d,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    clearSelection.run();
+                                    detail.setText(aliases[i]+"\nNo implica eventos ni rutas iguales.");
+                                })
                                 .setNegativeButton("Volver",null).show();
                         });
                         body.addView(common);
@@ -556,9 +626,10 @@ public final class EditorActivity extends Activity {
                                 .setItems(destinations,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     RomMapNavigation next=navigation.follow(connections.get(i));
-                                    if(next==navigation)
+                                    if(next==navigation){
+                                        clearSelection.run();
                                         detail.setText("La conexión apunta a este mismo mapa.");
-                                    else showMapStructure(base,next,mapDialog);
+                                    }else showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Cancelar",null).show();
                         });
                         body.addView(travel);
@@ -577,6 +648,7 @@ public final class EditorActivity extends Activity {
                                     var warp=warps.get(i);
                                     RomMapNavigation next=navigation.follow(warp);
                                     if(next==navigation){
+                                        clearSelection.run();
                                         var exact=next.arrival(warp,view);
                                         if(showMapArrival(exact,events,canvas,detail))area.smoothScrollTo(0,0);
                                         else detail.setText("La casilla de llegada no está confirmada.");
@@ -618,6 +690,7 @@ public final class EditorActivity extends Activity {
                                         .setItems(rows,(eventDialog,row)->{
                                             if(closed||base!=original||!mapDialog.isShowing())return;
                                             var target=group.get(row);
+                                            clearSelection.run();
                                             if(canvas.focusRomCell(target.x,target.y))area.smoothScrollTo(0,0);
                                         }).setNegativeButton("Volver al mapa",null).show();
                                 }).setNegativeButton("Cancelar",null).show();

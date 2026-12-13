@@ -124,6 +124,32 @@ public final class RomMapEventIndexHarness {
         System.out.println("STUDIO_EVENT_RECTANGLE_RESOLVES_STACKS_UNCERTAIN_AND_OUTSIDE_SEPARATELY_OK");
     }
 
+    private static void areaSelection() {
+        var inspector = RomMapEventInspector.sample();
+        var selection = new RomMapEventAreaSelection(inspector);
+        check(!selection.active() && !selection.capture(1,2) && selection.preview() == null);
+        selection.begin();
+        check(selection.active() && selection.label().startsWith("Toca la primera"));
+        check(!selection.capture(4,0) && selection.preview() == null);
+        check(selection.capture(3,2) && selection.preview().columns() == 1
+                && selection.label().contains("3, 2"));
+        check(!selection.capture(-1,1) && selection.label().contains("segunda"));
+        check(selection.capture(1,1) && selection.preview().left == 1 && selection.preview().top == 1
+                && selection.preview().columns() == 3 && selection.preview().rows() == 2);
+        check(selection.label().contains("2 confirmados") && selection.label().contains("Sin confirmar en la selección: 2"));
+        check(!selection.capture(0,0) && selection.preview().columns() == 3);
+        // Programmatic move (Locate/Follow) must first clear the mode.
+        selection.cancel();
+        check(!selection.capture(3,1) && selection.preview() == null && selection.label().isEmpty());
+        selection.begin();
+        check(selection.capture(3,1) && selection.capture(3,1)
+                && selection.preview().columns() == 1 && selection.preview().rows() == 1
+                && selection.label().contains("Sin confirmar en la selección: 1"));
+        selection.begin();
+        check(selection.preview() == null && selection.label().startsWith("Toca la primera"));
+        System.out.println("STUDIO_READONLY_AREA_TWO_TAPS_ONE_CELL_CANCEL_AND_FOCUS_RESET_OK");
+    }
+
     public static void main(String[] args) {
         List<RomMapView.Cell> cells = new ArrayList<>();
         for (int y = 0; y < 3; y++) for (int x = 0; x < 4; x++)
@@ -163,5 +189,6 @@ public final class RomMapEventIndexHarness {
         authoredInspector();
         authoredMetadata();
         footprint();
+        areaSelection();
     }
 }
