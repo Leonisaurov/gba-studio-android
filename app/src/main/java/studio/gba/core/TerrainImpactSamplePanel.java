@@ -13,7 +13,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
     private final TerrainImpactSample sample=new TerrainImpactSample();
     private final TextView feedback;
     private final Button[][] map;
-    private final Button simulate, undo, export;
+    private final Button simulate, restore, undo, export;
     public interface Bundle {byte[] build()throws IOException;}
 
     public TerrainImpactSamplePanel(Context context,Consumer<Bundle> onExport){
@@ -43,7 +43,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             addView(tiles);
         }
         var legend=new TextView(context);
-        legend.setText("E Entrada   S Salida   + Acceso protegido\n◆ Selección   × Bloqueo simulado   ! Casilla aislada");
+        legend.setText("E Entrada   S Salida   + Acceso protegido\n◆ Selección   ◈ Bloqueada seleccionada   × Bloqueo   ! Casilla aislada");
         addView(legend);
 
         feedback=new TextView(context);
@@ -62,6 +62,10 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         addView(exits);
         simulate=button("Simular bloqueo",()->{sample.simulateBlock();refresh();});
         addView(simulate);
+        restore=button("Restaurar selección",()->{
+            if(sample.restore())refresh("Se restauró el paso. Puedes deshacer este cambio.");
+        });
+        addView(restore);
         var examples=new LinearLayout(context);
         examples.addView(button("Bloquear franja",()->{
             if(sample.markedCount()>0)sample.clear();
@@ -100,6 +104,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         switch(glyph){
             case "◆":return "seleccionada";
             case "×":return "bloqueo simulado";
+            case "◈":return "bloqueo simulado seleccionado para restaurar";
             case "!":return "quedaría aislada";
             case "■":return "pared";
             case "S":return "salida";
@@ -126,7 +131,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
                 String glyph=rows[y].substring(2*x,2*x+1);
                 Button tile=map[y][x];
                 tile.setText(glyph);
-                tile.setSelected(glyph.equals("◆"));
+                tile.setSelected(glyph.equals("◆")||glyph.equals("◈"));
                 tile.setContentDescription("Casilla "+(x+1)+", "+(y+1)+": "+cellLabel(glyph));
             }
         }
@@ -134,7 +139,8 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         feedback.setText(count==0?details:count+" seleccionadas. "+details);
         simulate.setText(count>1?"Simular bloqueo de selección":"Simular bloqueo");
         simulate.setEnabled(sample.canSimulate());
-        undo.setEnabled(sample.hasSimulation());
+        restore.setEnabled(sample.canRestore());
+        undo.setEnabled(sample.canUndo());
         export.setEnabled(sample.hasSimulation());
     }
 }

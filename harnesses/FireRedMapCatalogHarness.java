@@ -49,6 +49,36 @@ public final class FireRedMapCatalogHarness {
     private static void rejects(File path,ByteBuffer b,String why)throws IOException{
         try{read(path,b);throw new AssertionError(why);}catch(IOException expected){}
     }
+    private static void navigation(File path) throws IOException {
+        var oneWay = read(path,fixture());
+        var first = RomMapNavigation.start(oneWay,oneWay.get(1));
+        check(first.back()==null&&first.connections().size()==1,"first map and one outgoing edge");
+        var edge=first.connections().get(0);
+        check(edge.target==oneWay.get(2)&&edge.direction==3&&edge.displacement==-8,"signed directed link only");
+        check(edge.label().contains(edge.target.label())&&edge.label().endsWith("Desplazamiento -8"),"destination row");
+        var target=first.follow(edge);
+        check(target.current==oneWay.get(2)&&target.connections().isEmpty(),"do not infer reverse connections");
+        check(target.back().current==first.current&&target.back().back()==null,"return after a one-way trip");
+        try{target.follow(edge);throw new AssertionError("stale connection changed the active map");}
+        catch(IllegalArgumentException expected){}
+        var missing=RomMapNavigation.start(oneWay.subList(0,2),oneWay.get(1));
+        check(missing.connections().isEmpty(),"do not offer destinations missing from the snapshot");
+
+        ByteBuffer loopBytes=fixture().putInt(TWO+12,pointer(0x360));
+        loopBytes.putInt(0x360,1).putInt(0x364,pointer(0x368)).put(0x368,(byte)4).put(0x371,(byte)1);
+        var loop=read(path,loopBytes);
+        var step=RomMapNavigation.start(loop,loop.get(1));
+        for(int i=0;i<48;i++)step=step.follow(step.connections().get(0));
+        int backSteps=0;
+        while(step.back()!=null){step=step.back();backSteps++;}
+        check(backSteps==32,"bounded cyclic history");
+        var selfBytes=fixture().put(ROW+8,(byte)0).put(ROW+9,(byte)1);
+        var selfRows=read(path,selfBytes);
+        var self=RomMapNavigation.start(selfRows,selfRows.get(1));
+        check(self.follow(self.connections().get(0))==self&&self.back()==null,"self link does not grow the trail");
+        System.out.println("STUDIO_MAP_DIRECTED_NAVIGATION_VALID_IDS_BACK_AND_HISTORY_LIMIT_OK");
+    }
+
     private static void synthetic() throws IOException{
         File p=File.createTempFile("studio-map-catalog-test",".gba");
         try{
@@ -69,6 +99,7 @@ public final class FireRedMapCatalogHarness {
             rejects(p,fixture().put(ROW,(byte)7),"unknown direction");
             try{FireRedMapCatalog.index(p);throw new AssertionError("synthetic ROM reached production path");}
             catch(IOException expected){}
+            navigation(p);
         }finally{Files.delete(p.toPath());}
     }
     private static void exact(File rom)throws IOException{

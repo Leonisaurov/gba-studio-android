@@ -25,6 +25,7 @@ import studio.gba.core.BedroomCollisionDraft;
 import studio.gba.core.FireRedMapReader;
 import studio.gba.core.FireRedMapCatalog;
 import studio.gba.core.RomMapView;
+import studio.gba.core.RomMapNavigation;
 import studio.gba.app.PixelCanvasView;
 import java.io.*;
 import java.util.ArrayList;
@@ -299,8 +300,7 @@ public final class EditorActivity extends Activity {
                             new AlertDialog.Builder(this).setTitle(rows[i]).setItems(labels,(dialog,j)->{
                                 if(closed||busy||base!=original)return;
                                 FireRedMapCatalog.Entry e=maps.get(j);
-                                if(e.group==4&&e.map==1)showRomMap();
-                                else showMapStructure(base,e);
+                                showMapStructure(base,RomMapNavigation.start(all,e),null);
                             }).setNegativeButton("Cerrar",null).show();
                         }).setNegativeButton("Cerrar",null).show();
                 });
@@ -310,8 +310,9 @@ public final class EditorActivity extends Activity {
         });
     }
 
-    private void showMapStructure(File base,FireRedMapCatalog.Entry chosen) {
-        if(base!=original||busy)return;
+    private void showMapStructure(File base,RomMapNavigation navigation,AlertDialog previous) {
+        if(closed||base!=original||busy||(previous!=null&&!previous.isShowing()))return;
+        FireRedMapCatalog.Entry chosen=navigation.current;
         controls(true);
         worker.execute(()->{
             try {
@@ -320,6 +321,7 @@ public final class EditorActivity extends Activity {
                 runOnUiThread(()->{
                     if(closed||base!=original)return;
                     controls(false);
+                    if(previous!=null&&!previous.isShowing())return;
                     LinearLayout body=new LinearLayout(this);
                     body.setOrientation(LinearLayout.VERTICAL);
                     body.setPadding(dp(12),dp(8),dp(12),dp(8));
@@ -341,6 +343,32 @@ public final class EditorActivity extends Activity {
                     area.addView(body);
                     AlertDialog mapDialog=new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
                         .setPositiveButton("Cerrar",null).create();
+                    List<RomMapNavigation.Connection> connections=navigation.connections();
+                    if(!connections.isEmpty()){
+                        Button travel=new Button(this);
+                        travel.setText("Mapas conectados ("+connections.size()+")");
+                        travel.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            CharSequence[] destinations=new CharSequence[connections.size()];
+                            for(int i=0;i<destinations.length;i++)destinations[i]=connections.get(i).label();
+                            new AlertDialog.Builder(this).setTitle("Conexiones del mapa")
+                                .setItems(destinations,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    RomMapNavigation next=navigation.follow(connections.get(i));
+                                    if(next==navigation)
+                                        detail.setText("La conexión apunta a este mismo mapa.");
+                                    else showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Cancelar",null).show();
+                        });
+                        body.addView(travel);
+                    }
+                    RomMapNavigation back=navigation.back();
+                    if(back!=null){
+                        Button earlier=new Button(this);
+                        earlier.setText("Volver a "+back.current.label());
+                        earlier.setOnClickListener(v->showMapStructure(base,back,mapDialog));
+                        body.addView(earlier);
+                    }
                     RomMapView.OverlayKind[] types={RomMapView.OverlayKind.OBJECT, RomMapView.OverlayKind.WARP,
                         RomMapView.OverlayKind.COORDINATE, RomMapView.OverlayKind.BACKGROUND};
                     String[] names={"Objetos", "Accesos", "Disparadores", "Eventos de fondo"};
@@ -392,9 +420,18 @@ public final class EditorActivity extends Activity {
                         body.addView(unresolved);
                     }
                     mapDialog.show();
+                    if(previous!=null)previous.dismiss();
                 });
             } catch (IOException problem) {
-                mapCatalogError(base,problem);
+                String message=error("No se abrió el mapa",problem);
+                runOnUiThread(()->{
+                    if(closed||base!=original)return;
+                    controls(false);
+                    if(previous!=null&&previous.isShowing()){
+                        new AlertDialog.Builder(this).setTitle("No se abrió el destino")
+                            .setMessage(message).setPositiveButton("Volver al mapa",null).show();
+                    }else status.setText(message);
+                });
             }
         });
     }

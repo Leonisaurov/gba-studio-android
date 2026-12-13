@@ -146,7 +146,18 @@ final class TerrainImpactSample {
         return out;
     }
 
+    private List<RomMapView.Cell> restoreSelection(){
+        var selected=draft.selected();
+        return marked.isEmpty()?(selected==null?List.of():List.of(selected)):new ArrayList<>(marked);
+    }
+    boolean canRestore(){return draft.canRestoreBatch(restoreSelection());}
+    boolean restore(){
+        if(!draft.restoreBatch(restoreSelection()))return false;
+        clear();
+        return true;
+    }
     void undo(){draft.undo();}
+    boolean canUndo(){return draft.canUndo();}
     boolean canSimulate(){return marked.isEmpty()?draft.canBlock():
         feedback().kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED;}
     boolean hasSimulation(){return draft.hasEdits();}
@@ -170,7 +181,7 @@ final class TerrainImpactSample {
             for(int x=0;x<map.width;x++){
                 if(x>0)out.append(' ');
                 var cell=map.cell(x,y);
-                if(blocked.contains(cell))out.append('×');
+                if(blocked.contains(cell))out.append(marked.contains(cell)?'◈':'×');
                 else if(draft.selected()==cell||marked.contains(cell))out.append('◆');
                 else if(x==EXIT_X&&y==EXIT_Y)out.append('S');
                 else if(isExitApproach(cell))out.append('+');

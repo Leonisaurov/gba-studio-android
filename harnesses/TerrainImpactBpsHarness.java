@@ -79,6 +79,17 @@ public final class TerrainImpactBpsHarness {
         refuses(()->BpsPatch.apply(base.toFile(),patch.toFile(),base.toFile()),"replay aliases input");
         unchanged(base,source);
 
+        sample.toggle(3,3);
+        check(sample.restore(),"first tile restored out of order");
+        sample.prepareAuthoredBps().writeTo(second);
+        BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
+        byte[] partial=source.clone();
+        partial[RIGHT]|=4;
+        unchanged(replay,partial);
+        unchanged(base,source);
+        sample.undo();
+        sample.prepareAuthoredBps().writeTo(second);
+        unchanged(second,raw);
         sample.undo();
         check(!sample.hasSimulation(),"one undo clears both exported cells");
         refuses(()->sample.prepareAuthoredBps().writeTo(patch),"undone draft");

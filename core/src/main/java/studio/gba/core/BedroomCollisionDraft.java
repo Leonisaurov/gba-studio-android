@@ -1,5 +1,6 @@
 package studio.gba.core;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -8,7 +9,7 @@ import java.util.List;
 public final class BedroomCollisionDraft {
     private final MapCollisionPolicy policy;
     private final List<RomMapView.Cell> pending = new ArrayList<>();
-    private final List<Integer> actionSizes = new ArrayList<>();
+    private final ArrayDeque<Runnable> undoActions = new ArrayDeque<>();
     private RomMapView.Cell selected;
 
     public BedroomCollisionDraft(FireRedMapReader.Preview preview) { this(preview.collisionPolicy); }
@@ -66,14 +67,33 @@ public final class BedroomCollisionDraft {
     }
 
     private void stage(List<RomMapView.Cell> batch) {
+        int start=pending.size();
         pending.addAll(batch);
-        actionSizes.add(batch.size());
+        undoActions.push(()->pending.subList(start,pending.size()).clear());
     }
 
+    // Only restore our own draft changes, never unblock a cell in the base map.
+    boolean canRestoreBatch(List<RomMapView.Cell> cells) {
+        if(policy==null||cells==null||cells.isEmpty()||
+                cells.stream().distinct().count()!=cells.size()||!pending.containsAll(cells))return false;
+        List<RomMapView.Cell> after=new ArrayList<>(pending);
+        after.removeAll(cells);
+        // Reopening could expose a disconnected pocket; re-check the whole draft.
+        return after.isEmpty()||policy.canBlockAll(after);
+    }
+
+    boolean restoreBatch(List<RomMapView.Cell> cells) {
+        if(!canRestoreBatch(cells))return false;
+        List<RomMapView.Cell> before=new ArrayList<>(pending);
+        pending.removeAll(cells);
+        undoActions.push(()->{pending.clear();pending.addAll(before);});
+        return true;
+    }
+
+    boolean canUndo(){return !undoActions.isEmpty();}
+
     public void undo() {
-        if(actionSizes.isEmpty())return;
-        int size=actionSizes.remove(actionSizes.size()-1);
-        pending.subList(pending.size()-size,pending.size()).clear();
+        if(!undoActions.isEmpty())undoActions.pop().run();
     }
 
     /** A text and map-overlay snapshot for Studio. Never authorizes edits or persists a map. */
