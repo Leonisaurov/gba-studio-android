@@ -32,14 +32,21 @@ public final class FireRedMapCatalog {
         public final boolean mapScripts;
         public final List<Link> links;
         private final long anchor;
+        final long layoutRecord, gridStart, gridEnd;
+        final Object catalogIdentity;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
-                      boolean mapScripts, List<Link> links, long anchor) {
+                      boolean mapScripts, List<Link> links, long anchor, long layoutRecord, long gridStart,
+                      Object catalogIdentity) {
             this.group = group; this.map = map; this.width = width; this.height = height;
             this.layoutId = layoutId;
             this.objects = counts[0]; this.warps = counts[1];
             this.coordinateEvents = counts[2]; this.backgroundEvents = counts[3];
             this.mapScripts = mapScripts; this.links = Collections.unmodifiableList(links);
             this.anchor = anchor;
+            this.layoutRecord = layoutRecord;
+            this.gridStart = gridStart;
+            this.gridEnd = gridStart + 2L * width * height;
+            this.catalogIdentity = catalogIdentity;
         }
         public String label() { return "Mapa " + group + " · " + map + " (" + width + " × " + height + ")"; }
     }
@@ -65,7 +72,7 @@ public final class FireRedMapCatalog {
         try (RandomAccessFile file = openExact(rom)) {
             long table = u32(read(file, GROUP_ROOT, COUNTS.length * 4, 4), group * 4);
             long anchor = u32(read(file, table, COUNTS[group] * 4, 4), map * 4);
-            Entry entry = decodeEntry(file, group, map, anchor, LAYOUT_ROOT, COUNTS, 512);
+            Entry entry = decodeEntry(file, group, map, anchor, LAYOUT_ROOT, COUNTS, 512, new Object());
             return new MapView(entry, FireRedMapReader.decode(file, anchor, entry.label()));
         }
     }
@@ -90,18 +97,19 @@ public final class FireRedMapCatalog {
                 || layoutLimit < 1 || layoutLimit > 1024) throw invalid("límites del catálogo");
         byte[] groups = read(file, groupRoot, limits.length * 4, 4);
         List<Entry> entries = new ArrayList<>();
+        Object catalogIdentity = new Object();
         for (int g = 0; g < limits.length; g++) {
             if (limits[g] < 1 || limits[g] > 256 || entries.size() + limits[g] > 4096)
                 throw invalid("cantidad de mapas");
             byte[] maps = read(file, u32(groups, g * 4), limits[g] * 4, 4);
             for (int m = 0; m < limits[g]; m++)
-                entries.add(decodeEntry(file, g, m, u32(maps, m * 4), layoutRoot, limits, layoutLimit));
+                entries.add(decodeEntry(file, g, m, u32(maps, m * 4), layoutRoot, limits, layoutLimit, catalogIdentity));
         }
         return Collections.unmodifiableList(entries);
     }
 
     private static Entry decodeEntry(RandomAccessFile file, int group, int map, long anchor,
-                                     long layoutRoot, int[] limits, int layoutLimit) throws IOException {
+                                     long layoutRoot, int[] limits, int layoutLimit, Object catalogIdentity) throws IOException {
         byte[] header = read(file, anchor, 28, 4);
         long layout = u32(header, 0);
         int layoutId = u16(header, 18);
@@ -114,7 +122,8 @@ public final class FireRedMapCatalog {
         if (w < 1 || h < 1 || w > LIMIT_AXIS || h > LIMIT_AXIS || bw < 1 || bh < 1 || bw > 16 || bh > 16)
             throw invalid("dimensiones del mapa");
         range(file, u32(geometry, 8), 2L * bw * bh, 2);
-        range(file, u32(geometry, 12), 2L * w * h, 2);
+        long grid = u32(geometry, 12);
+        range(file, grid, 2L * w * h, 2);
         range(file, u32(geometry, 16), 24, 4);
         range(file, u32(geometry, 20), 24, 4);
 
@@ -146,7 +155,8 @@ public final class FireRedMapCatalog {
                 }
             }
         }
-        return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, scripts != 0, links, anchor);
+        return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, scripts != 0,
+                links, anchor, layout, grid, catalogIdentity);
     }
 
     private static boolean validId(int group, int map, int[] limits) {

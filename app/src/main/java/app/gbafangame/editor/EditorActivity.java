@@ -55,6 +55,7 @@ public final class EditorActivity extends Activity {
     private EditText name;
     private Button open, export, code, mapButton, mapCatalog, studioMaps;
     private StudioRomTerrain studioTerrain;
+    private StudioRomTerrain.Draft terrainDraft;
     private boolean busy;
     private volatile boolean closed;
 
@@ -251,7 +252,7 @@ public final class EditorActivity extends Activity {
         });
     }
     private void openRom(Uri uri){
-        drop(original); original=null; selectedRom=null; studioTerrain=null;
+        drop(original); original=null; selectedRom=null; studioTerrain=null; terrainDraft=null;
         species=Collections.emptyList(); name.setText("");
         controls(true);status.setText("Leyendo la ROM…");
         worker.execute(()->{
@@ -272,7 +273,7 @@ public final class EditorActivity extends Activity {
                 final File staged=local; local=null;
                 runOnUiThread(()->{
                     if(closed){drop(staged);return;}
-                    if(readable){original=staged;selectedRom=uri;species=meta.species;studioTerrain=terrain;}
+                    if(readable){original=staged;selectedRom=uri;species=meta.species;studioTerrain=terrain;terrainDraft=terrain==null?null:terrain.newDraft();}
                     else drop(staged);
                     ArrayList<String> rows=new ArrayList<>();
                     for(FangameEditor.Species entry:species)rows.add(entry.name+"  ·  "+entry.id);
@@ -295,13 +296,41 @@ public final class EditorActivity extends Activity {
         StudioRomTerrain terrain=studioTerrain;
         if(!terrainCurrent(terrain))return;
         List<StudioRomTerrain.Scene> scenes=terrain.scenes();
-        String[] rows=new String[scenes.size()];
-        for(int i=0;i<rows.length;i++)rows[i]=scenes.get(i).label();
-        new AlertDialog.Builder(this).setTitle("Editar terreno de Studio")
-            .setItems(rows,(d,i)->{if(terrainCurrent(terrain))showStudioTerrain(terrain,scenes.get(i));})
-            .setNegativeButton("Cerrar",null).show();
+        StudioRomTerrain.Draft draft=terrainDraft;
+        String[] rows=new String[scenes.size()+(draft.canUndo()?1:0)];
+        for(int i=0;i<scenes.size();i++)rows[i]=scenes.get(i).label();
+        if(draft.canUndo())rows[scenes.size()]="Descartar borrador…";
+        String title="Terreno · "+draft.count()+" cambios";
+        AlertDialog panel=new AlertDialog.Builder(this).setTitle(title)
+            .setItems(rows,(d,i)->{
+                if(!terrainCurrent(terrain)||draft!=terrainDraft)return;
+                if(i<scenes.size())showStudioTerrain(terrain,scenes.get(i));
+                else new AlertDialog.Builder(this).setTitle("¿Descartar los cambios pendientes?")
+                        .setMessage("El archivo GBA y los parches que ya guardaste no cambiarán.")
+                        .setNegativeButton("Conservar",(p,n)->chooseStudioTerrain())
+                        .setPositiveButton("Descartar",(p,n)->{
+                            if(terrainCurrent(terrain)&&draft==terrainDraft){
+                                terrainDraft=terrain.newDraft();chooseStudioTerrain();
+                            }
+                        }).show();
+            })
+            .setNegativeButton("Cerrar",null)
+            .setNeutralButton("Deshacer",(d,i)->{
+                if(terrainCurrent(terrain)&&draft==terrainDraft&&draft.undo())chooseStudioTerrain();
+            })
+            .setPositiveButton("Exportar BPS",(d,i)->{
+                if(!terrainCurrent(terrain)||draft!=terrainDraft)return;
+                try{
+                    StudioRomTerrain.Edit patch=draft.prepare();
+                    stagePatch("terreno-studio.bps",patch::export);
+                }catch(IOException denied){status.setText(denied.getMessage());}
+            }).create();
+        panel.show();
+        panel.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.count()>0);
+        panel.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(draft.canUndo());
     }
     private void showStudioTerrain(StudioRomTerrain terrain,StudioRomTerrain.Scene scene){
+        StudioRomTerrain.Draft draft=terrainDraft;
         RomMapView map=terrain.preview(scene);
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(6),dp(12),dp(6));
@@ -312,21 +341,20 @@ public final class EditorActivity extends Activity {
         detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(detail);
         Button clear=new Button(this);clear.setText("Nueva selección");body.addView(clear);
         Button choose=new Button(this);choose.setText("Tile de destino");body.addView(choose);
-        Button save=new Button(this);save.setText("Exportar parche BPS");save.setEnabled(false);body.addView(save);
+        Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         AlertDialog panel=new AlertDialog.Builder(this).setTitle(scene.label()).setView(scroll)
-                .setNegativeButton("Cancelar",null).create();
+                .setNegativeButton("Mapas",(d,i)->{if(terrainCurrent(terrain))chooseStudioTerrain();}).create();
         final int[] corner={-1,-1},tile={0};
         final TileRectangle[] area={null};
-        final StudioRomTerrain.Edit[] edit={null};
         Runnable refresh=()->{
-            edit[0]=null;save.setEnabled(false);
+            save.setEnabled(false);
             choose.setText(tile[0]==0?"Tile: vacío":"Tile: "+tile[0]);
             canvas.setRomAreaPreview(area[0]);
             if(area[0]==null)return;
             try{
-                edit[0]=terrain.plan(scene,area[0],tile[0]);
-                detail.setText(edit[0].changed+" casillas cambiarán en el parche.");
+                int edits=draft.preview(scene,area[0],tile[0]);
+                detail.setText(edits+" casillas en esta zona · "+draft.count()+" cambios en el borrador.");
                 save.setEnabled(true);
             }catch(IOException denied){detail.setText(denied.getMessage());}
         };
@@ -335,7 +363,7 @@ public final class EditorActivity extends Activity {
             if(corner[0]<0){
                 corner[0]=cell.x;corner[1]=cell.y;
                 canvas.setRomAreaPreview(TileRectangle.inside(map.width,map.height,cell.x,cell.y,cell.x,cell.y));
-                detail.setText("Primera esquina: "+cell.x+", "+cell.y+" · Tile "+cell.metatileId+". Toca la segunda.");
+                detail.setText("Primera esquina: "+cell.x+", "+cell.y+" · Tile "+draft.tile(scene,cell.x,cell.y)+". Toca la segunda.");
             }else{
                 area[0]=TileRectangle.inside(map.width,map.height,corner[0],corner[1],cell.x,cell.y);
                 refresh.run();
@@ -355,10 +383,12 @@ public final class EditorActivity extends Activity {
             }).setNegativeButton("Volver",null).show();
         });
         save.setOnClickListener(v->{
-            if(!terrainCurrent(terrain)||!panel.isShowing()||edit[0]==null)return;
-            StudioRomTerrain.Edit confirmed=edit[0];
-            panel.dismiss();
-            stagePatch("terreno-studio.bps",confirmed::export);
+            if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
+            try{
+                draft.add(scene,area[0],tile[0]);
+                corner[0]=corner[1]=-1;area[0]=null;refresh.run();
+                detail.setText(draft.count()+" cambios en el borrador. Elige otra zona o vuelve a Mapas.");
+            }catch(IOException denied){detail.setText(denied.getMessage());save.setEnabled(false);}
         });
         panel.show();
     }
@@ -415,6 +445,7 @@ public final class EditorActivity extends Activity {
                 RomMapNavigation.Arrival landing=arrival==null?null:navigation.arrival(arrival,view);
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
+                var sharedTerrain=navigation.layoutPeers();
                 var events=new studio.gba.core.RomMapEventInspector(view.structure);
                 runOnUiThread(()->{
                     if(closed||base!=original)return;
@@ -441,6 +472,19 @@ public final class EditorActivity extends Activity {
                     area.addView(body);
                     AlertDialog mapDialog=new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
                         .setPositiveButton("Cerrar",null).create();
+                    if(!sharedTerrain.isEmpty()){
+                        Button common=new Button(this);
+                        common.setText("Terreno compartido ("+sharedTerrain.size()+")");
+                        common.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] aliases=new String[sharedTerrain.size()];
+                            for(int i=0;i<aliases.length;i++)aliases[i]=sharedTerrain.get(i).label();
+                            new AlertDialog.Builder(this).setTitle("Terreno compartido · solo lectura")
+                                .setItems(aliases,(d,i)->detail.setText(aliases[i]+"\nNo implica eventos ni rutas iguales."))
+                                .setNegativeButton("Volver",null).show();
+                        });
+                        body.addView(common);
+                    }
                     List<RomMapNavigation.Connection> connections=navigation.connections();
                     if(!connections.isEmpty()){
                         Button travel=new Button(this);

@@ -10,6 +10,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.ArrayDeque;
 
 /** Offline terrain-only BPS for ROMs from the exact bundled standalone Studio runtime. */
 public final class StudioRomTerrain {
@@ -83,37 +86,95 @@ public final class StudioRomTerrain {
         return new RomMapView(scene.label(),scene.width,scene.height,null,cells,List.of());
     }
 
-    public Edit plan(Scene scene,TileRectangle area,int tile)throws IOException{
+    private void requireArea(Scene scene,TileRectangle area,int tile)throws IOException{
         if(!scenes.contains(scene)||area==null||area.right>=scene.width||area.bottom>=scene.height
                 ||tile<0||tile>tileCount())throw new IOException("Zona o tile fuera del mapa.");
-        int changed=0;
-        for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
-            int old=scene.tile(x,y);
-            if(flags[old]!=flags[tile])throw new IOException("El reemplazo cambiaría la colisión, fricción o rebote.");
-            if(old!=tile)changed++;
+    }
+
+    public Edit plan(Scene scene,TileRectangle area,int tile)throws IOException{
+        Draft draft=newDraft();
+        draft.add(scene,area,tile);
+        return draft.prepare();
+    }
+
+    public Draft newDraft(){return new Draft();}
+
+    /** UI-owned draft; never modifies the source or calls the filesystem. */
+    public final class Draft {
+        private static final int MAX_CELLS=32_768,MAX_STEPS=24,MAX_HISTORY_CELLS=65_536;
+        private final Map<Integer,Byte> changes=new HashMap<>();
+        private final ArrayDeque<Map<Integer,Byte>> history=new ArrayDeque<>();
+        private int historyCells;
+        private Draft(){}
+        public int count(){return changes.size();}
+        public boolean canUndo(){return !history.isEmpty();}
+        public int tile(Scene scene,int x,int y){
+            if(!scenes.contains(scene))throw new IllegalArgumentException("Escena de otra ROM.");
+            int original=scene.tile(x,y);
+            Byte updated=changes.get(scene.start+y*scene.width+x);
+            return updated==null?original:updated&255;
         }
-        if(changed==0)throw new IOException("La zona ya tiene ese tile.");
-        return new Edit(scene,area,tile,changed);
+        public int preview(Scene scene,TileRectangle area,int tile)throws IOException{
+            requireArea(scene,area,tile);
+            int count=0,total=changes.size();
+            for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
+                int original=scene.tile(x,y),key=scene.start+y*scene.width+x;
+                Byte override=changes.get(key);
+                int old=override==null?original:override&255;
+                if(flags[old]!=flags[tile])throw new IOException("El reemplazo cambiaría la colisión, fricción o rebote.");
+                if(old==tile)continue;
+                count++;
+                if(override==null)total++;
+                else if(tile==original)total--;
+            }
+            if(count==0)throw new IOException("La zona ya tiene ese tile.");
+            if(total>MAX_CELLS)throw new IOException("Reduce los cambios pendientes del borrador.");
+            if(history.size()>=MAX_STEPS||count>MAX_HISTORY_CELLS-historyCells)
+                throw new IOException("El historial está lleno. Deshaz una zona o empieza otro borrador.");
+            return count;
+        }
+        public void add(Scene scene,TileRectangle area,int tile)throws IOException{
+            preview(scene,area,tile);
+            Map<Integer,Byte> before=new HashMap<>();
+            for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
+                int original=scene.tile(x,y),key=scene.start+y*scene.width+x;
+                Byte override=changes.get(key);
+                if(tile==(override==null?original:override&255))continue;
+                before.put(key,override);
+                if(tile==original)changes.remove(key);
+                else changes.put(key,(byte)tile);
+            }
+            historyCells+=before.size();
+            history.push(before);
+        }
+        public boolean undo(){
+            if(history.isEmpty())return false;
+            Map<Integer,Byte> previous=history.pop();
+            historyCells-=previous.size();
+            previous.forEach((key,value)->{
+                if(value==null)changes.remove(key);
+                else changes.put(key,value);
+            });
+            return true;
+        }
+        public Edit prepare()throws IOException{
+            if(changes.isEmpty())throw new IOException("El borrador no tiene cambios.");
+            return new Edit(Map.copyOf(changes));
+        }
     }
 
     public final class Edit {
-        private final Scene scene;
-        private final TileRectangle area;
-        private final int tile;
+        private final Map<Integer,Byte> changes;
         public final int changed;
-        private Edit(Scene scene,TileRectangle area,int tile,int changed){
-            this.scene=scene;this.area=area;this.tile=tile;this.changed=changed;
-        }
+        private Edit(Map<Integer,Byte> changes){this.changes=changes;this.changed=changes.size();}
         public void export(File destination)throws IOException{
             byte[] compiled=read(base,reference);
-            for(int y=area.top;y<=area.bottom;y++)
-                java.util.Arrays.fill(compiled,scene.start+y*scene.width+area.left,
-                        scene.start+y*scene.width+area.right+1,(byte)tile);
+            changes.forEach((offset,tile)->compiled[offset]=tile);
             Path staged=Files.createTempFile(destination.toPath().toAbsolutePath().getParent(),".studio-terrain-",".gba");
             try{
                 Files.write(staged,compiled);
                 if(CompiledBpsExport.export(base,reference,staged.toFile(),destination).noOp)
-                    throw new IOException("La zona no cambió.");
+                    throw new IOException("El borrador no cambió.");
             }finally{Files.deleteIfExists(staged);}
         }
     }

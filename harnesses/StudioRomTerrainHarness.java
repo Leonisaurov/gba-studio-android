@@ -19,6 +19,7 @@ public final class StudioRomTerrainHarness {
         grass.setFriction(0);road.setFriction(0);rock.setFriction(0);
         grass.setColor("#FF0000");road.setColor("#00FF00");
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
+        a.setTileAt(2,4,1);a.setTileAt(3,4,1);
         b.setTileAt(31,37,1);b.setTileAt(32,37,1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
         GameObject actor=GameObject.create(GameObject.Kind.HERO,16,24);
         a.getObjects().add(actor);
@@ -67,6 +68,35 @@ public final class StudioRomTerrainHarness {
         reject(()->StudioRomTerrain.open(base.toFile()),"aliased map offset");
         Files.write(base,raw); // The optional stock mGBA probe consumes the authored base and exact replay.
         try(var files=Files.list(root)){require(files.count()==3,"only base, BPS and replay; no residues");}
+        var draft=terrain.newDraft();
+        var first=terrain.scenes().get(0);
+        draft.add(first,TileRectangle.inside(30,20,2,4,3,4),2);
+        draft.add(scene,top,2);
+        require(draft.count()==4&&draft.tile(first,2,4)==2&&draft.tile(scene,31,37)==2,"both scenes in one draft");
+        var frozen=draft.prepare();
+        draft.add(first,TileRectangle.inside(30,20,2,4,2,4),1);
+        require(draft.count()==3&&draft.undo()&&draft.count()==4,"overlap restore and undo preserve previous edit");
+        int before=draft.count();
+        reject(()->draft.add(scene,TileRectangle.inside(65,41,31,37,32,38),2),"mixed material add refused atomically");
+        require(draft.count()==before&&draft.undo()&&draft.count()==2,"failed add creates no history");
+        require(draft.undo()&&draft.count()==0&&!draft.undo(),"separate actions have separate undo");
+        reject(draft::prepare,"empty after undo");
+        int firstHead=DATA+GbaRomExporter.SCENES_OFFSET;
+        int firstMap=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+             .getInt(firstHead+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        expected[firstMap+4*30+2]=expected[firstMap+4*30+3]=2;
+        Path multi=root.resolve("two-scenes.bps"),multiReplay=root.resolve("two-scenes.gba");
+        frozen.export(multi.toFile());
+        BpsPatch.apply(base.toFile(),multi.toFile(),multiReplay.toFile());
+        require(Arrays.equals(expected,Files.readAllBytes(multiReplay)),"frozen patch changes exactly four map bytes in two scenes");
+        require(Arrays.equals(raw,Files.readAllBytes(base)),"two-scene base remained intact");
+        var bounded=terrain.newDraft();
+        var unit=TileRectangle.inside(30,20,2,4,2,4);
+        for(int k=0;k<24;k++)bounded.add(first,unit,k%2==0?2:1);
+        reject(()->bounded.add(first,unit,2),"history bounded");
+        require(bounded.undo(),"history can be freed");
+        bounded.add(first,unit,1);
+        System.out.println("STUDIO_IMPORTED_DRAFT_TWO_SCENES_EXACT_BPS_ATOMIC_UNDO_OK");
         System.out.println("STUDIO_AUTHORED_ROM_IMPORT_RECTANGLE_EXPORT_NO_PROJECT_NEEDED_OK");
     }
     private interface Step{void run()throws IOException;}

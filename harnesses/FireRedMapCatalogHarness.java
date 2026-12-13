@@ -160,6 +160,58 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_CARDINAL_RETURN_OVERLAP_ONE_WAY_CONFLICT_AND_DUPLICATES_OK");
     }
 
+    private static void layoutAliases(File p) throws IOException {
+        var maps = read(p, fixture());
+        var index = new RomMapLayoutIndex(List.of(maps.get(2), maps.get(1), maps.get(0)));
+        var peers = index.peers(maps.get(0));
+        check(peers.size() == 1 && peers.get(0).map == maps.get(1)
+                && peers.get(0).relation == RomMapLayoutIndex.Relation.SHARED_LAYOUT_RECORD
+                && peers.get(0).sharedBytes == 216, "two exact maps reference one layout record");
+        check(peers.get(0).label().contains(maps.get(1).label())
+                && peers.get(0).label().contains("Disposición 1"), "exact peer label");
+        check(maps.get(0).objects != peers.get(0).map.objects,
+                "same terrain storage does not identify shared event records");
+        check(index.peers(maps.get(2)).isEmpty(), "unshared grid");
+        check(new RomMapLayoutIndex(maps.subList(0,1)).peers(maps.get(0)).isEmpty(),
+                "no inferred peers outside the supplied catalog subset");
+        try { peers.clear(); throw new AssertionError("editable peers"); }
+        catch (UnsupportedOperationException expected) {}
+        try { new RomMapLayoutIndex(List.of(maps.get(0), maps.get(0)));
+            throw new AssertionError("duplicate map accepted"); }
+        catch (IllegalArgumentException expected) {}
+        var otherSnapshot = read(p, fixture());
+        try { index.peers(otherSnapshot.get(0)); throw new AssertionError("stale map accepted"); }
+        catch (IllegalArgumentException expected) {}
+        try { new RomMapLayoutIndex(List.of(maps.get(0), otherSnapshot.get(1)));
+            throw new AssertionError("unrelated snapshot accepted"); }
+        catch (IllegalArgumentException expected) {}
+
+        // Different layout IDs can resolve to one actual layout record.
+        var twoIds = read(p, fixture().putInt(LAYOUTS+4,pointer(0x220)).putInt(TWO,pointer(0x220)));
+        var aliases = new RomMapLayoutIndex(List.of(twoIds.get(2),twoIds.get(1),twoIds.get(0))).peers(twoIds.get(0));
+        check(aliases.size() == 2 && aliases.get(0).map == twoIds.get(1) && aliases.get(1).map == twoIds.get(2)
+                && aliases.get(1).map.layoutId == 2 && aliases.get(1).label().contains("Disposición 2")
+                && aliases.get(1).relation == RomMapLayoutIndex.Relation.SHARED_LAYOUT_RECORD,
+                "sorted peer IDs; alias proved from resolved record, not numeric layout ID");
+
+        var sameBytes = read(p, fixture().putInt(0x240,9).putInt(0x244,12).putInt(0x24c,pointer(0x500)));
+        var exactGrid = new RomMapLayoutIndex(sameBytes).peers(sameBytes.get(2));
+        check(exactGrid.size() == 2 && exactGrid.get(0).sharedBytes == 216
+                && exactGrid.get(0).map.width == 12 && sameBytes.get(2).width == 9
+                && exactGrid.get(0).relation == RomMapLayoutIndex.Relation.SAME_GRID_BYTES,
+                "identical byte span can have a different row shape");
+
+        var overlap = read(p, fixture().putInt(0x24c,pointer(0x5d4)));
+        var partial = new RomMapLayoutIndex(overlap).peers(overlap.get(2));
+        check(partial.size() == 2 && partial.get(0).sharedBytes == 4
+                && partial.get(0).relation == RomMapLayoutIndex.Relation.OVERLAPPING_GRID_BYTES,
+                "partial byte range overlap");
+        var boundary = read(p, fixture().putInt(0x24c,pointer(0x5d8)));
+        check(new RomMapLayoutIndex(boundary).peers(boundary.get(2)).isEmpty(),
+                "adjacent ranges are not aliases");
+        System.out.println("STUDIO_LAYOUT_ALIAS_IDENTITIES_BYTE_SPANS_AND_SNAPSHOT_OWNERSHIP_OK");
+    }
+
     private static void writeWarp(ByteBuffer b,int pos,int x,int y,int group,int map,int slot) {
         b.putShort(pos,(short)x).putShort(pos+2,(short)y).put(pos+4,(byte)0)
             .put(pos+5,(byte)slot).put(pos+6,(byte)map).put(pos+7,(byte)group);
@@ -251,6 +303,7 @@ public final class FireRedMapCatalogHarness {
             navigation(p);
             edgeGeometry(p);
             returnGeometry(p);
+            layoutAliases(p);
             warpNavigation(p);
         }finally{Files.delete(p.toPath());}
     }

@@ -151,6 +151,10 @@ public final class RomMapNavigation {
         this.arrival = arrival;
     }
 
+    public List<RomMapLayoutIndex.Peer> layoutPeers() {
+        return new RomMapLayoutIndex(new ArrayList<>(catalog.values())).peers(current);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {
