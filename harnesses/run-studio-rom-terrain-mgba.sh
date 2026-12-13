@@ -15,3 +15,4 @@ cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/replay.gba"
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/replay.gba" dialogue
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/batch.gba" dialogue
+"$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/mixed.gba" mixed

@@ -115,12 +115,17 @@ public final class PixelCanvasView extends View {
 
     /** Selects an in-bounds read-only cell without changing the fitted map position. */
     public boolean focusRomCell(int x, int y) {
-        if (romMap == null || romSelection == null || x < 0 || y < 0
-                || x >= romMap.width || y >= romMap.height) return false;
+        if (romSelection == null || !outlineRomCell(x, y)) return false;
+        romSelection.selected(focusedRomCell);
+        return true;
+    }
+
+    /** A visual map focus that deliberately does not emit a user selection callback. */
+    public boolean outlineRomCell(int x, int y) {
+        if (romMap == null || x < 0 || y < 0 || x >= romMap.width || y >= romMap.height) return false;
         focusedRomCell = romMap.cell(x, y);
         setContentDescription("Mapa: " + romMap.label + " · Casilla seleccionada " + x + ", " + y);
         invalidate();
-        romSelection.selected(focusedRomCell);
         return true;
     }
 

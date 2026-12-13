@@ -12,11 +12,12 @@ import java.util.Locale;
 /** Inspect standalone text events only, in a ROM already admitted by Studio's exact visual runtime. */
 public final class StudioRomDialogue {
     private static final int DISPLAY_CHARS=63;
+    private final StudioRomTerrain terrain;
     private final File base;
     private final CompiledBpsExport.Reference reference;
     private final List<Line> lines;
-    private StudioRomDialogue(File base,CompiledBpsExport.Reference ref,List<Line> lines){
-        this.base=base;reference=ref;this.lines=List.copyOf(lines);
+    private StudioRomDialogue(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,List<Line> lines){
+        this.terrain=terrain;this.base=base;reference=ref;this.lines=List.copyOf(lines);
     }
     public static final class Line {
         public final int scene,event;
@@ -29,7 +30,7 @@ public final class StudioRomDialogue {
     }
 
     // Package-private: only StudioRomTerrain's exact-runtime validated import calls this.
-    static StudioRomDialogue inspect(File base,CompiledBpsExport.Reference ref,int scenes,byte[] rom){
+    static StudioRomDialogue inspect(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,int scenes,byte[] rom){
         List<Line> lines=new ArrayList<>();
         var conditions=GameEvent.Condition.values();
         String[] triggers={"Al entrar","Al hablar","Al pulsar"};
@@ -51,7 +52,7 @@ public final class StudioRomDialogue {
                         triggers[trigger]));
             }
         }
-        return new StudioRomDialogue(base,ref,lines);
+        return new StudioRomDialogue(terrain,base,ref,lines);
     }
     public List<Line> lines(){return lines;}
 
@@ -73,6 +74,7 @@ public final class StudioRomDialogue {
         private record Change(Line line,Edit before){}
         private final java.util.Map<Line,Edit> changes=new java.util.LinkedHashMap<>();
         private final java.util.ArrayDeque<Change> history=new java.util.ArrayDeque<>();
+        StudioRomTerrain terrain(){return terrain;}
         public int count(){return changes.size();}
         public String text(Line line){
             var edit=changes.get(line);
@@ -112,9 +114,11 @@ public final class StudioRomDialogue {
         private Batch(List<Edit> edits){this.edits=edits;}
         public void export(File path)throws IOException{
             byte[] rom=StudioRomTerrain.read(base,reference);
-            for(Edit edit:edits)edit.apply(rom);
+            apply(rom);
             StudioRomTerrain.writeVerifiedPatch(base,reference,rom,path);
         }
+        int count(){return edits.size();}
+        void apply(byte[] rom){for(Edit edit:edits)edit.apply(rom);}
     }
 
     public final class Edit {

@@ -1,5 +1,8 @@
 package studio.gba.core;
 
+import java.util.Collections;
+import java.util.List;
+
 /** Dialog-local read-only selection. Call cancel before programmatic cell focus. */
 public final class RomMapEventAreaSelection {
     private enum Phase { INACTIVE, START, END, COMPLETE }
@@ -7,6 +10,7 @@ public final class RomMapEventAreaSelection {
     private Phase phase = Phase.INACTIVE;
     private int x0, y0;
     private TileRectangle preview;
+    private List<RomMapEventInspector.PlacedEvent> confirmedRows = Collections.emptyList();
 
     public RomMapEventAreaSelection(RomMapEventInspector events) {
         this.events = events;
@@ -14,14 +18,17 @@ public final class RomMapEventAreaSelection {
 
     public boolean active() { return phase != Phase.INACTIVE; }
     public TileRectangle preview() { return preview; }
+    public List<RomMapEventInspector.PlacedEvent> confirmedRows() { return confirmedRows; }
 
     public void begin() {
         preview = null;
+        confirmedRows = Collections.emptyList();
         phase = Phase.START;
     }
 
     public void cancel() {
         preview = null;
+        confirmedRows = Collections.emptyList();
         phase = Phase.INACTIVE;
     }
 
@@ -35,7 +42,10 @@ public final class RomMapEventAreaSelection {
         if (first) {
             x0 = x; y0 = y;
             phase = Phase.END;
-        } else phase = Phase.COMPLETE;
+        } else {
+            confirmedRows = events.placedInside(preview);
+            phase = Phase.COMPLETE;
+        }
         return true;
     }
 

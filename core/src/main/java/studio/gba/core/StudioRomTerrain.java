@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.ArrayDeque;
 
-/** Offline terrain-only BPS for ROMs from the exact bundled standalone Studio runtime. */
+/** Offline terrain and dialogue BPS for ROMs from the exact bundled standalone Studio runtime. */
 public final class StudioRomTerrain {
     private static final int MAX=32*1024*1024, TILE_RECORD=36;
     private final File base;
@@ -75,7 +75,7 @@ public final class StudioRomTerrain {
     }
 
     public StudioRomDialogue inspectDialogues() throws IOException {
-        return StudioRomDialogue.inspect(base,reference,scenes.size(),read(base,reference));
+        return StudioRomDialogue.inspect(this,base,reference,scenes.size(),read(base,reference));
     }
 
     public List<Scene> scenes(){return scenes;}
@@ -103,6 +103,33 @@ public final class StudioRomTerrain {
 
     public Draft newDraft(){return new Draft();}
 
+    /** Freeze both drafts for one export; only the current admitted ROM may supply edits. */
+    public Patch preparePatch(Draft terrain,StudioRomDialogue.Draft dialogue)throws IOException{
+        if(terrain!=null&&terrain.terrain()!=this||dialogue!=null&&dialogue.terrain()!=this)
+            throw new IOException("No se pueden combinar borradores de ROM distintas.");
+        Edit map=terrain==null||terrain.count()==0?null:terrain.prepare();
+        StudioRomDialogue.Batch text=dialogue==null||dialogue.count()==0?null:dialogue.snapshot();
+        if(map==null&&text==null)throw new IOException("El borrador no tiene cambios.");
+        return new Patch(map,text);
+    }
+
+    public final class Patch {
+        private final Edit terrain;
+        private final StudioRomDialogue.Batch text;
+        public final int cells,lines;
+        private Patch(Edit terrain,StudioRomDialogue.Batch text){
+            this.terrain=terrain;this.text=text;
+            cells=terrain==null?0:terrain.changed;
+            lines=text==null?0:text.count();
+        }
+        public void export(File destination)throws IOException{
+            byte[] compiled=read(base,reference);
+            if(terrain!=null)terrain.apply(compiled);
+            if(text!=null)text.apply(compiled);
+            writeVerifiedPatch(base,reference,compiled,destination);
+        }
+    }
+
     /** UI-owned draft; never modifies the source or calls the filesystem. */
     public final class Draft {
         private static final int MAX_CELLS=32_768,MAX_STEPS=24,MAX_HISTORY_CELLS=65_536;
@@ -110,6 +137,7 @@ public final class StudioRomTerrain {
         private final ArrayDeque<Map<Integer,Byte>> history=new ArrayDeque<>();
         private int historyCells;
         private Draft(){}
+        private StudioRomTerrain terrain(){return StudioRomTerrain.this;}
         public int count(){return changes.size();}
         public boolean canUndo(){return !history.isEmpty();}
         public int tile(Scene scene,int x,int y){
@@ -173,9 +201,10 @@ public final class StudioRomTerrain {
         private Edit(Map<Integer,Byte> changes){this.changes=changes;this.changed=changes.size();}
         public void export(File destination)throws IOException{
             byte[] compiled=read(base,reference);
-            changes.forEach((offset,tile)->compiled[offset]=tile);
+            apply(compiled);
             writeVerifiedPatch(base,reference,compiled,destination);
         }
+        private void apply(byte[] rom){changes.forEach((offset,tile)->rom[offset]=tile);}
     }
     static void writeVerifiedPatch(File base,CompiledBpsExport.Reference reference,byte[] compiled,File destination)
             throws IOException {

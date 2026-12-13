@@ -150,6 +150,38 @@ public final class RomMapEventIndexHarness {
         System.out.println("STUDIO_READONLY_AREA_TWO_TAPS_ONE_CELL_CANCEL_AND_FOCUS_RESET_OK");
     }
 
+    private static void areaEventRows() {
+        List<RomMapView.Cell> cells = new ArrayList<>();
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++)
+            cells.add(new RomMapView.Cell(x,y,x == 1 && y == 2 ? 0x03ff : 0x1001));
+        var map = new RomMapView("Authored area rows",4,4,null,cells,List.of(
+                event(OBJECT,2,2,true,4), event(OBJECT,0,0,true,3), event(WARP,1,1,true,2),
+                event(COORDINATE,1,1,true,5), event(OBJECT,2,1,false,4),
+                event(BACKGROUND,1,2,true,1), event(WARP,1,1,true,2),
+                event(OBJECT,3,1,true,8)));
+        var selection = new RomMapEventAreaSelection(new RomMapEventInspector(map));
+        selection.begin();
+        check(selection.capture(2,2) && selection.confirmedRows().isEmpty());
+        check(selection.capture(1,1));
+        var rows = selection.confirmedRows();
+        check(rows.size()==4);
+        check(rows.get(0).label.equals("Acceso · 1, 1 · Altura 2")
+                && rows.get(1).label.equals("Disparador · 1, 1 · Altura 5")
+                && rows.get(2).label.equals(rows.get(0).label)
+                && rows.get(3).label.equals("Objeto · 2, 2 · Altura 4"));
+        check(rows.get(0)!=rows.get(2) && rows.get(0).x==1 && rows.get(0).y==1);
+        immutable(rows);
+        var earlier = selection.preview();
+        selection.cancel();
+        check(selection.confirmedRows().isEmpty());
+        selection.begin();
+        check(selection.capture(2,2) && selection.capture(1,1));
+        check(selection.preview()!=earlier);
+        selection.begin();
+        check(selection.capture(1,2) && selection.capture(1,2) && selection.confirmedRows().isEmpty());
+        System.out.println("STUDIO_AREA_ROWS_SORTED_EXACT_STACKS_AND_NO_UNCONFIRMED_NAVIGATION_OK");
+    }
+
     public static void main(String[] args) {
         List<RomMapView.Cell> cells = new ArrayList<>();
         for (int y = 0; y < 3; y++) for (int x = 0; x < 4; x++)
@@ -190,5 +222,6 @@ public final class RomMapEventIndexHarness {
         authoredMetadata();
         footprint();
         areaSelection();
+        areaEventRows();
     }
 }

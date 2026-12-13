@@ -297,6 +297,33 @@ public final class EditorActivity extends Activity {
     private boolean terrainCurrent(StudioRomTerrain terrain){
         return !closed&&!busy&&terrain!=null&&terrain==studioTerrain&&original!=null;
     }
+    private void reviewStudioPatch(StudioRomTerrain terrain,boolean fromMap){
+        if(!terrainCurrent(terrain))return;
+        StudioRomDialogue.Draft text=dialogueTerrain==terrain?dialogueDraft:null;
+        StudioRomTerrain.Draft map=terrainDraft;
+        try{
+            var patch=terrain.preparePatch(map,text);
+            if(patch.cells==0||patch.lines==0){
+                stagePatch(patch.cells>0?"terreno-studio.bps":"dialogos-studio.bps",patch::export);
+                return;
+            }
+            var single=terrain.preparePatch(fromMap?map:null,fromMap?null:text);
+            new AlertDialog.Builder(this).setTitle("Combinar cambios en un BPS")
+                    .setMessage(patch.cells+" casillas de terreno y "+patch.lines+" diálogos pendientes. La ROM base no se modifica.")
+                    .setNegativeButton("Volver",(d,n)->{
+                        if(!terrainCurrent(terrain))return;
+                        if(fromMap)chooseStudioTerrain();else chooseStudioDialogue();
+                    })
+                    .setNeutralButton(fromMap?"Solo terreno":"Solo diálogos",(d,n)->{
+                        if(terrainCurrent(terrain)&&map==terrainDraft&&text==dialogueDraft)
+                            stagePatch(fromMap?"terreno-studio.bps":"dialogos-studio.bps",single::export);
+                    })
+                    .setPositiveButton("Exportar juntos",(d,n)->{
+                        if(terrainCurrent(terrain)&&map==terrainDraft&&text==dialogueDraft)
+                            stagePatch("cambios-studio.bps",patch::export);
+                    }).show();
+        }catch(IOException denied){status.setText(denied.getMessage());}
+    }
     private void chooseStudioTerrain(){
         StudioRomTerrain terrain=studioTerrain;
         if(!terrainCurrent(terrain))return;
@@ -325,10 +352,7 @@ public final class EditorActivity extends Activity {
             })
             .setPositiveButton("Exportar BPS",(d,i)->{
                 if(!terrainCurrent(terrain)||draft!=terrainDraft)return;
-                try{
-                    StudioRomTerrain.Edit patch=draft.prepare();
-                    stagePatch("terreno-studio.bps",patch::export);
-                }catch(IOException denied){status.setText(denied.getMessage());}
+                reviewStudioPatch(terrain,true);
             }).create();
         panel.show();
         panel.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.count()>0);
@@ -446,10 +470,7 @@ public final class EditorActivity extends Activity {
                 .setNeutralButton("Deshacer",(d,n)->{draft.undo();showStudioDialogues(terrain,source,draft);})
                 .setPositiveButton("Exportar BPS",(d,n)->{
                     if(!terrainCurrent(terrain))return;
-                    try{
-                        var snapshot=draft.snapshot();
-                        stagePatch("dialogos-studio.bps",snapshot::export);
-                    }catch(IOException denied){status.setText(denied.getMessage());}
+                    if(draft==dialogueDraft)reviewStudioPatch(terrain,false);
                 }).create();
         panel.show();
         panel.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(draft.canUndo());
@@ -568,9 +589,11 @@ public final class EditorActivity extends Activity {
 
                     var selection=new studio.gba.core.RomMapEventAreaSelection(events);
                     Button inspectArea=new Button(this);inspectArea.setText("Inspeccionar área");
+                    Button areaEvents=new Button(this);areaEvents.setVisibility(View.GONE);
                     Runnable clearSelection=()->{
                         selection.cancel();canvas.setRomAreaPreview(null);
                         inspectArea.setText("Inspeccionar área");
+                        areaEvents.setVisibility(View.GONE);
                     };
                     inspectArea.setOnClickListener(v->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
@@ -584,11 +607,34 @@ public final class EditorActivity extends Activity {
                         }
                     });
                     body.addView(inspectArea);
+                    body.addView(areaEvents);
+                    areaEvents.setOnClickListener(v->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                        var captured=selection.preview();
+                        var rows=selection.confirmedRows();
+                        if(captured==null||rows.isEmpty())return;
+                        String[] labels=new String[rows.size()];
+                        for(int i=0;i<labels.length;i++)labels[i]=rows.get(i).label;
+                        new AlertDialog.Builder(this).setTitle("Eventos confirmados del área")
+                            .setItems(labels,(picker,i)->{
+                                if(closed||busy||base!=original||!mapDialog.isShowing()
+                                        ||selection.preview()!=captured)return;
+                                var row=rows.get(i);
+                                // Highlight only: the tap callback would start or clear a rectangle.
+                                if(canvas.outlineRomCell(row.x,row.y)){
+                                    detail.setText(row.label+"\n"+selection.label());
+                                    area.smoothScrollTo(0,0);
+                                }
+                            }).setNegativeButton("Volver al mapa",null).show();
+                    });
                     canvas.setRomMap(view.structure,null,cell->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
                         if(selection.capture(cell.x,cell.y)){
                             canvas.setRomAreaPreview(selection.preview());
                             detail.setText(selection.label());
+                            int count=selection.confirmedRows().size();
+                            areaEvents.setVisibility(count==0?View.GONE:View.VISIBLE);
+                            if(count>0)areaEvents.setText("Ver eventos del área ("+count+")");
                             return;
                         }
                         if(selection.active())clearSelection.run();

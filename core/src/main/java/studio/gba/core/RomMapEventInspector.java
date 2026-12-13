@@ -2,6 +2,7 @@ package studio.gba.core;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /** Read-only event inspector; source order and metadata are independent of the terrain image. */
@@ -100,6 +101,17 @@ public final class RomMapEventInspector {
                 rows.add(new PlacedEvent(overlay.x, overlay.y, format(entry, true)));
             }
         }
+        return Collections.unmodifiableList(rows);
+    }
+
+    /** Row/column order, preserving source order of all records stacked on a cell. */
+    List<PlacedEvent> placedInside(TileRectangle area) {
+        List<PlacedEvent> rows = new ArrayList<>();
+        for (var entry : index.footprint(area.left, area.top, area.right, area.bottom).confirmed) {
+            var overlay = entry.overlay;
+            rows.add(new PlacedEvent(overlay.x, overlay.y, format(entry, true)));
+        }
+        rows.sort(Comparator.comparingInt((PlacedEvent row) -> row.y).thenComparingInt(row -> row.x));
         return Collections.unmodifiableList(rows);
     }
 

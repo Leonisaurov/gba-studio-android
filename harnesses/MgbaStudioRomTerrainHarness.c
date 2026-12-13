@@ -24,7 +24,10 @@ static int render(const char* path,color_t* pixels){
 }
 int main(int argc,char**argv){
     if((argc!=3&&argc!=4)||!render(argv[1],one)||!render(argv[2],two))return 2;
-    if(argc==4&&strcmp(argv[3],"dialogue")==0){
+    if(argc==4&&(!strcmp(argv[3],"dialogue")||!strcmp(argv[3],"mixed"))){
+        int mixed=!strcmp(argv[3],"mixed");
+        int mapPixels=0,mapL=W,mapT=H,mapR=-1,mapB=-1;
+        color_t oldTile=0,newTile=0;
         // The second glyph changes from 0 (111,101,101,101,111)
         // to 1 (010,110,010,010,111), at fixed coordinates in the authored fixture.
         static const unsigned n0[]={7,5,5,5,7},n1[]={2,6,2,2,7};
@@ -35,9 +38,24 @@ int main(int argc,char**argv){
             if(x>=18&&x<21&&y>=120&&y<125){
                 int bit=1<<(20-x);
                 if(one[i]!=((n0[y-120]&bit)?fg:bg)||two[i]!=((n1[y-120]&bit)?fg:bg))return 6;
-            }else if(one[i]!=two[i])return 7;
+            }else if(one[i]!=two[i]){
+                if(!mixed)return 7;
+                if(!mapPixels){oldTile=one[i];newTile=two[i];}
+                if(one[i]!=oldTile||two[i]!=newTile)return 8;
+                if(x<mapL)mapL=x;
+                if(x>mapR)mapR=x;
+                if(y<mapT)mapT=y;
+                if(y>mapB)mapB=y;
+                mapPixels++;
+            }
         }
-        puts("STUDIO_IMPORTED_AUTHORED_DIALOGUE_NATIVE_EXACT_GLYPH_OK");
+        if(mixed){
+            if(mapPixels!=128||mapR-mapL!=15||mapB-mapT!=7){
+                fprintf(stderr,"unexpected mixed map diff %d (%d,%d)-(%d,%d)\n",mapPixels,mapL,mapT,mapR,mapB);
+                return 9;
+            }
+            printf("STUDIO_MIXED_BPS_EXACT_GLYPH_AND_128_MAP_PIXELS_OK %d,%d\n",mapL,mapT);
+        }else puts("STUDIO_IMPORTED_AUTHORED_DIALOGUE_NATIVE_EXACT_GLYPH_OK");
         return 0;
     }
     int left=W,top=H,right=-1,bottom=-1,count=0;

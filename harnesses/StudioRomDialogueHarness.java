@@ -10,6 +10,11 @@ public final class StudioRomDialogueHarness {
     public static void main(String[] args)throws Exception{
         var project=GameProject.blank("Dialogo propio");
         var room=project.getStartScene();
+        room.setMapSize(30,20);
+        var red=GameTile.create("Pasto");red.setColor("#FF0000");red.setSolid(false);red.setFriction(0);
+        var green=GameTile.create("Camino");green.setColor("#00FF00");green.setSolid(false);green.setFriction(0);
+        project.getTiles().add(red);project.getTiles().add(green);
+        room.setTileAt(2,4,1);room.setTileAt(3,4,1);
         room.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SHOW_TEXT,"","","A0"));
         var gate=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","LUEGO");
         gate.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
@@ -19,7 +24,8 @@ public final class StudioRomDialogueHarness {
         Path work=Path.of(args[0]),base=Files.write(work.resolve("origin.gba"),rom),patch=work.resolve("dialogue.bps");
         Path replay=work.resolve("replay.gba");
         int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
-        var dialogue=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var terrain=StudioRomTerrain.open(base.toFile());
+        var dialogue=terrain.inspectDialogues();
         require(dialogue.lines().size()==2&&dialogue.lines().get(1).original.equals("LUEGO"),"condition prefix not text");
         var onStart=dialogue.lines().get(0);
         require(onStart.original.equals("A0")&&onStart.trigger.equals("Al entrar"),"typed start event");
@@ -65,6 +71,26 @@ public final class StudioRomDialogueHarness {
         guarded[at+17]='1';
         require(Arrays.equals(guarded,Files.readAllBytes(allRom)),"frozen batch applies both changed texts only");
         require(Arrays.equals(rom,Files.readAllBytes(base)),"batch leaves source exact");
+        var land=terrain.newDraft();var scene=terrain.scenes().get(0);
+        land.add(scene,TileRectangle.inside(scene.width,scene.height,2,4,3,4),2);
+        draft.add(dialogue.plan(second,"EN CASA"));
+        var joint=terrain.preparePatch(land,draft);
+        require(joint.cells==2&&joint.lines==2,"mixed snapshot counts");
+        var other=StudioRomTerrain.open(base.toFile());
+        refuse(()->other.preparePatch(land,null),"foreign terrain, even same exact source bytes");
+        refuse(()->other.preparePatch(null,draft),"foreign text, even same exact source bytes");
+        refuse(()->terrain.preparePatch(null,null),"require at least one change");
+        land.undo();draft.restore(onStart);
+        Path mixed=work.resolve("mixed.bps"), mixedRom=work.resolve("mixed.gba");
+        joint.export(mixed.toFile());BpsPatch.apply(base.toFile(),mixed.toFile(),mixedRom.toFile());
+        int header=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET;
+        int grid=GbaRomExporter.GAME_DATA_OFFSET+java.nio.ByteBuffer.wrap(rom).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .getInt(header+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        var mixedExpected=guarded.clone();
+        mixedExpected[grid+4*30+2]=mixedExpected[grid+4*30+3]=2;
+        require(Arrays.equals(mixedExpected,Files.readAllBytes(mixedRom)),"mixed BPS exact terrain + text only");
+        refuse(()->joint.export(base.toFile()),"combined export cannot replace the base");
+        require(Arrays.equals(rom,Files.readAllBytes(base)),"mixed base remains exact");
         var stale=rom.clone();stale[at+17]='2';Files.write(base,stale);
         byte[] kept=Files.readAllBytes(patch);
         refuse(()->startup.export(patch.toFile()),"stale base");
@@ -73,6 +99,10 @@ public final class StudioRomDialogueHarness {
         refuse(()->batch.export(allPatch.toFile()),"stale batch base");
         require(Arrays.equals(keptBatch,Files.readAllBytes(allPatch)),"stale batch preserves existing BPS");
         System.out.println("STUDIO_IMPORTED_AUTHORED_DIALOGUE_BATCH_UNDO_FROZEN_BPS_IDENTITY_OK");
+        var keptMixed=Files.readAllBytes(mixed);
+        refuse(()->joint.export(mixed.toFile()),"stale mixed base");
+        require(Arrays.equals(keptMixed,Files.readAllBytes(mixed)),"stale combined draft preserves BPS");
+        System.out.println("STUDIO_IMPORTED_ROM_TERRAIN_AND_DIALOGUE_ONE_EXACT_BPS_OK");
         var hidden=rom.clone();hidden[at+300]=1;Files.write(base,hidden);
         var less=StudioRomTerrain.open(base.toFile()).inspectDialogues();
         require(less.lines().size()==1&&less.lines().get(0).event==1,"unknown suffix refuses only that record");
