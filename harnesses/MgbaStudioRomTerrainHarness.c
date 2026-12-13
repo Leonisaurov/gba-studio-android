@@ -1,0 +1,46 @@
+#include <stdio.h>
+#include <string.h>
+#include <mgba/core/core.h>
+#include <mgba/gba/core.h>
+#include <mgba-util/vfs.h>
+#define W 240
+#define H 160
+static color_t one[W*H], two[W*H];
+static int render(const char* path,color_t* pixels){
+    struct mCore* c=GBACoreCreate();
+    if(!c)return 0;
+    c->opts.useBios=false;c->opts.skipBios=true;
+    mCoreInitConfig(c,"studio-authored-terrain");
+    mCoreConfigLoadDefaults(&c->config,&c->opts);
+    if(!c->init(c))return 0;
+    mCoreLoadForeignConfig(c,&c->config);
+    c->setVideoBuffer(c,pixels,W);
+    struct VFile* f=VFileOpen(path,O_RDONLY);
+    if(!f||!c->loadROM(c,f)){if(f)f->close(f);mCoreConfigDeinit(&c->config);c->deinit(c);return 0;}
+    c->reset(c);
+    for(int i=0;i<12;i++)c->runFrame(c);
+    mCoreConfigDeinit(&c->config);c->deinit(c);
+    return 1;
+}
+int main(int argc,char**argv){
+    if(argc!=3||!render(argv[1],one)||!render(argv[2],two))return 2;
+    int left=W,top=H,right=-1,bottom=-1,count=0;
+    color_t before=0,after=0;
+    for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+        int i=y*W+x;
+        if(one[i]==two[i])continue;
+        if(!count){before=one[i];after=two[i];}
+        if(one[i]!=before||two[i]!=after)return 3;
+        if(x<left)left=x;
+        if(x>right)right=x;
+        if(y<top)top=y;
+        if(y>bottom)bottom=y;
+        count++;
+    }
+    if(count!=128||right-left!=15||bottom-top!=7){
+        fprintf(stderr,"diff=%d box=(%d,%d)-(%d,%d) colors=%x/%x\n",count,left,top,right,bottom,(unsigned)before,(unsigned)after);
+        return 4;
+    }
+    printf("STUDIO_AUTHORED_IMPORTED_BPS_STOCK_MGBA_ONLY_128_EXPECTED_PIXELS_OK %d,%d\n",left,top);
+    return 0;
+}

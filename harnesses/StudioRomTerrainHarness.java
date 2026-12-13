@@ -1,0 +1,78 @@
+package studio.gba.core;
+
+import app.gbafangame.editor.BpsPatch;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+public final class StudioRomTerrainHarness {
+    private static final int DATA=GbaRomExporter.GAME_DATA_OFFSET;
+    public static void main(String[] args)throws Exception{
+        GameProject project=GameProject.blank("Terreno propio");
+        GameScene a=project.getStartScene(), b=new GameScene("second","Destino","#123456");
+        a.setMapSize(30,20);b.setMapSize(65,41);project.getScenes().add(b);
+        GameTile grass=GameTile.create("Pasto"), road=GameTile.create("Camino"), rock=GameTile.create("Roca");
+        grass.setSolid(false);road.setSolid(false);rock.setSolid(true);
+        grass.setFriction(0);road.setFriction(0);rock.setFriction(0);
+        grass.setColor("#FF0000");road.setColor("#00FF00");
+        project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
+        b.setTileAt(31,37,1);b.setTileAt(32,37,1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
+        GameObject actor=GameObject.create(GameObject.Kind.HERO,16,24);
+        a.getObjects().add(actor);
+        b.getObjects().add(GameObject.create(GameObject.Kind.HERO,256,272));
+        project.setStartSceneId(b.getId());
+        a.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","Sin cambios"));
+        byte[] raw=new GbaRomExporter().exportProject(project);
+        Path root=Path.of(args[0]);
+        Path base=Files.write(root.resolve("origin.gba"),raw), patch=root.resolve("appearance.bps");
+        Path replay=root.resolve("replay.gba");
+        StudioRomTerrain terrain=StudioRomTerrain.open(base.toFile());
+        require(terrain.scenes().size()==2&&terrain.tileCount()==3,"atlas read only");
+        var scene=terrain.scenes().get(1);
+        require(scene.width==65&&scene.height==41&&scene.tile(32,38)==3,"second scene");
+        require(terrain.preview(scene).cell(32,38).collision==1,"solid preview");
+        Files.write(patch,new byte[]{5,6,7});
+        reject(()->terrain.plan(scene,TileRectangle.inside(65,41,31,37,32,38),2),"mixed solid/non-solid");
+        reject(()->terrain.plan(scene,TileRectangle.inside(65,41,31,37,32,37),1),"no-op");
+        reject(()->terrain.plan(scene,TileRectangle.inside(65,41,31,37,32,37),0),"empty uses ordinary friction");
+        reject(()->terrain.plan(scene,TileRectangle.inside(65,41,31,37,32,37),4),"tile outside atlas");
+        require(Arrays.equals(Files.readAllBytes(patch),new byte[]{5,6,7}),"no patch on failed preview");
+        var top=TileRectangle.inside(65,41,32,37,31,37);
+        var edit=terrain.plan(scene,top,2);
+        require(edit.changed==2,"both corners and count");
+        edit.export(patch.toFile());
+        byte[] patchOk=Files.readAllBytes(patch);
+        byte[] expected=raw.clone();
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+            .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        expected[map+37*65+31]=expected[map+37*65+32]=2;
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        require(Arrays.equals(expected,Files.readAllBytes(replay)),"exact two landscape bytes, all object/script/runtime bytes intact");
+        require(Arrays.equals(raw,Files.readAllBytes(base))&&scene.tile(31,37)==1,"source and preview not mutated");
+        require(StudioRomTerrain.open(replay.toFile()).scenes().get(1).tile(31,37)==2,"reopen patched authored ROM with same verified runtime");
+        reject(()->edit.export(base.toFile()),"dest aliases original");
+        require(Arrays.equals(raw,Files.readAllBytes(base)),"same-path rejection");
+        byte[] foreign=raw.clone();foreign[0xc0]^=1;
+        Files.write(base,foreign);
+        reject(()->StudioRomTerrain.open(base.toFile()),"same signature but different runtime");
+        reject(()->edit.export(patch.toFile()),"changed source after preview");
+        require(Arrays.equals(Files.readAllBytes(patch),patchOk),"stale source cannot clobber existing BPS");
+        byte[] bad=raw.clone();bad[map]=127;Files.write(base,bad);
+        reject(()->StudioRomTerrain.open(base.toFile()),"unknown tile ID anywhere in parsed map");
+        bad=raw.clone();bad[head+GbaRomExporter.MAP_DATA_OFFSET_FIELD]^=1;Files.write(base,bad);
+        reject(()->StudioRomTerrain.open(base.toFile()),"aliased map offset");
+        Files.write(base,raw); // The optional stock mGBA probe consumes the authored base and exact replay.
+        try(var files=Files.list(root)){require(files.count()==3,"only base, BPS and replay; no residues");}
+        System.out.println("STUDIO_AUTHORED_ROM_IMPORT_RECTANGLE_EXPORT_NO_PROJECT_NEEDED_OK");
+    }
+    private interface Step{void run()throws IOException;}
+    private static void reject(Step s,String cue)throws IOException{
+        try{s.run();}catch(IOException expected){return;}
+        throw new AssertionError(cue);
+    }
+    private static void require(boolean b,String cue){if(!b)throw new AssertionError(cue);}
+}

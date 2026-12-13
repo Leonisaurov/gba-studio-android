@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${MGBA_SRC:?stock mGBA source path}" "${MGBA_BUILD:?matching stock mGBA build path}"
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+mkdir -p "$w/classes" "$w/artifacts"
+find core/src/main/java -name '*.java' >"$w/sources"
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java
+cp -R core/src/main/resources/. "$w/classes/"
+java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts"
+cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
+  harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_BUILD/libmgba.a" -lm -lpthread -ldl -o "$w/mgba"
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/replay.gba"

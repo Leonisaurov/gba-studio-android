@@ -45,7 +45,7 @@ public final class PixelCanvasView extends View {
     private int cameraY;
     private final float touchSlop;
     private java.util.function.BiConsumer<Integer, Integer> tileTap;
-    private TileRectangle tilePreview;
+    private TileRectangle tilePreview, romAreaPreview;
     private int tileTapPointer = -1;
     private float downViewX;
     private float downViewY;
@@ -72,6 +72,7 @@ public final class PixelCanvasView extends View {
         this.romMap = null;
         this.romSelection = null;
         focusedRomCell = null;
+        romAreaPreview = null;
         this.romBackground = null;
         this.romCollisionPreview = java.util.Collections.emptyList();
         this.scene = scene;
@@ -90,6 +91,11 @@ public final class PixelCanvasView extends View {
         invalidate();
     }
 
+    public void setRomAreaPreview(TileRectangle area) {
+        romAreaPreview = romMap == null ? null : area;
+        invalidate();
+    }
+
     /** Read-only preview; never routes ROM touches to the editable scene. */
     public void setRomMap(RomMapView map, Bitmap background, CellSelection selection) {
         setTileSelection(null, null);
@@ -101,6 +107,7 @@ public final class PixelCanvasView extends View {
         romCollisionPreview = java.util.Collections.emptyList();
         romSelection = selection;
         focusedRomCell = null;
+        romAreaPreview = null;
         romBackground = background;
         setContentDescription((background == null ? "Mapa de estructura: " : "Vista previa del fondo: ") + map.label);
         invalidate();
@@ -203,6 +210,12 @@ public final class PixelCanvasView extends View {
             float t=viewport.logicalY(previewCell.y * viewport.cellPixels);
             paint.setColor(0xB2FF704A);
             canvas.drawRect(l,t,l+edge,t+edge,paint);
+        }
+        if (romAreaPreview != null) {
+            float left=viewport.logicalX(romAreaPreview.left*viewport.cellPixels);
+            float top=viewport.logicalY(romAreaPreview.top*viewport.cellPixels);
+            paint.setColor(0x9955DDEE);
+            canvas.drawRect(left,top,left+romAreaPreview.columns()*edge,top+romAreaPreview.rows()*edge,paint);
         }
         for (RomMapView.Overlay mark : romMap.overlays) {
             if (!mark.inMap || mark.x < 0 || mark.x >= romMap.width

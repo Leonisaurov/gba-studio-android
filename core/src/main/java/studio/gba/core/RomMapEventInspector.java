@@ -9,12 +9,14 @@ public final class RomMapEventInspector {
     final int width, height;
     private final RomMapView map;
     private final RomMapEventIndex index;
+    private final RomMapTileUsageIndex tileUsage;
 
     public RomMapEventInspector(RomMapView map) {
         this.map = map;
         width = map.width;
         height = map.height;
         index = new RomMapEventIndex(map);
+        tileUsage = new RomMapTileUsageIndex(map);
     }
 
     static RomMapEventInspector sample() {
@@ -43,8 +45,14 @@ public final class RomMapEventInspector {
     }
 
     public String cellLabel(int x, int y) {
-        return "Casilla " + x + ", " + y + " · " + countLabel(index.at(x, y).size())
-                + (map.cell(x, y).defined ? "" : " · Terreno sin definir");
+        RomMapView.Cell cell = map.cell(x, y);
+        String label = "Casilla " + x + ", " + y + " · " + countLabel(index.at(x, y).size());
+        if (!cell.defined) return label + " · Terreno sin definir";
+        var usage = tileUsage.find(cell.metatileId);
+        if (usage.count == 1) return label + "\nÚnico uso en este mapa";
+        return label + "\n" + usage.count + " usos en este mapa · Primer uso "
+                + usage.first.x + ", " + usage.first.y
+                + (usage.variants.size() > 1 ? " · " + usage.variants.size() + " variantes de altura/colisión" : "");
     }
 
     public List<String> details(int x, int y) {

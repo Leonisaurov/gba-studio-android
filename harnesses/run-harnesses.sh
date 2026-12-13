@@ -36,13 +36,15 @@ java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.harness.CBlockHarness
 # Authored editor data only: no cartridge path or Android device.
 PATCH_CHECK=$(mktemp -d)
 trap 'rm -rf "$PATCH_CHECK"' EXIT
-mkdir -p "$PATCH_CHECK/artifacts" "$PATCH_CHECK/private" "$PATCH_CHECK/project-fill"
+mkdir -p "$PATCH_CHECK/artifacts" "$PATCH_CHECK/private" "$PATCH_CHECK/project-fill" "$PATCH_CHECK/rom-terrain"
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.core.SceneTileFillHarness "$PATCH_CHECK/project-fill"
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.core.StudioRomTerrainHarness "$PATCH_CHECK/rom-terrain"
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.core.MapCollisionPolicyHarness
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.core.TerrainImpactSampleHarness
 java -ea -Djava.io.tmpdir="$PATCH_CHECK/private" -cp "$CORE_CLASSES:$HARNESS_CLASSES" \
     studio.gba.core.TerrainImpactBpsHarness "$PATCH_CHECK/artifacts"
 java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.core.RomMapEventIndexHarness
+java -ea -cp "$CORE_CLASSES:$HARNESS_CLASSES" studio.gba.core.RomMapTileUsageIndexHarness
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCompletionHarness "$ROOT_DIR/app/src/main/assets/gba-sdk/include"
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCompletionAndroidRegexHarness
 java -ea -cp "$APP_CLASSES:$HARNESS_CLASSES" studio.gba.app.CCodeAnalyzerHarness

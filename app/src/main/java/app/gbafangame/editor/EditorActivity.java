@@ -26,6 +26,8 @@ import studio.gba.core.FireRedMapReader;
 import studio.gba.core.FireRedMapCatalog;
 import studio.gba.core.RomMapView;
 import studio.gba.core.RomMapNavigation;
+import studio.gba.core.StudioRomTerrain;
+import studio.gba.core.TileRectangle;
 import studio.gba.app.PixelCanvasView;
 import java.io.*;
 import java.util.ArrayList;
@@ -51,7 +53,8 @@ public final class EditorActivity extends Activity {
     private TextView status;
     private Spinner chooser;
     private EditText name;
-    private Button open, export, code, mapButton, mapCatalog;
+    private Button open, export, code, mapButton, mapCatalog, studioMaps;
+    private StudioRomTerrain studioTerrain;
     private boolean busy;
     private volatile boolean closed;
 
@@ -62,6 +65,8 @@ public final class EditorActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        final android.content.res.AssetManager assets=getApplicationContext().getAssets();
+        studio.gba.core.GbaRomExporter.setBundledEngineSource(()->assets.open("studio-engine/gba-engine.bin"));
         LinearLayout panel=new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(20),dp(20),dp(20),dp(24));
@@ -111,6 +116,8 @@ public final class EditorActivity extends Activity {
         mapButton.setOnClickListener(v->showRomMap());
         mapCatalog=new Button(this); mapCatalog.setText("Explorar mapas"); panel.addView(mapCatalog);
         mapCatalog.setOnClickListener(v->showMapCatalog());
+        studioMaps=new Button(this); studioMaps.setText("Editar terreno de Studio"); panel.addView(studioMaps);
+        studioMaps.setOnClickListener(v->chooseStudioTerrain());
         open.setOnClickListener(v->select(Intent.ACTION_OPEN_DOCUMENT,OPEN));
         export.setOnClickListener(v->makePatch());
         controls(false);
@@ -125,6 +132,8 @@ public final class EditorActivity extends Activity {
         mapButton.setVisibility(ready?View.VISIBLE:View.GONE);
         mapCatalog.setEnabled(ready&&!running);
         mapCatalog.setVisibility(ready?View.VISIBLE:View.GONE);
+        studioMaps.setEnabled(studioTerrain!=null&&!running);
+        studioMaps.setVisibility(studioTerrain!=null?View.VISIBLE:View.GONE);
         code.setVisibility(original!=null?View.VISIBLE:View.GONE);
         chooser.setVisibility(ready?View.VISIBLE:View.GONE);
         name.setVisibility(ready?View.VISIBLE:View.GONE);
@@ -242,7 +251,8 @@ public final class EditorActivity extends Activity {
         });
     }
     private void openRom(Uri uri){
-        drop(original); original=null; selectedRom=null; species=Collections.emptyList(); name.setText("");
+        drop(original); original=null; selectedRom=null; studioTerrain=null;
+        species=Collections.emptyList(); name.setText("");
         controls(true);status.setText("Leyendo la ROM…");
         worker.execute(()->{
             File local=null;
@@ -254,16 +264,21 @@ public final class EditorActivity extends Activity {
                 }
                 FangameEditor.Inspection meta=FangameEditor.inspect(local);
                 final boolean readable=meta.supported||FangameEditor.validGbaHeader(local);
+                StudioRomTerrain loadedTerrain=null;
+                if(readable&&"GBAS".equals(meta.gameCode)){
+                    try{loadedTerrain=StudioRomTerrain.open(local);}catch(IOException notThisRuntime){ /* generic inspector remains available */ }
+                }
+                final StudioRomTerrain terrain=loadedTerrain;
                 final File staged=local; local=null;
                 runOnUiThread(()->{
                     if(closed){drop(staged);return;}
-                    if(readable){original=staged;selectedRom=uri;species=meta.species;}
+                    if(readable){original=staged;selectedRom=uri;species=meta.species;studioTerrain=terrain;}
                     else drop(staged);
                     ArrayList<String> rows=new ArrayList<>();
                     for(FangameEditor.Species entry:species)rows.add(entry.name+"  ·  "+entry.id);
                     ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,rows);
                     adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);chooser.setAdapter(adapter);
-                    status.setText(meta.supported?meta.title+" · "+meta.gameCode+" · Rev. "+meta.revision:
+                    status.setText(terrain!=null?meta.title+" · Terreno editable · motor visual de Studio":meta.supported?meta.title+" · "+meta.gameCode+" · Rev. "+meta.revision:
                         meta.title+" · "+meta.reason);
                     controls(false);
                 });
@@ -273,6 +288,81 @@ public final class EditorActivity extends Activity {
             }finally{drop(local);}
         });
     }
+    private boolean terrainCurrent(StudioRomTerrain terrain){
+        return !closed&&!busy&&terrain!=null&&terrain==studioTerrain&&original!=null;
+    }
+    private void chooseStudioTerrain(){
+        StudioRomTerrain terrain=studioTerrain;
+        if(!terrainCurrent(terrain))return;
+        List<StudioRomTerrain.Scene> scenes=terrain.scenes();
+        String[] rows=new String[scenes.size()];
+        for(int i=0;i<rows.length;i++)rows[i]=scenes.get(i).label();
+        new AlertDialog.Builder(this).setTitle("Editar terreno de Studio")
+            .setItems(rows,(d,i)->{if(terrainCurrent(terrain))showStudioTerrain(terrain,scenes.get(i));})
+            .setNegativeButton("Cerrar",null).show();
+    }
+    private void showStudioTerrain(StudioRomTerrain terrain,StudioRomTerrain.Scene scene){
+        RomMapView map=terrain.preview(scene);
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(6),dp(12),dp(6));
+        body.addView(text("Selecciona dos esquinas y un tile. Solo se cambia el aspecto, no la colisión, fricción ni rebote.",14));
+        PixelCanvasView canvas=new PixelCanvasView(this);
+        body.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
+        TextView detail=text("Toca la primera esquina.",14);
+        detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(detail);
+        Button clear=new Button(this);clear.setText("Nueva selección");body.addView(clear);
+        Button choose=new Button(this);choose.setText("Tile de destino");body.addView(choose);
+        Button save=new Button(this);save.setText("Exportar parche BPS");save.setEnabled(false);body.addView(save);
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        AlertDialog panel=new AlertDialog.Builder(this).setTitle(scene.label()).setView(scroll)
+                .setNegativeButton("Cancelar",null).create();
+        final int[] corner={-1,-1},tile={0};
+        final TileRectangle[] area={null};
+        final StudioRomTerrain.Edit[] edit={null};
+        Runnable refresh=()->{
+            edit[0]=null;save.setEnabled(false);
+            choose.setText(tile[0]==0?"Tile: vacío":"Tile: "+tile[0]);
+            canvas.setRomAreaPreview(area[0]);
+            if(area[0]==null)return;
+            try{
+                edit[0]=terrain.plan(scene,area[0],tile[0]);
+                detail.setText(edit[0].changed+" casillas cambiarán en el parche.");
+                save.setEnabled(true);
+            }catch(IOException denied){detail.setText(denied.getMessage());}
+        };
+        canvas.setRomMap(map,null,cell->{
+            if(!terrainCurrent(terrain)||!panel.isShowing()||area[0]!=null)return;
+            if(corner[0]<0){
+                corner[0]=cell.x;corner[1]=cell.y;
+                canvas.setRomAreaPreview(TileRectangle.inside(map.width,map.height,cell.x,cell.y,cell.x,cell.y));
+                detail.setText("Primera esquina: "+cell.x+", "+cell.y+" · Tile "+cell.metatileId+". Toca la segunda.");
+            }else{
+                area[0]=TileRectangle.inside(map.width,map.height,corner[0],corner[1],cell.x,cell.y);
+                refresh.run();
+            }
+        });
+        clear.setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||!panel.isShowing())return;
+            corner[0]=corner[1]=-1;area[0]=null;refresh.run();detail.setText("Toca la primera esquina.");
+        });
+        choose.setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||!panel.isShowing())return;
+            String[] ids=new String[terrain.tileCount()+1];ids[0]="Vacío";
+            for(int i=1;i<ids.length;i++)ids[i]="Tile "+i;
+            new AlertDialog.Builder(this).setTitle("Tile de destino").setSingleChoiceItems(ids,tile[0],(picker,index)->{
+                if(terrainCurrent(terrain)&&panel.isShowing()){tile[0]=index;refresh.run();}
+                picker.dismiss();
+            }).setNegativeButton("Volver",null).show();
+        });
+        save.setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||!panel.isShowing()||edit[0]==null)return;
+            StudioRomTerrain.Edit confirmed=edit[0];
+            panel.dismiss();
+            stagePatch("terreno-studio.bps",confirmed::export);
+        });
+        panel.show();
+    }
+
     private void showMapCatalog() {
         File base=original;
         if(base==null||busy)return;

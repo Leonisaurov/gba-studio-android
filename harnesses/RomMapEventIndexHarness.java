@@ -32,7 +32,7 @@ public final class RomMapEventIndexHarness {
         check(inspector.width == 4 && inspector.height == 3);
         check(inspector.marker(1, 2).equals("2") && inspector.marker(3, 1).equals("?1"));
         check(inspector.marker(0, 0).equals("·"));
-        check(inspector.cellLabel(1, 2).equals("Casilla 1, 2 · 2 eventos"));
+        check(inspector.cellLabel(1, 2).equals("Casilla 1, 2 · 2 eventos\n11 usos en este mapa · Primer uso 0, 0"));
         check(inspector.cellLabel(3, 1).contains("Terreno sin definir"));
         check(inspector.details(1, 2).equals(List.of("Acceso · Altura 1", "Disparador · Altura 2")));
         check(inspector.details(3, 1).equals(List.of(

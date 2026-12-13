@@ -209,6 +209,17 @@ public final class GbaRomExporter {
         return issues;
     }
 
+    static boolean matchesBundledMapRuntime(byte[] rom) {
+        if (rom == null || rom.length < GAME_DATA_OFFSET || rom[0xac]!='G' || rom[0xad]!='B'
+                || rom[0xae]!='A' || rom[0xaf]!='S' || rom[0xb0]!='0' || rom[0xb1]!='1' || rom[0xbc]!=0)
+            return false;
+        byte[] runtime = loadEngine();
+        if (runtime.length == 0 || runtime.length > GAME_DATA_OFFSET - HEADER_SIZE
+                || !regionEquals(rom, HEADER_SIZE, runtime)) return false;
+        for (int i=HEADER_SIZE+runtime.length;i<GAME_DATA_OFFSET;i++) if(rom[i]!=0)return false;
+        return true;
+    }
+
     private static byte[] buildRom(GameProject project, List<GameScene> scenes, GameScene start) {
         byte[] code = loadEngine();
         if (code.length == 0 || code.length > GAME_DATA_OFFSET - HEADER_SIZE) {
