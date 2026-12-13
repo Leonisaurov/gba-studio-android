@@ -1,0 +1,99 @@
+package studio.gba.core;
+
+import app.gbafangame.editor.CompiledBpsExport;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+
+/** Explicit fixed links of the exact imported visual runtime; no event scripts. */
+public final class StudioRomPortals {
+    private final File base;
+    private final CompiledBpsExport.Reference reference;
+    private final List<Portal> portals;
+    private final List<Integer> viable;
+    private StudioRomPortals(File base,CompiledBpsExport.Reference reference,
+                             List<Portal> portals,List<Integer> viable){
+        this.base=base;this.reference=reference;
+        this.portals=List.copyOf(portals);this.viable=List.copyOf(viable);
+    }
+    public static final class Portal {
+        public final int scene,object,x,y,destination;
+        private final int at;
+        private Portal(int scene,int object,int x,int y,int destination,int at){
+            this.scene=scene;this.object=object;this.x=x;this.y=y;this.destination=destination;this.at=at;
+        }
+        public String label(){return "Escena "+(scene+1)+" · Portal "+(object+1)+" ("+x+", "+y+") → Escena "+(destination+1);}
+    }
+    static StudioRomPortals inspect(File base,CompiledBpsExport.Reference ref,int count,byte[] rom){
+        var good=new ArrayList<Integer>();
+        for(int scene=0;scene<count;scene++){
+            int start=start(scene),width=u16(rom,start+8)*GameScene.TILE_SIZE,height=u16(rom,start+10)*GameScene.TILE_SIZE;
+            int found=0;boolean inside=false;
+            for(int i=0;i<u16(rom,start+2);i++){
+                int obj=object(scene,i);
+                if(u16(rom,obj+10)==GameObject.Kind.HERO.ordinal()){
+                    found++;
+                    int x=u16(rom,obj),y=u16(rom,obj+2),w=u16(rom,obj+4),h=u16(rom,obj+6);
+                    inside=w>0&&h>0&&x+w<=width&&y+h<=height;
+                }
+            }
+            if(found==1&&inside)good.add(scene);
+        }
+        var all=new ArrayList<Portal>();
+        for(int scene=0;scene<count;scene++){
+            int start=start(scene),objects=u16(rom,start+2),entries=u16(rom,start+4);
+            int width=u16(rom,start+8)*GameScene.TILE_SIZE,height=u16(rom,start+10)*GameScene.TILE_SIZE;
+            var seen=new HashSet<Integer>();
+            var local=new ArrayList<Portal>();
+            boolean ambiguous=false;
+            for(int i=0;i<entries;i++){
+                int at=start+GbaRomExporter.TRANSITIONS_OFFSET+i*GbaRomExporter.TRANSITION_SIZE;
+                int id=u16(rom,at),destination=u16(rom,at+2);
+                // A wildcard or malformed/duplicate binding can shadow a row.
+                if(id>=objects||destination>=count||!seen.add(id)){ambiguous=true;break;}
+                int obj=object(scene,id),x=u16(rom,obj),y=u16(rom,obj+2);
+                int w=u16(rom,obj+4),h=u16(rom,obj+6);
+                if(u16(rom,obj+10)!=GameObject.Kind.PORTAL.ordinal()||w==0||h==0||x>=width||y>=height){
+                    ambiguous=true;break;
+                }
+                local.add(new Portal(scene,id,x,y,destination,at+2));
+            }
+            if(!ambiguous)all.addAll(local);
+        }
+        return new StudioRomPortals(base,ref,all,good);
+    }
+    public List<Portal> portals(){return portals;}
+    public List<Integer> alternatives(Portal portal){
+        if(!portals.contains(portal))throw new IllegalArgumentException("Portal de otra ROM.");
+        List<Integer> result=new ArrayList<>();
+        for(int scene:viable)if(scene!=portal.scene&&scene!=portal.destination)result.add(scene);
+        return List.copyOf(result);
+    }
+    public Edit plan(Portal portal,int destination)throws IOException{
+        if(!portals.contains(portal)||!alternatives(portal).contains(destination))
+            throw new IOException("El destino debe ser otra escena con un personaje inicial válido.");
+        return new Edit(portal,destination);
+    }
+    public final class Edit {
+        private final Portal portal;
+        public final int destination;
+        private Edit(Portal portal,int destination){this.portal=portal;this.destination=destination;}
+        public void export(File output)throws IOException{
+            byte[] rom=StudioRomTerrain.read(base,reference);
+            if(u16(rom,portal.at)!=portal.destination)
+                throw new IOException("Cambió la transición original.");
+            rom[portal.at]=(byte)destination;
+            rom[portal.at+1]=(byte)(destination>>>8);
+            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,output);
+        }
+    }
+    private static int start(int scene){
+        return GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+scene*GbaRomExporter.SCENE_STRIDE;
+    }
+    private static int object(int scene,int index){
+        return start(scene)+GbaRomExporter.SCENE_HEADER_SIZE+index*GbaRomExporter.OBJECT_SIZE;
+    }
+    private static int u16(byte[] a,int i){return (a[i]&255)|(a[i+1]&255)<<8;}
+}

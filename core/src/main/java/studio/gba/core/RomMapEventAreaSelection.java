@@ -10,6 +10,7 @@ public final class RomMapEventAreaSelection {
     private Phase phase = Phase.INACTIVE;
     private int x0, y0;
     private TileRectangle preview;
+    private RomMapEventInspector.AreaTerrain terrain;
     private List<RomMapEventInspector.PlacedEvent> confirmedRows = Collections.emptyList();
 
     public RomMapEventAreaSelection(RomMapEventInspector events) {
@@ -19,15 +20,20 @@ public final class RomMapEventAreaSelection {
     public boolean active() { return phase != Phase.INACTIVE; }
     public TileRectangle preview() { return preview; }
     public List<RomMapEventInspector.PlacedEvent> confirmedRows() { return confirmedRows; }
+    public List<RomMapEventInspector.AreaMetatile> terrainRows() {
+        return terrain == null ? Collections.emptyList() : terrain.tiles;
+    }
 
     public void begin() {
         preview = null;
+        terrain = null;
         confirmedRows = Collections.emptyList();
         phase = Phase.START;
     }
 
     public void cancel() {
         preview = null;
+        terrain = null;
         confirmedRows = Collections.emptyList();
         phase = Phase.INACTIVE;
     }
@@ -44,6 +50,7 @@ public final class RomMapEventAreaSelection {
             phase = Phase.END;
         } else {
             confirmedRows = events.placedInside(preview);
+            terrain = events.terrainInside(preview);
             phase = Phase.COMPLETE;
         }
         return true;
@@ -55,7 +62,8 @@ public final class RomMapEventAreaSelection {
             case END: return "Primera esquina: " + x0 + ", " + y0 + ". Toca la segunda.";
             case COMPLETE:
                 return "Área de " + preview.columns() + " × " + preview.rows() + " · Solo lectura\n"
-                        + events.describeFootprint(preview.left, preview.top, preview.right, preview.bottom);
+                        + events.describeFootprint(preview.left, preview.top, preview.right, preview.bottom)
+                        + "\nTipos de metatile: " + terrain.tiles.size() + " · Casillas sin definir: " + terrain.undefinedCells;
             default: return "";
         }
     }

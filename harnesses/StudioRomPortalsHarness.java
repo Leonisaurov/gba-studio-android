@@ -1,0 +1,68 @@
+package studio.gba.core;
+
+import app.gbafangame.editor.BpsPatch;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+public final class StudioRomPortalsHarness {
+    public static void main(String[] args)throws Exception{
+        var project=GameProject.blank("Portal propio");
+        var a=project.getStartScene();
+        a.setBackgroundColor("#101010");
+        var b=new GameScene("red","Rojo","#FF0000");
+        var c=new GameScene("green","Verde","#00FF00");
+        var d=new GameScene("empty","Vacía","#0000FF");
+        project.getScenes().add(b);project.getScenes().add(c);project.getScenes().add(d);
+        a.getObjects().clear();
+        for(GameScene sc:java.util.List.of(a,b,c))
+            sc.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+        var door=GameObject.create(GameObject.Kind.PORTAL,16,16);
+        door.setWidth(48);door.setHeight(48);door.setSpritePixels("0".repeat(64));
+        a.getObjects().add(door);
+        a.getEvents().add(new GameEvent(null,GameEvent.Trigger.INTERACT,GameEvent.Action.GO_TO_SCENE,door.getId(),b.getId(),""));
+        byte[] rom=new GbaRomExporter().exportProject(project);
+        Path root=Path.of(args[0]),base=Files.write(root.resolve("origin.gba"),rom), patch=root.resolve("portal.bps");
+        var source=StudioRomTerrain.open(base.toFile()).inspectPortals();
+        require(source.portals().size()==1,"exact number of fixed portals");
+        var portal=source.portals().get(0);
+        require(portal.scene==0&&portal.object==1&&portal.x==16&&portal.y==16&&portal.destination==1,"record is typed");
+        require(source.alternatives(portal).equals(java.util.List.of(2)),"only new known hero scene");
+        refuse(()->source.plan(portal,0),"never self-link");
+        refuse(()->source.plan(portal,1),"original is no-op");
+        refuse(()->source.plan(portal,3),"missing hero");
+        refuse(()->source.plan(portal,4),"out of range");
+        var other=StudioRomTerrain.open(base.toFile()).inspectPortals();
+        refuse(()->other.plan(portal,2),"foreign record with same bytes");
+        var edit=source.plan(portal,2);
+        edit.export(patch.toFile());
+        Path target=root.resolve("replay.gba");
+        BpsPatch.apply(base.toFile(),patch.toFile(),target.toFile());
+        int header=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET;
+        int record=header+GbaRomExporter.TRANSITIONS_OFFSET;
+        byte[] want=rom.clone();want[record+2]=2;
+        require(Arrays.equals(want,Files.readAllBytes(target)),"only destination changed, original intact");
+        require(Arrays.equals(rom,Files.readAllBytes(base)),"immutable base");
+        require(StudioRomTerrain.open(target.toFile()).inspectPortals().portals().get(0).destination==2,"reopen patched route");
+        var fixed=Files.readAllBytes(patch);
+        refuse(()->edit.export(base.toFile()),"cannot overwrite base");
+        byte[] ambiguous=rom.clone();ambiguous[record]=(byte)255;ambiguous[record+1]=(byte)255;
+        Files.write(base,ambiguous);
+        require(StudioRomTerrain.open(base.toFile()).inspectPortals().portals().isEmpty(),"wildcard not editable");
+        refuse(()->edit.export(patch.toFile()),"mutated source");
+        require(Arrays.equals(fixed,Files.readAllBytes(patch)),"old patch untouched");
+        byte[] duplicate=rom.clone();duplicate[header+4]=2;
+        System.arraycopy(duplicate,record,duplicate,record+4,4);
+        Files.write(base,duplicate);
+        require(StudioRomTerrain.open(base.toFile()).inspectPortals().portals().isEmpty(),"duplicate blocked");
+        Files.write(base,rom);
+        System.out.println("STUDIO_AUTHORED_PORTAL_FIXED_DESTINATION_EXACT_BPS_OK");
+    }
+    private interface Step { void run()throws IOException; }
+    private static void refuse(Step step,String label)throws IOException{
+        try{step.run();}catch(IOException denied){return;}
+        throw new AssertionError(label);
+    }
+    private static void require(boolean yes,String label){if(!yes)throw new AssertionError(label);}
+}

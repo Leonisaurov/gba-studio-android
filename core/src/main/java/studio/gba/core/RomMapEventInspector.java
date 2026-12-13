@@ -115,6 +115,41 @@ public final class RomMapEventInspector {
         return Collections.unmodifiableList(rows);
     }
 
+    public static final class AreaMetatile {
+        public final RomMapTileUsageIndex.Usage local;
+        public final int mapCount;
+
+        private AreaMetatile(RomMapTileUsageIndex.Usage local, int mapCount) {
+            this.local = local;
+            this.mapCount = mapCount;
+        }
+
+        public String label() {
+            return "Metatile " + local.metatileId + " · " + local.count + " en el área / "
+                    + mapCount + " en el mapa\nPrimero: " + local.first.x + ", " + local.first.y
+                    + (local.variants.size() > 1 ? " · " + local.variants.size() + " variantes de altura/colisión" : "");
+        }
+    }
+
+    static final class AreaTerrain {
+        final List<AreaMetatile> tiles;
+        final int undefinedCells;
+
+        private AreaTerrain(List<AreaMetatile> tiles, int undefinedCells) {
+            this.tiles = Collections.unmodifiableList(tiles);
+            this.undefinedCells = undefinedCells;
+        }
+    }
+
+    AreaTerrain terrainInside(TileRectangle area) {
+        var localIndex = RomMapTileUsageIndex.within(map, area);
+        List<AreaMetatile> tiles = new ArrayList<>();
+        for (var local : localIndex.rows) {
+            tiles.add(new AreaMetatile(local, tileUsage.find(local.metatileId).count));
+        }
+        return new AreaTerrain(tiles, localIndex.undefinedCells);
+    }
+
     public List<String> unresolved() {
         return format(index.unplaced, true);
     }

@@ -49,11 +49,25 @@ public final class RomMapTileUsageIndex {
     }
 
     public RomMapTileUsageIndex(RomMapView view) {
+        this(view, null);
+    }
+
+    public static RomMapTileUsageIndex within(RomMapView view, TileRectangle bounds) {
+        return new RomMapTileUsageIndex(view, Objects.requireNonNull(bounds, "bounds"));
+    }
+
+    private RomMapTileUsageIndex(RomMapView view, TileRectangle bounds) {
         Objects.requireNonNull(view, "map");
+        if (bounds != null && TileRectangle.inside(view.width, view.height,
+                bounds.left, bounds.top, bounds.right, bounds.bottom) == null)
+            throw new IndexOutOfBoundsException("Área de terreno fuera del mapa");
+        int left = bounds == null ? 0 : bounds.left, top = bounds == null ? 0 : bounds.top;
+        int right = bounds == null ? view.width - 1 : bounds.right;
+        int bottom = bounds == null ? view.height - 1 : bounds.bottom;
         int missing = 0;
         Count[] totals = new Count[IDS];
         Map<Integer, Count> exact = new HashMap<>();
-        for (int y = 0; y < view.height; y++) for (int x = 0; x < view.width; x++) {
+        for (int y = top; y <= bottom; y++) for (int x = left; x <= right; x++) {
             RomMapView.Cell cell = view.cell(x, y);
             if (!cell.defined) {
                 missing++;

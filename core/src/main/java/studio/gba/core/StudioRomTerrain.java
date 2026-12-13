@@ -78,6 +78,10 @@ public final class StudioRomTerrain {
         return StudioRomDialogue.inspect(this,base,reference,scenes.size(),read(base,reference));
     }
 
+    public StudioRomPortals inspectPortals() throws IOException {
+        return StudioRomPortals.inspect(base,reference,scenes.size(),read(base,reference));
+    }
+
     public List<Scene> scenes(){return scenes;}
     public int tileCount(){return flags.length-1;}
     public RomMapView preview(Scene scene){

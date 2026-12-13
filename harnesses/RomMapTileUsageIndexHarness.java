@@ -60,6 +60,32 @@ public final class RomMapTileUsageIndexHarness {
         var empty = new RomMapTileUsageIndex(map(2, 0x03ff, 0x03ff, 0x03ff, 0x03ff));
         check(empty.undefinedCells == 4 && empty.rows.isEmpty() && empty.find(1023) == null,
                 "all-undefined grid has no usage rows");
+        var bounds = TileRectangle.inside(4,3,3,2,2,0);
+        var scoped = RomMapTileUsageIndex.within(authored,bounds);
+        check(scoped.find(5).count == 3 && scoped.find(5).first == authored.cell(2,0)
+                && scoped.find(5).variants.size() == 2, "scope does not borrow variants/first from outside");
+        check(scoped.find(1023).count == 1 && scoped.undefinedCells == 1 && scoped.find(6) == null,
+                "inside undefined word remains separate from live ID 1023");
+        try {
+            RomMapTileUsageIndex.within(authored,TileRectangle.inside(5,3,4,0,4,1));
+            throw new AssertionError("larger map area was clipped silently");
+        } catch (IndexOutOfBoundsException expected) {}
+        var selection = new RomMapEventAreaSelection(inspector);
+        selection.begin();
+        check(selection.capture(3,2) && selection.terrainRows().isEmpty(), "not ready at first corner");
+        check(selection.capture(2,0) && selection.terrainRows().size() == 3, "three types in completed area");
+        var selected = selection.terrainRows().get(1);
+        check(selected.local.metatileId == 5 && selected.mapCount == 5
+                && selected.label().contains("3 en el área / 5 en el mapa")
+                && selected.label().contains("Primero: 2, 0"), "uses separate local and full count");
+        check(selection.label().contains("Casillas sin definir: 1"), "visible undefined count");
+        immutable(selection.terrainRows());
+        selection.cancel();
+        check(selection.terrainRows().isEmpty(), "cancel clears prior result");
+        selection.begin();
+        check(selection.capture(1,0) && selection.capture(1,0) && selection.terrainRows().isEmpty()
+                && selection.label().contains("Casillas sin definir: 1"), "undefined-only area has no selectable terrain");
+        System.out.println("STUDIO_AREA_METATILES_RECTANGLE_EXCLUDES_UNDEFINED_AND_OUTSIDE_USES_OK");
         System.out.println("STUDIO_METATILE_USAGE_EXACT_VARIANTS_FIRST_POSITIONS_AND_SENTINEL_OK");
     }
 }

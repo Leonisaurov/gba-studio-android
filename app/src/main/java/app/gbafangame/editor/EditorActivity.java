@@ -27,6 +27,7 @@ import studio.gba.core.FireRedMapCatalog;
 import studio.gba.core.RomMapView;
 import studio.gba.core.RomMapNavigation;
 import studio.gba.core.StudioRomTerrain;
+import studio.gba.core.StudioRomPortals;
 import studio.gba.core.StudioRomDialogue;
 import studio.gba.core.TileRectangle;
 import studio.gba.app.PixelCanvasView;
@@ -324,19 +325,65 @@ public final class EditorActivity extends Activity {
                     }).show();
         }catch(IOException denied){status.setText(denied.getMessage());}
     }
+    private void chooseStudioPortal(StudioRomTerrain terrain){
+        if(!terrainCurrent(terrain))return;
+        controls(true);
+        worker.execute(()->{
+            try{
+                StudioRomPortals source=terrain.inspectPortals();
+                runOnUiThread(()->{
+                    if(closed||terrain!=studioTerrain)return;
+                    controls(false);
+                    var portals=source.portals();
+                    if(portals.isEmpty()){
+                        status.setText("No se encontraron portales con un destino fijo comprobado.");
+                        return;
+                    }
+                    String[] rows=portals.stream().map(StudioRomPortals.Portal::label).toArray(String[]::new);
+                    new AlertDialog.Builder(this).setTitle("Portales de Studio").setItems(rows,(d,i)->{
+                        if(!terrainCurrent(terrain))return;
+                        var portal=portals.get(i);
+                        var alternatives=source.alternatives(portal);
+                        if(alternatives.isEmpty()){
+                            status.setText("No hay otro destino con personaje inicial válido.");
+                            return;
+                        }
+                        String[] choices=alternatives.stream().map(n->terrain.scenes().get(n).label()).toArray(String[]::new);
+                        new AlertDialog.Builder(this).setTitle("Destino nuevo").setItems(choices,(p,n)->{
+                            if(!terrainCurrent(terrain))return;
+                            try{
+                                var pending=source.plan(portal,alternatives.get(n));
+                                new AlertDialog.Builder(this).setTitle("Cambiar destino")
+                                        .setMessage(portal.label()+"\nNuevo destino: "+choices[n]+"\nSe exportará un BPS separado de portales.")
+                                        .setNegativeButton("Cancelar",null).setPositiveButton("Exportar BPS",(q,k)->{
+                                            if(terrainCurrent(terrain))stagePatch("portales-studio.bps",pending::export);
+                                        }).show();
+                            }catch(IOException denied){status.setText(denied.getMessage());}
+                        }).setNegativeButton("Volver",(p,n)->chooseStudioPortal(terrain)).show();
+                    }).setNegativeButton("Volver",(d,n)->chooseStudioTerrain()).show();
+                });
+            }catch(IOException denied){
+                runOnUiThread(()->{
+                    if(!closed&&terrain==studioTerrain){controls(false);status.setText(error("Portales no disponibles",denied));}
+                });
+            }
+        });
+    }
     private void chooseStudioTerrain(){
         StudioRomTerrain terrain=studioTerrain;
         if(!terrainCurrent(terrain))return;
         List<StudioRomTerrain.Scene> scenes=terrain.scenes();
         StudioRomTerrain.Draft draft=terrainDraft;
-        String[] rows=new String[scenes.size()+(draft.canUndo()?1:0)];
+        String[] rows=new String[scenes.size()+1+(draft.canUndo()?1:0)];
         for(int i=0;i<scenes.size();i++)rows[i]=scenes.get(i).label();
-        if(draft.canUndo())rows[scenes.size()]="Descartar borrador…";
+        rows[scenes.size()]="Editar destinos de portales…";
+        if(draft.canUndo())rows[scenes.size()+1]="Descartar borrador…";
         String title="Terreno · "+draft.count()+" cambios";
         AlertDialog panel=new AlertDialog.Builder(this).setTitle(title)
             .setItems(rows,(d,i)->{
                 if(!terrainCurrent(terrain)||draft!=terrainDraft)return;
                 if(i<scenes.size())showStudioTerrain(terrain,scenes.get(i));
+                else if(i==scenes.size())chooseStudioPortal(terrain);
                 else new AlertDialog.Builder(this).setTitle("¿Descartar los cambios pendientes?")
                         .setMessage("El archivo GBA y los parches que ya guardaste no cambiarán.")
                         .setNegativeButton("Conservar",(p,n)->chooseStudioTerrain())
@@ -590,10 +637,12 @@ public final class EditorActivity extends Activity {
                     var selection=new studio.gba.core.RomMapEventAreaSelection(events);
                     Button inspectArea=new Button(this);inspectArea.setText("Inspeccionar área");
                     Button areaEvents=new Button(this);areaEvents.setVisibility(View.GONE);
+                    Button areaTerrain=new Button(this);areaTerrain.setVisibility(View.GONE);
                     Runnable clearSelection=()->{
                         selection.cancel();canvas.setRomAreaPreview(null);
                         inspectArea.setText("Inspeccionar área");
                         areaEvents.setVisibility(View.GONE);
+                        areaTerrain.setVisibility(View.GONE);
                     };
                     inspectArea.setOnClickListener(v->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
@@ -608,6 +657,25 @@ public final class EditorActivity extends Activity {
                     });
                     body.addView(inspectArea);
                     body.addView(areaEvents);
+                    body.addView(areaTerrain);
+                    areaTerrain.setOnClickListener(v->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                        var captured=selection.preview();
+                        var rows=selection.terrainRows();
+                        if(captured==null||rows.isEmpty())return;
+                        String[] labels=new String[rows.size()];
+                        for(int i=0;i<labels.length;i++)labels[i]=rows.get(i).label();
+                        new AlertDialog.Builder(this).setTitle("Terreno del área · Solo lectura")
+                            .setItems(labels,(picker,i)->{
+                                if(closed||busy||base!=original||!mapDialog.isShowing()
+                                        ||selection.preview()!=captured)return;
+                                var cell=rows.get(i).local.first;
+                                if(canvas.outlineRomCell(cell.x,cell.y)){
+                                    detail.setText(labels[i]+"\n"+selection.label());
+                                    area.smoothScrollTo(0,0);
+                                }
+                            }).setNegativeButton("Volver al mapa",null).show();
+                    });
                     areaEvents.setOnClickListener(v->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
                         var captured=selection.preview();
@@ -635,6 +703,9 @@ public final class EditorActivity extends Activity {
                             int count=selection.confirmedRows().size();
                             areaEvents.setVisibility(count==0?View.GONE:View.VISIBLE);
                             if(count>0)areaEvents.setText("Ver eventos del área ("+count+")");
+                            int tiles=selection.terrainRows().size();
+                            areaTerrain.setVisibility(tiles==0?View.GONE:View.VISIBLE);
+                            if(tiles>0)areaTerrain.setText("Ver terreno del área ("+tiles+")");
                             return;
                         }
                         if(selection.active())clearSelection.run();

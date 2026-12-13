@@ -25,8 +25,8 @@ public final class GbaRomExporter {
     public static final int BATTLE_PROFILE_MAX_ACTORS = BattleTableAdapter.MAX_ROM_COMBATANTS;
     public static final int SCENE_HEADER_SIZE = 16;
     public static final int MAP_DATA_OFFSET_FIELD = 12;
-    private static final int OBJECT_SIZE = 216;
-    private static final int TRANSITION_SIZE = 4;
+    static final int OBJECT_SIZE = 216;
+    static final int TRANSITION_SIZE = 4;
     private static final int TILE_DATA_SIZE = 36;
     private static final int DIRECTION_ANIMATION_RECORD_SIZE = 3 * GameObject.MAX_WALK_FRAMES * 32;
     public static final int EVENT_DATA_SIZE = 1040;

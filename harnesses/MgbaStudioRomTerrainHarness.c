@@ -6,7 +6,7 @@
 #define W 240
 #define H 160
 static color_t one[W*H], two[W*H];
-static int render(const char* path,color_t* pixels){
+static int render(const char* path,color_t* pixels,int interact,color_t* before){
     struct mCore* c=GBACoreCreate();
     if(!c)return 0;
     c->opts.useBios=false;c->opts.skipBios=true;
@@ -19,11 +19,28 @@ static int render(const char* path,color_t* pixels){
     if(!f||!c->loadROM(c,f)){if(f)f->close(f);mCoreConfigDeinit(&c->config);c->deinit(c);return 0;}
     c->reset(c);
     for(int i=0;i<12;i++)c->runFrame(c);
+    if(before)*before=pixels[0];
+    if(interact){
+        c->setKeys(c,1);
+        for(int i=0;i<12;i++)c->runFrame(c);
+    }
     mCoreConfigDeinit(&c->config);c->deinit(c);
     return 1;
 }
 int main(int argc,char**argv){
-    if((argc!=3&&argc!=4)||!render(argv[1],one)||!render(argv[2],two))return 2;
+    int portal=argc==4&&!strcmp(argv[3],"portal");
+    color_t beforeA=0,beforeB=0;
+    if((argc!=3&&argc!=4)||!render(argv[1],one,portal,&beforeA)||!render(argv[2],two,portal,&beforeB))return 2;
+    if(portal){
+        if(beforeA!=beforeB||beforeA==one[0]||beforeB==two[0]||
+                (one[0]&0xFFFFFF)!=(mColorFrom555(31)&0xFFFFFF)||
+                (two[0]&0xFFFFFF)!=(mColorFrom555(31u<<5)&0xFFFFFF)){
+            fprintf(stderr,"portal baseline=%x/%x land=%x/%x\n",beforeA,beforeB,one[0],two[0]);
+            return 10;
+        }
+        puts("STUDIO_AUTHORED_PORTAL_STOCK_MGBA_OLD_AND_NEW_DESTINATION_OK");
+        return 0;
+    }
     if(argc==4&&(!strcmp(argv[3],"dialogue")||!strcmp(argv[3],"mixed"))){
         int mixed=!strcmp(argv[3],"mixed");
         int mapPixels=0,mapL=W,mapT=H,mapR=-1,mapB=-1;
