@@ -18,7 +18,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         setPadding(pad,pad,pad,pad);
         var intro=new TextView(context);
-        intro.setText("Prueba dos cruces de ejemplo. No se abre una ROM ni se guardan cambios.");
+        intro.setText("Prueba dos cruces y una salida de ejemplo. No se abre una ROM ni se guardan cambios.");
         addView(intro);
 
         map=new TextView(context);
@@ -26,17 +26,23 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         map.setTextSize(18);
         addView(map);
         var legend=new TextView(context);
-        legend.setText("E Entrada   ◆ Selección   × Bloqueo simulado   ! Casilla aislada");
+        legend.setText("E Entrada   S Salida   + Acceso protegido\n◆ Selección   × Bloqueo simulado   ! Casilla aislada");
         addView(legend);
 
         feedback=new TextView(context);
         addView(feedback);
         var row=new LinearLayout(context);
-        var top=button("Cruce superior",()->{sample.choose(true);refresh();});
-        var bottom=button("Cruce inferior",()->{sample.choose(false);refresh();});
+        var top=button("Cruce superior",()->{sample.choose(TerrainImpactSample.Target.UPPER_CROSSING);refresh();});
+        var bottom=button("Cruce inferior",()->{sample.choose(TerrainImpactSample.Target.LOWER_CROSSING);refresh();});
         row.addView(top,new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
         row.addView(bottom,new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
         addView(row);
+        var exits=new LinearLayout(context);
+        exits.addView(button("Salida",()->{sample.choose(TerrainImpactSample.Target.EXIT);refresh();}),
+                new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
+        exits.addView(button("Acceso a salida",()->{sample.choose(TerrainImpactSample.Target.EXIT_APPROACH);refresh();}),
+                new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
+        addView(exits);
         simulate=button("Simular bloqueo",()->{sample.simulateBlock();refresh();});
         addView(simulate);
         undo=button("Deshacer simulación",()->{sample.undo();refresh();});
@@ -53,10 +59,10 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
     }
 
     private void refresh(){
-        var details=sample.feedback();
+        String details=sample.describe();
         map.setText(sample.render());
-        map.setContentDescription("Mapa de muestra. "+details.message);
-        feedback.setText(details.message);
+        map.setContentDescription("Mapa de muestra. "+details);
+        feedback.setText(details);
         simulate.setEnabled(sample.canSimulate());
         undo.setEnabled(sample.hasSimulation());
     }
