@@ -47,6 +47,20 @@ public final class StudioRomPortalsHarness {
         refuse(()->other.plan(portal,2),"foreign record with same bytes");
         var east=source.portals().get(1);
         require(east.object==2&&east.x==96&&east.destination==2,"second independently typed portal");
+        var near=terrain.scenes().get(0);
+        require(source.within(near,null).equals(java.util.List.of(portal,east)),"current scene retains transition order");
+        require(source.within(terrain.scenes().get(1),null).isEmpty(),"other scene cannot borrow portals");
+        for(int i:new int[]{2,3,7,12,17}){
+            var cell=TileRectangle.inside(near.width,near.height,i,2,i,2);
+            require(source.within(near,cell).equals(java.util.List.of(i<=7?portal:east)),"footprint not just anchor "+i);
+        }
+        for(int i:new int[]{1,8,11,18}){
+            var gap=TileRectangle.inside(near.width,near.height,i,2,i,2);
+            require(source.within(near,gap).isEmpty(),"touching boundary is not overlap "+i);
+        }
+        try{source.within(StudioRomTerrain.open(base.toFile()).scenes().get(0),null);throw new AssertionError("foreign scene");}
+        catch(IllegalArgumentException expected){}
+        System.out.println("STUDIO_PORTAL_FOOTPRINT_SELECTION_PRESERVES_SCENE_AND_EDGE_OK");
         var draft=source.newDraft();
         refuse(()->draft.freeze(),"empty draft");
         refuse(()->other.newDraft().set(portal,portal.destination),"foreign no-op");

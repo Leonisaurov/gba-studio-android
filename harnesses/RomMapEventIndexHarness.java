@@ -217,6 +217,15 @@ public final class RomMapEventIndexHarness {
         RomMapEventIndex empty = new RomMapEventIndex(
                 new RomMapView("Empty", 4, 3, null, cells, Collections.emptyList()));
         check(empty.entries.isEmpty() && empty.unplaced.isEmpty() && empty.at(0, 0).isEmpty());
+        check(RomMapOverlayFilter.ALL.visible(map).equals(List.of(doorway,trigger,sign)));
+        check(RomMapOverlayFilter.WARPS.visible(map).equals(List.of(doorway)));
+        check(RomMapOverlayFilter.OBJECTS.visible(map).isEmpty());
+        check(RomMapOverlayFilter.COORDINATES.visible(map).equals(List.of(trigger)));
+        check(RomMapOverlayFilter.BACKGROUND.visible(map).equals(List.of(sign)));
+        check(RomMapOverlayFilter.NONE.visible(map).isEmpty());
+        immutable(RomMapOverlayFilter.ALL.visible(map));
+        check(index.entries.size()==6&&index.at(1,2).size()==2); // Never filters inspection records.
+        System.out.println("STUDIO_MAP_MARKER_FILTER_KEEPS_STACKED_ORDER_AND_LEAVES_INDEX_INTACT_OK");
         System.out.println("STUDIO_AUTHORED_EVENT_INDEX_STACKED_UNDEFINED_OUTSIDE_IMMUTABLE_OK");
         authoredInspector();
         authoredMetadata();

@@ -16,6 +16,7 @@ import studio.gba.core.GameTile;
 import studio.gba.core.MapViewport;
 import studio.gba.core.PixelGrid;
 import studio.gba.core.RomMapView;
+import studio.gba.core.RomMapOverlayFilter;
 import studio.gba.core.SpritePalette;
 import studio.gba.core.TileRectangle;
 
@@ -33,6 +34,7 @@ public final class PixelCanvasView extends View {
     private final Paint paint = new Paint();
     public interface CellSelection { void selected(RomMapView.Cell cell); }
     private RomMapView romMap;
+    private java.util.List<RomMapView.Overlay> visibleRomOverlays = java.util.Collections.emptyList();
     private CellSelection romSelection;
     private RomMapView.Cell focusedRomCell;
     private Bitmap romBackground;
@@ -70,6 +72,7 @@ public final class PixelCanvasView extends View {
                   int cameraX, int cameraY) {
         setTileSelection(null, null);
         this.romMap = null;
+        visibleRomOverlays = java.util.Collections.emptyList();
         this.romSelection = null;
         focusedRomCell = null;
         romAreaPreview = null;
@@ -104,6 +107,7 @@ public final class PixelCanvasView extends View {
         listener = null;
         cameraX = cameraY = 0;
         romMap = java.util.Objects.requireNonNull(map);
+        visibleRomOverlays = RomMapOverlayFilter.ALL.visible(map);
         romCollisionPreview = java.util.Collections.emptyList();
         romSelection = selection;
         focusedRomCell = null;
@@ -111,6 +115,13 @@ public final class PixelCanvasView extends View {
         romBackground = background;
         setContentDescription((background == null ? "Mapa de estructura: " : "Vista previa del fondo: ") + map.label);
         invalidate();
+    }
+
+    /** Changes only the drawn ROM markers; keep rectangle, focus and lists intact. */
+    public int setRomOverlayFilter(RomMapOverlayFilter filter) {
+        visibleRomOverlays = romMap == null ? java.util.Collections.emptyList() : filter.visible(romMap);
+        invalidate();
+        return visibleRomOverlays.size();
     }
 
     /** Selects an in-bounds read-only cell without changing the fitted map position. */
@@ -222,9 +233,7 @@ public final class PixelCanvasView extends View {
             paint.setColor(0x9955DDEE);
             canvas.drawRect(left,top,left+romAreaPreview.columns()*edge,top+romAreaPreview.rows()*edge,paint);
         }
-        for (RomMapView.Overlay mark : romMap.overlays) {
-            if (!mark.inMap || mark.x < 0 || mark.x >= romMap.width
-                    || mark.y < 0 || mark.y >= romMap.height) continue;
+        for (RomMapView.Overlay mark : visibleRomOverlays) {
             float x = viewport.logicalX((mark.x + .5f) * viewport.cellPixels);
             float y = viewport.logicalY((mark.y + .5f) * viewport.cellPixels);
             paint.setColor(mark.kind == RomMapView.OverlayKind.WARP ? 0xFFFFBE4A :

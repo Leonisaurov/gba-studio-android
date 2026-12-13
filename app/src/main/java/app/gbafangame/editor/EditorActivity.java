@@ -306,6 +306,9 @@ public final class EditorActivity extends Activity {
         StudioPatchKind(String label){this.label=label;}
     }
     private void reviewStudioPatch(StudioRomTerrain terrain,StudioPatchKind from){
+        reviewStudioPatch(terrain,from,null);
+    }
+    private void reviewStudioPatch(StudioRomTerrain terrain,StudioPatchKind from,Runnable returnToSource){
         if(!terrainCurrent(terrain))return;
         StudioRomDialogue.Draft text=dialogueTerrain==terrain?dialogueDraft:null;
         StudioRomTerrain.Draft map=terrainDraft;
@@ -335,7 +338,7 @@ public final class EditorActivity extends Activity {
                         switch(from){
                             case TERRAIN:chooseStudioTerrain();break;
                             case DIALOGUE:chooseStudioDialogue();break;
-                            case PORTALS:showStudioPortals(terrain,source,routes);break;
+                            case PORTALS:if(returnToSource!=null)returnToSource.run();else showStudioPortals(terrain,source,routes);break;
                         }
                     }).setPositiveButton(types>1?"Exportar juntos":"Exportar BPS",(d,n)->{
                         if(reviewDraftsCurrent(terrain,map,text,source,routes))stagePatch(file,patch::export);
@@ -353,9 +356,12 @@ public final class EditorActivity extends Activity {
                 &&source==portalSource&&routes==portalDraft;
     }
     private void chooseStudioPortal(StudioRomTerrain terrain){
+        chooseStudioPortal(terrain,null,null);
+    }
+    private void chooseStudioPortal(StudioRomTerrain terrain,StudioRomTerrain.Scene scene,TileRectangle area){
         if(!terrainCurrent(terrain))return;
         if(portalSource!=null){
-            showStudioPortals(terrain,portalSource,portalDraft);
+            showStudioPortals(terrain,portalSource,portalDraft,scene,area);
             return;
         }
         controls(true);
@@ -370,7 +376,7 @@ public final class EditorActivity extends Activity {
                         return;
                     }
                     portalSource=source;portalDraft=source.newDraft();
-                    showStudioPortals(terrain,source,portalDraft);
+                    showStudioPortals(terrain,source,portalDraft,scene,area);
                 });
             }catch(IOException denied){
                 runOnUiThread(()->{
@@ -383,11 +389,20 @@ public final class EditorActivity extends Activity {
         return terrainCurrent(terrain)&&source==portalSource&&draft==portalDraft;
     }
     private void showStudioPortals(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft){
+        showStudioPortals(terrain,source,draft,null,null);
+    }
+    private void showStudioPortals(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft,
+            StudioRomTerrain.Scene scene,TileRectangle area){
         if(!portalCurrent(terrain,source,draft))return;
-        var portals=source.portals();
+        var portals=scene==null?source.portals():source.within(scene,area);
+        if(portals.isEmpty()){
+            new AlertDialog.Builder(this).setMessage("No hay portales fijos en "+(area==null?"esta escena.":"esta zona."))
+                .setPositiveButton("Volver",null).show();
+            return;
+        }
         String[] rows=portals.stream().map(p->p.label()+(draft.destination(p)==p.destination?
                 "":" · Nuevo: escena "+(draft.destination(p)+1))).toArray(String[]::new);
-        var dialog=new AlertDialog.Builder(this).setTitle("Portales · "+draft.count()+" cambios")
+        var dialog=new AlertDialog.Builder(this).setTitle((area==null?"Portales":"Portales de la zona")+" · "+draft.count()+" cambios")
                 .setItems(rows,(d,i)->{
                     if(!portalCurrent(terrain,source,draft))return;
                     var portal=portals.get(i);
@@ -402,15 +417,16 @@ public final class EditorActivity extends Activity {
                              p.dismiss();
                              try{draft.set(portal,destinations.get(n));}
                              catch(IOException denied){status.setText(denied.getMessage());}
-                             showStudioPortals(terrain,source,draft);
-                         }).setNegativeButton("Volver",(p,n)->showStudioPortals(terrain,source,draft)).show();
+                             showStudioPortals(terrain,source,draft,scene,area);
+                         }).setNegativeButton("Volver",(p,n)->showStudioPortals(terrain,source,draft,scene,area)).show();
                 })
-                .setNegativeButton("Volver",(d,n)->chooseStudioTerrain())
+                .setNegativeButton("Volver",(d,n)->{if(scene==null)chooseStudioTerrain();})
                 .setNeutralButton("Deshacer",(d,n)->{
-                    if(portalCurrent(terrain,source,draft)&&draft.undo())showStudioPortals(terrain,source,draft);
+                    if(portalCurrent(terrain,source,draft)&&draft.undo())showStudioPortals(terrain,source,draft,scene,area);
                 })
                 .setPositiveButton("Revisar BPS",(d,n)->{
-                    if(portalCurrent(terrain,source,draft))reviewStudioPatch(terrain,StudioPatchKind.PORTALS);
+                    if(portalCurrent(terrain,source,draft))reviewStudioPatch(terrain,StudioPatchKind.PORTALS,
+                            ()->showStudioPortals(terrain,source,draft,scene,area));
                 }).show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(draft.canUndo());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.count()>0);
@@ -469,7 +485,12 @@ public final class EditorActivity extends Activity {
                 .setNegativeButton("Mapas",(d,i)->{if(terrainCurrent(terrain))chooseStudioTerrain();}).create();
         final int[] corner={-1,-1},tile={0};
         final TileRectangle[] area={null};
+        Button locate=new Button(this);locate.setText("Portales de la escena");body.addView(locate);
+        locate.setOnClickListener(v->{
+            if(terrainCurrent(terrain)&&panel.isShowing())chooseStudioPortal(terrain,scene,area[0]);
+        });
         Runnable refresh=()->{
+            locate.setText(area[0]==null?"Portales de la escena":"Portales de la zona");
             save.setEnabled(false);
             choose.setText(tile[0]==0?"Tile: vacío":"Tile: "+tile[0]);
             canvas.setRomAreaPreview(area[0]);
@@ -708,6 +729,28 @@ public final class EditorActivity extends Activity {
                             inspectArea.setText("Quitar área");
                         }
                     });
+                    if(!view.structure.overlays.isEmpty()){
+                        var filters=studio.gba.core.RomMapOverlayFilter.values();
+                        var activeFilter=new int[]{0};
+                        Button markers=new Button(this);
+                        int total=filters[0].visible(view.structure).size();
+                        markers.setText("Marcadores: "+filters[0].label+" ("+total+")");
+                        markers.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] options=new String[filters.length];
+                            for(int i=0;i<filters.length;i++)options[i]=filters[i].label;
+                            new AlertDialog.Builder(this).setTitle("Marcadores del mapa · Solo visual")
+                                .setSingleChoiceItems(options,activeFilter[0],(picker,which)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing()){picker.dismiss();return;}
+                                    activeFilter[0]=which;
+                                    var filter=filters[which];
+                                    int shown=canvas.setRomOverlayFilter(filter);
+                                    markers.setText("Marcadores: "+filter.label+" ("+shown+")");
+                                    picker.dismiss();
+                                }).setNegativeButton("Cancelar",null).show();
+                        });
+                        body.addView(markers);
+                    }
                     body.addView(inspectArea);
                     body.addView(areaEvents);
                     body.addView(areaTerrain);

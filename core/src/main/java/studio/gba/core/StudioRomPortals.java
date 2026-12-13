@@ -23,9 +23,9 @@ public final class StudioRomPortals {
     }
     public static final class Portal {
         public final int scene,object,x,y,destination;
-        private final int at;
-        private Portal(int scene,int object,int x,int y,int destination,int at){
-            this.scene=scene;this.object=object;this.x=x;this.y=y;this.destination=destination;this.at=at;
+        private final int at,width,height;
+        private Portal(int scene,int object,int x,int y,int width,int height,int destination,int at){
+            this.scene=scene;this.object=object;this.x=x;this.y=y;this.width=width;this.height=height;this.destination=destination;this.at=at;
         }
         public String label(){return "Escena "+(scene+1)+" · Portal "+(object+1)+" ("+x+", "+y+") → Escena "+(destination+1);}
     }
@@ -61,13 +61,24 @@ public final class StudioRomPortals {
                 if(u16(rom,obj+10)!=GameObject.Kind.PORTAL.ordinal()||w==0||h==0||x>=width||y>=height){
                     ambiguous=true;break;
                 }
-                local.add(new Portal(scene,id,x,y,destination,at+2));
+                local.add(new Portal(scene,id,x,y,w,h,destination,at+2));
             }
             if(!ambiguous)all.addAll(local);
         }
         return new StudioRomPortals(terrain,base,ref,all,good);
     }
     public List<Portal> portals(){return portals;}
+    /** Typed portal footprint intersects the selected authored tile rectangle. */
+    public List<Portal> within(StudioRomTerrain.Scene scene,TileRectangle area){
+        if(!terrain.scenes().contains(scene)||area!=null&&(area.right>=scene.width||area.bottom>=scene.height))
+            throw new IllegalArgumentException("Escena o zona de otra ROM.");
+        int tileSize=GameScene.TILE_SIZE;
+        var rows=new ArrayList<Portal>();
+        for(var p:portals)if(p.scene==scene.number&&(area==null||
+                p.x<(area.right+1)*tileSize&&p.x+p.width>area.left*tileSize&&
+                p.y<(area.bottom+1)*tileSize&&p.y+p.height>area.top*tileSize))rows.add(p);
+        return List.copyOf(rows);
+    }
     public List<Integer> alternatives(Portal portal){
         if(!portals.contains(portal))throw new IllegalArgumentException("Portal de otra ROM.");
         List<Integer> result=new ArrayList<>();
