@@ -130,6 +130,27 @@ public final class StudioRomTerrainHarness {
         BpsPatch.apply(base.toFile(),multi.toFile(),multiReplay.toFile());
         require(Arrays.equals(expected,Files.readAllBytes(multiReplay)),"frozen patch changes exactly four map bytes in two scenes");
         require(Arrays.equals(raw,Files.readAllBytes(base)),"two-scene base remained intact");
+        var mixed=TileRectangle.inside(65,41,31,37,32,38);
+        var selective=terrain.newDraft();
+        require(selective.preview(scene,mixed,2,1)==3,"replace only the sampled grass, not the rock");
+        int[] selectiveRaster=selective.rasterSelection(scene,mixed,2,1).render();
+        require(selectiveRaster[roadPixel]==0xff00ff00&&selectiveRaster[rockPixel+1]==0xff0000ff&&
+                selective.count()==0,"preview renders only eligible cells and does not edit");
+        reject(()->selective.add(scene,mixed,2,3),"selected solid material cannot become walkable");
+        reject(()->selective.add(scene,mixed,2,0),"no empty cells in this area");
+        require(selective.count()==0&&!selective.canUndo(),"negative selections are atomic");
+        selective.add(scene,mixed,2,1);
+        require(selective.count()==3&&selective.tile(scene,32,38)==3,"three selected cells become road");
+        var selectivePatch=root.resolve("selective.bps");
+        var selectiveReplay=root.resolve("selective.gba");
+        selective.prepare().export(selectivePatch.toFile());
+        BpsPatch.apply(base.toFile(),selectivePatch.toFile(),selectiveReplay.toFile());
+        byte[] expectedSelective=raw.clone();
+        expectedSelective[map+37*65+31]=expectedSelective[map+37*65+32]=expectedSelective[map+38*65+31]=2;
+        require(Arrays.equals(expectedSelective,Files.readAllBytes(selectiveReplay)),"only exact targeted map bytes change");
+        require(selective.preview(scene,mixed,1,2)==3,"matching uses current draft, not original");
+        require(selective.undo()&&selective.count()==0&&selective.tile(scene,31,38)==1,"selective fill undoes at once");
+        System.out.println("STUDIO_SELECTIVE_TERRAIN_FILL_PREVIEW_EXACT_BPS_AND_UNDO_OK");
         var bounded=terrain.newDraft();
         var unit=TileRectangle.inside(30,20,2,4,2,4);
         for(int k=0;k<24;k++)bounded.add(first,unit,k%2==0?2:1);

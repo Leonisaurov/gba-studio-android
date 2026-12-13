@@ -212,35 +212,47 @@ public final class StudioRomTerrain {
             return updated==null?original:updated&255;
         }
         public int preview(Scene scene,TileRectangle area,int tile)throws IOException{
+            return preview(scene,area,tile,null);
+        }
+        public int preview(Scene scene,TileRectangle area,int tile,Integer source)throws IOException{
+            return selection(scene,area,tile,source).size();
+        }
+        private Map<Integer,Byte> selection(Scene scene,TileRectangle area,int tile,Integer source)throws IOException{
             requireArea(scene,area,tile);
-            int count=0,total=changes.size();
+            if(source!=null&&(source<0||source>tileCount()))throw new IOException("Tile de origen fuera del atlas.");
+            Map<Integer,Byte> selected=new HashMap<>();
+            int total=changes.size();
             for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
                 int original=scene.tile(x,y),key=scene.start+y*scene.width+x;
                 Byte override=changes.get(key);
                 int old=override==null?original:override&255;
+                if(source!=null&&old!=source)continue;
                 if(flags[old]!=flags[tile])throw new IOException("El reemplazo cambiaría la colisión, fricción o rebote.");
                 if(old==tile)continue;
-                count++;
+                selected.put(key,tile==original?null:(byte)tile);
                 if(override==null)total++;
                 else if(tile==original)total--;
             }
-            if(count==0)throw new IOException("La zona ya tiene ese tile.");
+            if(selected.isEmpty())throw new IOException(source==null?"La zona ya tiene ese tile.":"No hay tiles del tipo elegido para cambiar.");
             if(total>MAX_CELLS)throw new IOException("Reduce los cambios pendientes del borrador.");
-            if(history.size()>=MAX_STEPS||count>MAX_HISTORY_CELLS-historyCells)
+            if(history.size()>=MAX_STEPS||selected.size()>MAX_HISTORY_CELLS-historyCells)
                 throw new IOException("El historial está lleno. Deshaz una zona o empieza otro borrador.");
-            return count;
+            return selected;
+        }
+        private static void replace(Map<Integer,Byte> target,Integer key,Byte value){
+            if(value==null)target.remove(key);
+            else target.put(key,value);
         }
         public void add(Scene scene,TileRectangle area,int tile)throws IOException{
-            preview(scene,area,tile);
+            add(scene,area,tile,null);
+        }
+        public void add(Scene scene,TileRectangle area,int tile,Integer source)throws IOException{
+            Map<Integer,Byte> selected=selection(scene,area,tile,source);
             Map<Integer,Byte> before=new HashMap<>();
-            for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
-                int original=scene.tile(x,y),key=scene.start+y*scene.width+x;
-                Byte override=changes.get(key);
-                if(tile==(override==null?original:override&255))continue;
-                before.put(key,override);
-                if(tile==original)changes.remove(key);
-                else changes.put(key,(byte)tile);
-            }
+            selected.forEach((key,value)->{
+                before.put(key,changes.get(key));
+                replace(changes,key,value);
+            });
             historyCells+=before.size();
             history.push(before);
         }
@@ -260,13 +272,12 @@ public final class StudioRomTerrain {
         }
         /** Render a validated selection without editing the draft or reserving undo history. */
         public RasterPlan rasterSelection(Scene scene,TileRectangle area,int tile)throws IOException{
-            preview(scene,area,tile);
+            return rasterSelection(scene,area,tile,null);
+        }
+        public RasterPlan rasterSelection(Scene scene,TileRectangle area,int tile,Integer source)throws IOException{
+            Map<Integer,Byte> selected=selection(scene,area,tile,source);
             Map<Integer,Byte> shown=new HashMap<>(changes);
-            for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
-                int offset=scene.start+y*scene.width+x;
-                if(scene.tile(x,y)==tile)shown.remove(offset);
-                else shown.put(offset,(byte)tile);
-            }
+            selected.forEach((key,value)->replace(shown,key,value));
             return new RasterPlan(scene,Map.copyOf(shown));
         }
         public Edit prepare()throws IOException{
