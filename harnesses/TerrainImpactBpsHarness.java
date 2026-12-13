@@ -114,6 +114,28 @@ public final class TerrainImpactBpsHarness {
             BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
             unchanged(replay,target);
         }
+        var paint=new TerrainImpactSample();
+        paint.toggle(3,3);paint.toggle(4,3);
+        check(paint.paint(),"paint two authored low-bit metatiles");
+        paint.choose(TerrainImpactSample.Target.LOWER_CROSSING);
+        paint.simulateBlock();
+        byte[] combined=source.clone();
+        combined[LEFT-1]=0x2d;
+        combined[RIGHT-1]=0x2d;
+        combined[RIGHT]|=4;
+        paint.prepareAuthoredBps().writeTo(second);
+        BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
+        unchanged(replay,combined);
+        unchanged(base,source);
+        paint.undo();
+        combined[RIGHT]=source[RIGHT];
+        paint.prepareAuthoredBps().writeTo(second);
+        BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
+        unchanged(replay,combined);
+        paint.undo();
+        refuses(()->paint.prepareAuthoredBps().writeTo(second),"undone art and collision");
+        unchanged(base,source);
+        System.out.println("STUDIO_AUTHORED_METATILE_AND_COLLISION_SHARE_BPS_EXACT_BYTES_OK");
         try(var entries=Files.list(dir)){
             check(entries.map(p->p.getFileName().toString()).sorted().toList()
                 .equals(List.of("broken.bps","replayed.bin","sample.bin","sample.bps","second.bps","wrong.bin")),

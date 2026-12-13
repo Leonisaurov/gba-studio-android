@@ -79,6 +79,63 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_DIRECTED_NAVIGATION_VALID_IDS_BACK_AND_HISTORY_LIMIT_OK");
     }
 
+    private static void writeWarp(ByteBuffer b,int pos,int x,int y,int group,int map,int slot) {
+        b.putShort(pos,(short)x).putShort(pos+2,(short)y).put(pos+4,(byte)0)
+            .put(pos+5,(byte)slot).put(pos+6,(byte)map).put(pos+7,(byte)group);
+    }
+
+    private static RomMapView decode(File p,int map)throws IOException {
+        try(var file=new RandomAccessFile(p,"r")){
+            return FireRedMapReader.decode(file,BASE+map,"Authored map");
+        }
+    }
+
+    private static void warpNavigation(File p)throws IOException {
+        ByteBuffer b=fixture();
+        final int sourceEvents=0x3c0, targetEvents=0x400, sourceRows=0x640, targetRows=0x680;
+        b.putInt(ONE+4,pointer(sourceEvents)).put(sourceEvents+1,(byte)6).putInt(sourceEvents+8,pointer(sourceRows));
+        b.putInt(TWO+4,pointer(targetEvents)).put(targetEvents+1,(byte)2).putInt(targetEvents+8,pointer(targetRows));
+        writeWarp(b,sourceRows,1,2,1,0,1); // actual outbound link points to the second target record.
+        writeWarp(b,sourceRows+8,1,2,1,0,255); // dynamic, stacked at same cell.
+        writeWarp(b,sourceRows+16,2,1,1,0,2); // nonexistent destination slot.
+        writeWarp(b,sourceRows+24,-1,2,1,0,1); // source is out of bounds.
+        writeWarp(b,sourceRows+32,3,1,2,0,0); // unknown group.
+        writeWarp(b,sourceRows+40,4,1,0,1,0); // same map: focus destination, no back step.
+        writeWarp(b,targetRows,0,1,255,255,255); // no reciprocal link.
+        writeWarp(b,targetRows+8,3,2,255,255,255);
+
+        var catalog=read(p,b);
+        var from=RomMapNavigation.start(catalog,catalog.get(1));
+        var source=decode(p,ONE);
+        var opened=decode(p,TWO);
+        check(from.warps(catalog.get(2),opened).isEmpty(),"cannot issue a warp from another map");
+        var choices=from.warps(catalog.get(1),source);
+        check(choices.size()==2,"only valid static source/destination references");
+        var outbound=choices.get(0);
+        check(outbound.x==1&&outbound.y==2&&outbound.slot==1,"stacked dynamic event excluded");
+        var visit=from.follow(outbound);
+        check(visit.back().current==from.current&&visit.warps(catalog.get(2),opened).isEmpty(),
+            "one-way trip has history but does not invent a reverse warp");
+        check(visit.landing(outbound,catalog.get(1),source)==null,"wrong loaded map cannot satisfy arrival");
+        check(RomMapNavigation.start(catalog,catalog.get(2)).landing(outbound,catalog.get(2),opened)==null,
+            "a stale link cannot focus an unrelated visit to the same map");
+        RomMapView.Cell cell=visit.landing(outbound,catalog.get(2),opened);
+        check(cell.x==3&&cell.y==2,"resolve target slot order to its confirmed cell");
+        var self=choices.get(1);
+        check(from.follow(self)==from&&from.back()==null&&from.landing(self,catalog.get(1),source).x==1,
+            "same-map arrival focuses without growing history");
+        writeWarp(b,targetRows+8,6,2,255,255,255);
+        Files.write(p.toPath(),b.array());
+        check(visit.landing(outbound,catalog.get(2),decode(p,TWO))==null,
+            "an out-of-layout landing is not navigable after verification");
+        writeWarp(b,targetRows+8,3,2,255,255,255);
+        b.putShort(0x600+2*(2*4+3),(short)0x03ff);
+        Files.write(p.toPath(),b.array());
+        check(visit.landing(outbound,catalog.get(2),decode(p,TWO))==null,
+            "an undefined destination cell is not navigable");
+        System.out.println("STUDIO_STATIC_WARP_NAVIGATION_CONFIRMED_ARRIVAL_AND_BACK_OK");
+    }
+
     private static void synthetic() throws IOException{
         File p=File.createTempFile("studio-map-catalog-test",".gba");
         try{
@@ -100,6 +157,7 @@ public final class FireRedMapCatalogHarness {
             try{FireRedMapCatalog.index(p);throw new AssertionError("synthetic ROM reached production path");}
             catch(IOException expected){}
             navigation(p);
+            warpNavigation(p);
         }finally{Files.delete(p.toPath());}
     }
     private static void exact(File rom)throws IOException{

@@ -311,12 +311,20 @@ public final class EditorActivity extends Activity {
     }
 
     private void showMapStructure(File base,RomMapNavigation navigation,AlertDialog previous) {
+        showMapStructure(base,navigation,previous,null);
+    }
+
+    private void showMapStructure(File base,RomMapNavigation navigation,AlertDialog previous,
+                                  RomMapNavigation.Warp arrival) {
         if(closed||base!=original||busy||(previous!=null&&!previous.isShowing()))return;
         FireRedMapCatalog.Entry chosen=navigation.current;
         controls(true);
         worker.execute(()->{
             try {
                 FireRedMapCatalog.MapView view=FireRedMapCatalog.open(base,chosen.group,chosen.map);
+                RomMapView.Cell landing=arrival==null?null:navigation.landing(arrival,view);
+                if(arrival!=null&&landing==null)
+                    throw new IOException("La casilla de llegada no está confirmada.");
                 var events=new studio.gba.core.RomMapEventInspector(view.structure);
                 runOnUiThread(()->{
                     if(closed||base!=original)return;
@@ -361,6 +369,28 @@ public final class EditorActivity extends Activity {
                                 }).setNegativeButton("Cancelar",null).show();
                         });
                         body.addView(travel);
+                    }
+                    List<RomMapNavigation.Warp> warps=navigation.warps(view);
+                    if(!warps.isEmpty()){
+                        Button follow=new Button(this);
+                        follow.setText("Seguir un acceso ("+warps.size()+")");
+                        follow.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] rows=new String[warps.size()];
+                            for(int i=0;i<rows.length;i++)rows[i]=warps.get(i).label();
+                            new AlertDialog.Builder(this).setTitle("Destinos registrados · Solo lectura")
+                                .setItems(rows,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var warp=warps.get(i);
+                                    RomMapNavigation next=navigation.follow(warp);
+                                    if(next==navigation){
+                                        var cell=next.landing(warp,view);
+                                        if(cell!=null&&canvas.focusRomCell(cell.x,cell.y))area.smoothScrollTo(0,0);
+                                        else detail.setText("La casilla de llegada no está confirmada.");
+                                    }else showMapStructure(base,next,mapDialog,warp);
+                                }).setNegativeButton("Cancelar",null).show();
+                        });
+                        body.addView(follow);
                     }
                     RomMapNavigation back=navigation.back();
                     if(back!=null){
@@ -420,6 +450,7 @@ public final class EditorActivity extends Activity {
                         body.addView(unresolved);
                     }
                     mapDialog.show();
+                    if(landing!=null)canvas.focusRomCell(landing.x,landing.y);
                     if(previous!=null)previous.dismiss();
                 });
             } catch (IOException problem) {

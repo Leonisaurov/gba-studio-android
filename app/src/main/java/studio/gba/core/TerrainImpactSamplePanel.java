@@ -13,7 +13,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
     private final TerrainImpactSample sample=new TerrainImpactSample();
     private final TextView feedback;
     private final Button[][] map;
-    private final Button simulate, restore, undo, export;
+    private final Button simulate, restore, paint, undo, export;
     public interface Bundle {byte[] build()throws IOException;}
 
     public TerrainImpactSamplePanel(Context context,Consumer<Bundle> onExport){
@@ -43,7 +43,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             addView(tiles);
         }
         var legend=new TextView(context);
-        legend.setText("E Entrada   S Salida   + Acceso protegido\n◆ Selección   ◈ Bloqueada seleccionada   × Bloqueo   ! Casilla aislada");
+        legend.setText("E Entrada   S Salida   + Acceso protegido\n◆ Selección   ◈ Bloqueada seleccionada   × Bloqueo   ▧ Suelo pintado   ! Aislada");
         addView(legend);
 
         feedback=new TextView(context);
@@ -66,6 +66,10 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             if(sample.restore())refresh("Se restauró el paso. Puedes deshacer este cambio.");
         });
         addView(restore);
+        paint=button("Pintar suelo",()->{
+            if(sample.paint())refresh("Cambió el aspecto. Las rutas siguen iguales.");
+        });
+        addView(paint);
         var examples=new LinearLayout(context);
         examples.addView(button("Bloquear franja",()->{
             if(sample.markedCount()>0)sample.clear();
@@ -106,6 +110,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             case "×":return "bloqueo simulado";
             case "◈":return "bloqueo simulado seleccionado para restaurar";
             case "!":return "quedaría aislada";
+            case "▧":return "suelo pintado";
             case "■":return "pared";
             case "S":return "salida";
             case "+":return "acceso protegido";
@@ -140,6 +145,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         simulate.setText(count>1?"Simular bloqueo de selección":"Simular bloqueo");
         simulate.setEnabled(sample.canSimulate());
         restore.setEnabled(sample.canRestore());
+        paint.setEnabled(sample.canPaint());
         undo.setEnabled(sample.canUndo());
         export.setEnabled(sample.hasSimulation());
     }

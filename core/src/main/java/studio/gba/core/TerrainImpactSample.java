@@ -7,9 +7,12 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -19,7 +22,9 @@ final class TerrainImpactSample {
     private static final String[] PLAN={
         "#########","#.......#","#...#...#","#.......#","#########"
     };
-    private static final int EXIT_X=2, EXIT_Y=1;
+    private static final int EXIT_X=2, EXIT_Y=1, PATTERN=0x2d;
+    private final Map<RomMapView.Cell,Integer> painted=new HashMap<>();
+    private final ArrayDeque<Runnable> actions=new ArrayDeque<>();
     enum Target { UPPER_CROSSING, LOWER_CROSSING, EXIT, EXIT_APPROACH }
     private Target target;
     private final Set<RomMapView.Cell> marked=new LinkedHashSet<>();
@@ -48,15 +53,35 @@ final class TerrainImpactSample {
     }
     void clear(){target=null;draft.select(null);marked.clear();}
     void simulateBlock(){
-        if(marked.isEmpty())draft.block();
-        else if(draft.blockBatch(new ArrayList<>(marked)).kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED)
+        if(marked.isEmpty()){
+            if(draft.canBlock()){draft.block();actions.push(draft::undo);}
+        }else if(acceptBlock(new ArrayList<>(marked)).kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED)
             marked.clear();
     }
+    private BedroomCollisionDraft.Feedback acceptBlock(List<RomMapView.Cell> cells){
+        var result=draft.blockBatch(cells);
+        if(result.kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED)actions.push(draft::undo);
+        return result;
+    }
     BedroomCollisionDraft.Feedback simulateCrossingPair(){
-        return draft.blockBatch(List.of(map.cell(4,1),map.cell(4,3)));
+        return acceptBlock(List.of(map.cell(4,1),map.cell(4,3)));
     }
     BedroomCollisionDraft.Feedback simulateLowerStrip(){
-        return draft.blockBatch(List.of(map.cell(3,3),map.cell(4,3)));
+        return acceptBlock(List.of(map.cell(3,3),map.cell(4,3)));
+    }
+    boolean canPaint(){
+        var cells=restoreSelection();
+        return !cells.isEmpty()&&cells.stream().allMatch(cell->cell.collision==0&&
+                !(cell.x==EXIT_X&&cell.y==EXIT_Y)&&!isExitApproach(cell)&&
+                !(cell.x==1&&cell.y==2)&&!painted.containsKey(cell));
+    }
+    boolean paint(){
+        if(!canPaint())return false;
+        var cells=restoreSelection();
+        cells.forEach(cell->painted.put(cell,PATTERN));
+        actions.push(()->cells.forEach(painted::remove));
+        clear();
+        return true;
     }
     /**
      * Capture a single BPS operation on the editor thread. The writer can run on an
@@ -65,8 +90,8 @@ final class TerrainImpactSample {
      */
     AuthoredBps prepareAuthoredBps()throws IOException {
         List<RomMapView.Cell> block=draft.pending();
-        if(block.isEmpty())throw new IOException("No hay cambios de terreno en la muestra.");
-        return new AuthoredBps(authoredBaseBytes(),authoredBytes(block));
+        if(block.isEmpty()&&painted.isEmpty())throw new IOException("No hay cambios de terreno en la muestra.");
+        return new AuthoredBps(authoredBaseBytes(),authoredBytes(block,painted));
     }
 
     static final class AuthoredBps {
@@ -123,9 +148,9 @@ final class TerrainImpactSample {
     // Like the existing BPS host fixtures, this envelope has only the minimum fields
     // required by the GBA export validator: no Nintendo logo, executable, or retail data.
     // The tagged envelope is not a patch target.
-    byte[] authoredBaseBytes(){return authoredBytes(List.of());}
+    byte[] authoredBaseBytes(){return authoredBytes(List.of(),Map.of());}
 
-    private byte[] authoredBytes(List<RomMapView.Cell> blocked) {
+    private byte[] authoredBytes(List<RomMapView.Cell> blocked,Map<RomMapView.Cell,Integer> colors) {
         int mapAt=0xd8;
         byte[] out=new byte[mapAt+2*map.width*map.height];
         byte[] title="TERRAIN LAB TLAB".getBytes(StandardCharsets.US_ASCII);
@@ -139,7 +164,7 @@ final class TerrainImpactSample {
         // Payload dimensions and special cells are in the fixed PLAN for tag version V1.
         for(int i=0;i<map.cells.size();i++){
             RomMapView.Cell cell=map.cells.get(i);
-            int word=cell.raw|(blocked.contains(cell)?0x0400:0);
+            int word=(cell.raw&~0x3ff)|colors.getOrDefault(cell,cell.raw&0x3ff)|(blocked.contains(cell)?0x0400:0);
             out[mapAt+i*2]=(byte)word;
             out[mapAt+i*2+1]=(byte)(word>>>8);
         }
@@ -153,14 +178,15 @@ final class TerrainImpactSample {
     boolean canRestore(){return draft.canRestoreBatch(restoreSelection());}
     boolean restore(){
         if(!draft.restoreBatch(restoreSelection()))return false;
+        actions.push(draft::undo);
         clear();
         return true;
     }
-    void undo(){draft.undo();}
-    boolean canUndo(){return draft.canUndo();}
+    void undo(){if(!actions.isEmpty())actions.pop().run();}
+    boolean canUndo(){return !actions.isEmpty();}
     boolean canSimulate(){return marked.isEmpty()?draft.canBlock():
         feedback().kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED;}
-    boolean hasSimulation(){return draft.hasEdits();}
+    boolean hasSimulation(){return draft.hasEdits()||!painted.isEmpty();}
     BedroomCollisionDraft.Feedback feedback(){return marked.isEmpty()?draft.selectionImpact():
         draft.batchImpact(new ArrayList<>(marked));}
 
@@ -188,6 +214,7 @@ final class TerrainImpactSample {
                 else if(current.lostSample.contains(cell))out.append('!');
                 else if(cell.collision!=0)out.append('■');
                 else if(x==1&&y==2)out.append('E');
+                else if(painted.containsKey(cell))out.append('▧');
                 else out.append('·');
             }
         }

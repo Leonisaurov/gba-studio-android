@@ -89,6 +89,23 @@ public final class TerrainImpactSampleHarness {
         check(restored.render().chars().filter(c->c=='×').count()==2,"undo first restoration");
         restored.undo();
         check(restored.render().equals(clean)&&!restored.canUndo(),"undo original stroke exactly");
+        var painting=new TerrainImpactSample();
+        painting.toggle(4,3);painting.toggle(2,1);
+        check(!painting.canPaint()&&!painting.paint()&&!painting.hasSimulation(),"paint cannot touch a protected exit in a mixed selection");
+        painting.toggle(2,1);painting.toggle(3,3);
+        check(painting.canPaint()&&painting.paint()&&painting.markedCount()==0,"whole allowed sample brush commits");
+        check(painting.render().chars().filter(c->c=='▧').count()==2,"new tile appearance visible but passable");
+        painting.choose(LOWER_CROSSING);
+        check(painting.canSimulate(),"visual paint leaves navigation unchanged");
+        painting.simulateBlock();
+        check(painting.render().chars().filter(c->c=='×').count()==1&&painting.render().chars().filter(c->c=='▧').count()==1,
+            "collision covers only its painted tile");
+        painting.clear();
+        painting.undo();
+        check(painting.render().chars().filter(c->c=='▧').count()==2,"undo latest collision without undoing earlier paint");
+        painting.undo();
+        check(painting.render().equals(clean)&&!painting.canUndo(),"undo brush restores both original metatiles");
+        System.out.println("STUDIO_AUTHORED_TERRAIN_BRUSH_AND_COLLISION_UNDO_ORDER_OK");
         System.out.println("STUDIO_AUTHORED_SELECTIVE_RESTORE_AND_UNDO_OK");
         System.out.println("STUDIO_AUTHORED_TOUCH_SELECTION_THREE_CELLS_ATOMIC_OK");
         System.out.println("STUDIO_AUTHORED_TERRAIN_BATCH_AND_UNDO_OK");

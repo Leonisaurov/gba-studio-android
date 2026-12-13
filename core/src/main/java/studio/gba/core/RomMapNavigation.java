@@ -6,12 +6,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Read-only traversal of catalog connections, not warp execution or write authority. */
+/** Read-only traversal of catalog connections and static event links, not warp execution or write authority. */
 public final class RomMapNavigation {
     private static final int MAX_HISTORY = 32;
     private final Map<Integer, FireRedMapCatalog.Entry> catalog;
     private final List<FireRedMapCatalog.Entry> history;
     public final FireRedMapCatalog.Entry current;
+    private final Warp arrival;
+    private final Object stamp = new Object();
 
     public static final class Connection {
         public final FireRedMapCatalog.Entry target;
@@ -30,6 +32,24 @@ public final class RomMapNavigation {
         }
     }
 
+    public static final class Warp {
+        public final FireRedMapCatalog.Entry target;
+        public final int x, y, slot;
+        private final Object origin;
+
+        private Warp(RomMapNavigation origin, FireRedMapCatalog.Entry target, RomMapView.Overlay source) {
+            this.origin = origin.stamp;
+            this.target = target;
+            x = source.x;
+            y = source.y;
+            slot = source.destinationWarpId;
+        }
+
+        public String label() {
+            return "Casilla " + x + ", " + y + " → " + target.label() + " · Acceso #" + slot;
+        }
+    }
+
     public static RomMapNavigation start(List<FireRedMapCatalog.Entry> entries, FireRedMapCatalog.Entry initial) {
         Map<Integer, FireRedMapCatalog.Entry> catalog = new HashMap<>();
         for (var entry : entries) {
@@ -38,14 +58,15 @@ public final class RomMapNavigation {
         }
         if (catalog.get(id(initial.group, initial.map)) != initial)
             throw new IllegalArgumentException("Mapa inicial fuera del catálogo");
-        return new RomMapNavigation(Collections.unmodifiableMap(catalog), List.of(), initial);
+        return new RomMapNavigation(Collections.unmodifiableMap(catalog), List.of(), initial, null);
     }
 
     private RomMapNavigation(Map<Integer, FireRedMapCatalog.Entry> catalog,
-                             List<FireRedMapCatalog.Entry> history, FireRedMapCatalog.Entry current) {
+                             List<FireRedMapCatalog.Entry> history, FireRedMapCatalog.Entry current, Warp arrival) {
         this.catalog = catalog;
         this.history = history;
         this.current = current;
+        this.arrival = arrival;
     }
 
     public List<Connection> connections() {
@@ -60,18 +81,75 @@ public final class RomMapNavigation {
     public RomMapNavigation follow(Connection link) {
         if (link == null || link.origin != this)
             throw new IllegalArgumentException("La conexión no parte de este mapa abierto");
-        // A self-link can be listed, but does not invent an extra back step.
-        if (link.target == current) return this;
+        return moveTo(link.target, null);
+    }
+
+    /**
+     * A confirmed source cell and an indexed target/slot make a static reference.
+     * The landing itself is checked separately, against the opened destination.
+     */
+    public List<Warp> warps(FireRedMapCatalog.MapView source) {
+        return warps(source.entry, source.structure);
+    }
+
+    List<Warp> warps(FireRedMapCatalog.Entry source, RomMapView structure) {
+        if (!sameMap(current, source)) return List.of();
+        List<Warp> results = new ArrayList<>();
+        for (var placed : new RomMapEventIndex(structure).entries) {
+            var overlay = placed.overlay;
+            if (placed.location != RomMapEventIndex.Location.DEFINED_CELL
+                    || overlay.kind != RomMapView.OverlayKind.WARP) continue;
+            Integer group = overlay.destinationMapGroup, map = overlay.destinationMapNumber, slot = overlay.destinationWarpId;
+            if (group == null || map == null || slot == null || group < 0 || group >= 255
+                    || map < 0 || map >= 255 || slot < 0 || slot >= 255) continue;
+            var target = catalog.get(id(group, map));
+            if (target != null && slot < target.warps) results.add(new Warp(this, target, overlay));
+        }
+        return Collections.unmodifiableList(results);
+    }
+
+    public RomMapNavigation follow(Warp warp) {
+        if (warp == null || warp.origin != stamp)
+            throw new IllegalArgumentException("El acceso no parte de este mapa abierto");
+        return moveTo(warp.target, warp);
+    }
+
+    /** A warp ID is its zero-based position among source-order warp records. */
+    public RomMapView.Cell landing(Warp warp, FireRedMapCatalog.MapView opened) {
+        return landing(warp, opened.entry, opened.structure);
+    }
+
+    RomMapView.Cell landing(Warp warp, FireRedMapCatalog.Entry opened, RomMapView structure) {
+        if (warp == null || (arrival != warp && (warp.origin != stamp || warp.target != current))
+                || !sameMap(current, warp.target) || !sameMap(current, opened)) return null;
+        int slot = 0;
+        for (var placed : new RomMapEventIndex(structure).entries) {
+            var overlay = placed.overlay;
+            if (overlay.kind != RomMapView.OverlayKind.WARP) continue;
+            if (slot++ == warp.slot) return placed.location == RomMapEventIndex.Location.DEFINED_CELL
+                    ? structure.cell(overlay.x, overlay.y) : null;
+        }
+        return null;
+    }
+
+    private static boolean sameMap(FireRedMapCatalog.Entry left, FireRedMapCatalog.Entry right) {
+        return left.group == right.group && left.map == right.map && left.layoutId == right.layoutId
+                && left.width == right.width && left.height == right.height && left.warps == right.warps;
+    }
+
+    private RomMapNavigation moveTo(FireRedMapCatalog.Entry target, Warp warp) {
+        // Same-map inspection changes only the cell selection, not the back trail.
+        if (target == current) return this;
         List<FireRedMapCatalog.Entry> next = new ArrayList<>(MAX_HISTORY);
         next.addAll(history.subList(Math.max(0, history.size() - MAX_HISTORY + 1), history.size()));
         next.add(current);
-        return new RomMapNavigation(catalog, Collections.unmodifiableList(next), link.target);
+        return new RomMapNavigation(catalog, Collections.unmodifiableList(next), target, warp);
     }
 
     public RomMapNavigation back() {
         if (history.isEmpty()) return null;
         int last = history.size() - 1;
-        return new RomMapNavigation(catalog, history.subList(0, last), history.get(last));
+        return new RomMapNavigation(catalog, history.subList(0, last), history.get(last), null);
     }
 
     private static int id(int group, int map) {
