@@ -4,6 +4,8 @@ import app.gbafangame.editor.CompiledBpsExport;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.List;
 
@@ -76,18 +78,69 @@ public final class StudioRomPortals {
             throw new IOException("El destino debe ser otra escena con un personaje inicial válido.");
         return new Edit(portal,destination);
     }
+    public Draft newDraft(){return new Draft();}
+    public final class Draft {
+        private final LinkedHashMap<Portal,Edit> edits=new LinkedHashMap<>();
+        private final ArrayDeque<Change> undo=new ArrayDeque<>();
+        public int count(){return edits.size();}
+        public boolean canUndo(){return !undo.isEmpty();}
+        public int destination(Portal portal){
+            if(!portals.contains(portal))throw new IllegalArgumentException("Portal de otra ROM.");
+            var edit=edits.get(portal);
+            return edit==null?portal.destination:edit.destination;
+        }
+        public boolean set(Portal portal,int destination)throws IOException{
+            // Validate even a no-op against this exact import, not another profile.
+            if(!portals.contains(portal))throw new IOException("Portal de otra ROM.");
+            if(destination(portal)==destination)return false;
+            var next=destination==portal.destination?null:plan(portal,destination);
+            undo.addLast(new Change(portal,edits.get(portal)));
+            if(undo.size()>128)undo.removeFirst();
+            if(next==null)edits.remove(portal);else edits.put(portal,next);
+            return true;
+        }
+        public boolean undo(){
+            if(undo.isEmpty())return false;
+            var change=undo.removeLast();
+            if(change.old==null)edits.remove(change.portal);else edits.put(change.portal,change.old);
+            return true;
+        }
+        public Batch freeze()throws IOException{
+            if(edits.isEmpty())throw new IOException("Selecciona al menos un portal.");
+            return new Batch(List.copyOf(edits.values()));
+        }
+        private final class Change {
+            final Portal portal;
+            final Edit old;
+            Change(Portal portal,Edit old){this.portal=portal;this.old=old;}
+        }
+    }
+    public final class Batch {
+        private final List<Edit> edits;
+        private Batch(List<Edit> edits){this.edits=edits;}
+        public int count(){return edits.size();}
+        public List<String> changes(){
+            var rows=new ArrayList<String>();
+            for(var edit:edits)rows.add(edit.portal.label()+" → nuevo: escena "+(edit.destination+1));
+            return List.copyOf(rows);
+        }
+        public void export(File output)throws IOException{
+            byte[] rom=StudioRomTerrain.read(base,reference);
+            // Validate all original entries first; no partial output on failure.
+            for(var edit:edits)if(u16(rom,edit.portal.at)!=edit.portal.destination)
+                throw new IOException("Cambió una transición original.");
+            for(var edit:edits){
+                rom[edit.portal.at]=(byte)edit.destination;
+                rom[edit.portal.at+1]=(byte)(edit.destination>>>8);
+            }
+            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,output);
+        }
+    }
     public final class Edit {
         private final Portal portal;
         public final int destination;
         private Edit(Portal portal,int destination){this.portal=portal;this.destination=destination;}
-        public void export(File output)throws IOException{
-            byte[] rom=StudioRomTerrain.read(base,reference);
-            if(u16(rom,portal.at)!=portal.destination)
-                throw new IOException("Cambió la transición original.");
-            rom[portal.at]=(byte)destination;
-            rom[portal.at+1]=(byte)(destination>>>8);
-            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,output);
-        }
+        public void export(File output)throws IOException{new Batch(List.of(this)).export(output);}
     }
     private static int start(int scene){
         return GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+scene*GbaRomExporter.SCENE_STRIDE;

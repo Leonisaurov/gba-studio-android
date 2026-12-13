@@ -18,3 +18,4 @@ cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/batch.gba" dialogue
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/mixed.gba" mixed
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal
+"$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal-east

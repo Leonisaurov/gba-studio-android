@@ -7,6 +7,7 @@ import java.util.List;
 public final class RomMapEventAreaSelection {
     private enum Phase { INACTIVE, START, END, COMPLETE }
     private final RomMapEventInspector events;
+    private final List<RomMapNavigation.IncomingWarp> incoming;
     private Phase phase = Phase.INACTIVE;
     private int x0, y0;
     private TileRectangle preview;
@@ -14,7 +15,12 @@ public final class RomMapEventAreaSelection {
     private List<RomMapEventInspector.PlacedEvent> confirmedRows = Collections.emptyList();
 
     public RomMapEventAreaSelection(RomMapEventInspector events) {
+        this(events, Collections.emptyList());
+    }
+
+    public RomMapEventAreaSelection(RomMapEventInspector events, List<RomMapNavigation.IncomingWarp> incoming) {
         this.events = events;
+        this.incoming = List.copyOf(incoming);
     }
 
     public boolean active() { return phase != Phase.INACTIVE; }
@@ -22,6 +28,14 @@ public final class RomMapEventAreaSelection {
     public List<RomMapEventInspector.PlacedEvent> confirmedRows() { return confirmedRows; }
     public List<RomMapEventInspector.AreaMetatile> terrainRows() {
         return terrain == null ? Collections.emptyList() : terrain.tiles;
+    }
+
+    public List<RomMapNavigation.IncomingWarp> incomingRows() {
+        if (phase != Phase.COMPLETE) return Collections.emptyList();
+        var matches = new java.util.ArrayList<RomMapNavigation.IncomingWarp>();
+        for (var row : incoming) if (row.x >= preview.left && row.x <= preview.right
+                && row.y >= preview.top && row.y <= preview.bottom) matches.add(row);
+        return Collections.unmodifiableList(matches);
     }
 
     public void begin() {
@@ -63,7 +77,8 @@ public final class RomMapEventAreaSelection {
             case COMPLETE:
                 return "Área de " + preview.columns() + " × " + preview.rows() + " · Solo lectura\n"
                         + events.describeFootprint(preview.left, preview.top, preview.right, preview.bottom)
-                        + "\nTipos de metatile: " + terrain.tiles.size() + " · Casillas sin definir: " + terrain.undefinedCells;
+                        + "\nTipos de metatile: " + terrain.tiles.size() + " · Casillas sin definir: " + terrain.undefinedCells
+                        + "\nAccesos estáticos entrantes confirmados: " + incomingRows().size();
             default: return "";
         }
     }

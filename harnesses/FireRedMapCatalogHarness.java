@@ -256,6 +256,21 @@ public final class FireRedMapCatalogHarness {
         var exact=visit.arrival(outbound,catalog.get(2),opened);
         check(exact.cell.x==3&&exact.cell.y==2,"resolve target slot order to its confirmed cell");
         var inspector=new RomMapEventInspector(opened);
+        var incoming=visit.incomingWarps(catalog.get(2),opened);
+        check(incoming.size()==1&&incoming.get(0).source==catalog.get(1)
+                &&incoming.get(0).sourceSlot==0&&incoming.get(0).targetSlot==1
+                &&incoming.get(0).x==3&&incoming.get(0).y==2,
+              "only exact static slot lands; dynamic, out-of-bounds and bad slot excluded");
+        check(from.incomingWarps(catalog.get(2),opened).isEmpty(),"cannot show incoming for a different open map");
+        var area=new RomMapEventAreaSelection(inspector,incoming);
+        area.begin();area.capture(3,2);
+        check(area.incomingRows().isEmpty(),"preview alone must not offer incoming references");
+        area.capture(2,1);
+        check(area.incomingRows().size()==1&&area.label().contains("entrantes confirmados: 1"),"inclusive reversed selection");
+        area.begin();area.capture(1,1);area.capture(0,0);
+        check(area.incomingRows().isEmpty(),"selection excludes arrivals outside its footprint");
+        area.cancel();
+        check(area.incomingRows().isEmpty(),"clearing removes incoming rows");
         check(inspector.details(3,2).size()==2,"both stacked warps stay in ordinary cell inspection");
         String label=exact.describeIn(inspector);
         check(label.contains("Acceso #1")&&label.contains("3, 2")&&label.contains("Altura 2")
@@ -276,6 +291,12 @@ public final class FireRedMapCatalogHarness {
         Files.write(p.toPath(),b.array());
         check(visit.arrival(outbound,catalog.get(2),decode(p,TWO))==null,
             "an undefined destination cell is not navigable");
+        check(visit.incomingWarps(catalog.get(2),decode(p,TWO)).isEmpty(),"undefined arrival does not count");
+        b.putShort(0x600+2*(2*4+3),(short)0).putShort(0x500+2*(2*12+1),(short)0x03ff);
+        var newer=read(p,b);
+        var invalidSource=RomMapNavigation.start(newer,newer.get(2));
+        check(invalidSource.incomingWarps(newer.get(2),decode(p,TWO)).isEmpty(),"undefined source does not count");
+        System.out.println("STUDIO_INCOMING_STATIC_SLOT_AND_RECTANGLE_EXCLUDES_UNPLACED_OK");
         System.out.println("STUDIO_STATIC_WARP_NAVIGATION_CONFIRMED_ARRIVAL_AND_BACK_OK");
         System.out.println("STUDIO_STATIC_WARP_EXACT_STACKED_RECORD_AND_STALE_VIEW_OK");
     }

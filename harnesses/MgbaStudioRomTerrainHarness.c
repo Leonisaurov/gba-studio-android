@@ -21,6 +21,10 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
     for(int i=0;i<12;i++)c->runFrame(c);
     if(before)*before=pixels[0];
     if(interact){
+        if(interact==2){
+            c->setKeys(c,1u<<4);
+            for(int i=0;i<38;i++)c->runFrame(c);
+        }
         c->setKeys(c,1);
         for(int i=0;i<12;i++)c->runFrame(c);
     }
@@ -28,17 +32,19 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
     return 1;
 }
 int main(int argc,char**argv){
-    int portal=argc==4&&!strcmp(argv[3],"portal");
+    int portal=argc==4&&!strcmp(argv[3],"portal")?1:
+               argc==4&&!strcmp(argv[3],"portal-east")?2:0;
     color_t beforeA=0,beforeB=0;
     if((argc!=3&&argc!=4)||!render(argv[1],one,portal,&beforeA)||!render(argv[2],two,portal,&beforeB))return 2;
     if(portal){
+        unsigned old=portal==1?31u:31u<<5, changed=portal==1?31u<<5:31u;
         if(beforeA!=beforeB||beforeA==one[0]||beforeB==two[0]||
-                (one[0]&0xFFFFFF)!=(mColorFrom555(31)&0xFFFFFF)||
-                (two[0]&0xFFFFFF)!=(mColorFrom555(31u<<5)&0xFFFFFF)){
+                (one[0]&0xFFFFFF)!=(mColorFrom555(old)&0xFFFFFF)||
+                (two[0]&0xFFFFFF)!=(mColorFrom555(changed)&0xFFFFFF)){
             fprintf(stderr,"portal baseline=%x/%x land=%x/%x\n",beforeA,beforeB,one[0],two[0]);
             return 10;
         }
-        puts("STUDIO_AUTHORED_PORTAL_STOCK_MGBA_OLD_AND_NEW_DESTINATION_OK");
+        printf("STUDIO_AUTHORED_PORTAL_%s_STOCK_MGBA_OLD_AND_NEW_DESTINATION_OK\n",portal==1?"WEST":"EAST");
         return 0;
     }
     if(argc==4&&(!strcmp(argv[3],"dialogue")||!strcmp(argv[3],"mixed"))){

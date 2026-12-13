@@ -194,6 +194,48 @@ public final class RomMapNavigation {
         return Collections.unmodifiableList(results);
     }
 
+    public static final class IncomingWarp {
+        public final FireRedMapCatalog.Entry source;
+        public final int sourceSlot, sourceX, sourceY, targetSlot, x, y;
+
+        private IncomingWarp(FireRedMapCatalog.Entry source, FireRedMapCatalog.StaticWarp warp,
+                             RomMapView.Overlay landing) {
+            this.source = source;
+            sourceSlot = warp.slot; sourceX = warp.x; sourceY = warp.y;
+            targetSlot = warp.targetSlot; x = landing.x; y = landing.y;
+        }
+
+        public String label() {
+            return source.label() + " · Acceso #" + sourceSlot + " (" + sourceX + ", " + sourceY + ")"
+                    + "\n→ Acceso #" + targetSlot + " de este mapa (" + x + ", " + y + ")";
+        }
+    }
+
+    /** Static references only. Dynamic entries, off-map sources and unconfirmed landings are excluded. */
+    public List<IncomingWarp> incomingWarps(FireRedMapCatalog.MapView opened) {
+        return incomingWarps(opened.entry, opened.structure);
+    }
+
+    List<IncomingWarp> incomingWarps(FireRedMapCatalog.Entry opened, RomMapView structure) {
+        if (!sameMap(current, opened) || current.width != structure.width || current.height != structure.height)
+            return List.of();
+        List<RomMapView.Overlay> landings = new ArrayList<>();
+        for (var row : new RomMapEventIndex(structure).entries)
+            if (row.overlay.kind == RomMapView.OverlayKind.WARP)
+                landings.add(row.location == RomMapEventIndex.Location.DEFINED_CELL ? row.overlay : null);
+        if (landings.size() != current.warps) return List.of();
+        List<IncomingWarp> result = new ArrayList<>();
+        for (var source : catalog.values()) for (var warp : source.staticWarps) {
+            if (warp.group == current.group && warp.map == current.map && warp.targetSlot < landings.size()) {
+                var landing = landings.get(warp.targetSlot);
+                if (landing != null) result.add(new IncomingWarp(source, warp, landing));
+            }
+        }
+        result.sort(java.util.Comparator.comparingInt((IncomingWarp row) -> row.source.group)
+                .thenComparingInt(row -> row.source.map).thenComparingInt(row -> row.sourceSlot));
+        return Collections.unmodifiableList(result);
+    }
+
     public RomMapNavigation follow(Warp warp) {
         if (warp == null || warp.origin != stamp)
             throw new IllegalArgumentException("El acceso no parte de este mapa abierto");

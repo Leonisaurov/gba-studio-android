@@ -26,6 +26,14 @@ public final class FireRedMapCatalog {
         }
     }
 
+    static final class StaticWarp {
+        final int slot, x, y, group, map, targetSlot;
+        StaticWarp(int slot, int x, int y, int group, int map, int targetSlot) {
+            this.slot = slot; this.x = x; this.y = y;
+            this.group = group; this.map = map; this.targetSlot = targetSlot;
+        }
+    }
+
     public static final class Entry {
         public final int group, map, width, height, layoutId;
         public final int objects, warps, coordinateEvents, backgroundEvents;
@@ -34,9 +42,10 @@ public final class FireRedMapCatalog {
         private final long anchor;
         final long layoutRecord, gridStart, gridEnd;
         final Object catalogIdentity;
+        final List<StaticWarp> staticWarps;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
                       boolean mapScripts, List<Link> links, long anchor, long layoutRecord, long gridStart,
-                      Object catalogIdentity) {
+                      Object catalogIdentity, List<StaticWarp> staticWarps) {
             this.group = group; this.map = map; this.width = width; this.height = height;
             this.layoutId = layoutId;
             this.objects = counts[0]; this.warps = counts[1];
@@ -47,6 +56,7 @@ public final class FireRedMapCatalog {
             this.gridStart = gridStart;
             this.gridEnd = gridStart + 2L * width * height;
             this.catalogIdentity = catalogIdentity;
+            this.staticWarps = Collections.unmodifiableList(staticWarps);
         }
         public String label() { return "Mapa " + group + " · " + map + " (" + width + " × " + height + ")"; }
     }
@@ -130,6 +140,7 @@ public final class FireRedMapCatalog {
         long scripts = u32(header, 8);
         if (scripts != 0) range(file, scripts, 1, 1); // No script decoding or execution.
         int[] eventCounts = new int[4];
+        List<StaticWarp> staticWarps = new ArrayList<>();
         long events = u32(header, 4);
         if (events != 0) {
             byte[] rows = read(file, events, 20, 4);
@@ -137,6 +148,17 @@ public final class FireRedMapCatalog {
             for (int i = 0; i < 4; i++) {
                 int n = eventCounts[i] = u8(rows, i);
                 if (n != 0) range(file, u32(rows, 4 + 4 * i), (long)n * stride[i], i == 1 ? 2 : 4);
+            }
+            if (eventCounts[1] != 0) {
+                byte[] warps = read(file, u32(rows, 8), eventCounts[1] * 8, 2);
+                for (int slot = 0, at = 0; slot < eventCounts[1]; slot++, at += 8) {
+                    int x = (short)u16(warps, at), y = (short)u16(warps, at + 2);
+                    int g = u8(warps, at + 7), m = u8(warps, at + 6), target = u8(warps, at + 5);
+                    if (!validId(g, m, limits) || g == 255 || m == 255 || target == 255
+                            || x < 0 || x >= w || y < 0 || y >= h) continue;
+                    if (u16(read(file, grid + 2 * (y * w + x), 2, 2), 0) == 0x03ff) continue;
+                    staticWarps.add(new StaticWarp(slot, x, y, g, m, target));
+                }
             }
         }
         List<Link> links = new ArrayList<>();
@@ -156,7 +178,7 @@ public final class FireRedMapCatalog {
             }
         }
         return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, scripts != 0,
-                links, anchor, layout, grid, catalogIdentity);
+                links, anchor, layout, grid, catalogIdentity, staticWarps);
     }
 
     private static boolean validId(int group, int map, int[] limits) {

@@ -22,10 +22,14 @@ public final class StudioRomPortalsHarness {
         door.setWidth(48);door.setHeight(48);door.setSpritePixels("0".repeat(64));
         a.getObjects().add(door);
         a.getEvents().add(new GameEvent(null,GameEvent.Trigger.INTERACT,GameEvent.Action.GO_TO_SCENE,door.getId(),b.getId(),""));
+        var eastDoor=GameObject.create(GameObject.Kind.PORTAL,96,16);
+        eastDoor.setWidth(48);eastDoor.setHeight(48);eastDoor.setSpritePixels("0".repeat(64));
+        a.getObjects().add(eastDoor);
+        a.getEvents().add(new GameEvent(null,GameEvent.Trigger.INTERACT,GameEvent.Action.GO_TO_SCENE,eastDoor.getId(),c.getId(),""));
         byte[] rom=new GbaRomExporter().exportProject(project);
         Path root=Path.of(args[0]),base=Files.write(root.resolve("origin.gba"),rom), patch=root.resolve("portal.bps");
         var source=StudioRomTerrain.open(base.toFile()).inspectPortals();
-        require(source.portals().size()==1,"exact number of fixed portals");
+        require(source.portals().size()==2,"exact number of fixed portals");
         var portal=source.portals().get(0);
         require(portal.scene==0&&portal.object==1&&portal.x==16&&portal.y==16&&portal.destination==1,"record is typed");
         require(source.alternatives(portal).equals(java.util.List.of(2)),"only new known hero scene");
@@ -35,16 +39,28 @@ public final class StudioRomPortalsHarness {
         refuse(()->source.plan(portal,4),"out of range");
         var other=StudioRomTerrain.open(base.toFile()).inspectPortals();
         refuse(()->other.plan(portal,2),"foreign record with same bytes");
-        var edit=source.plan(portal,2);
+        var east=source.portals().get(1);
+        require(east.object==2&&east.x==96&&east.destination==2,"second independently typed portal");
+        var draft=source.newDraft();
+        refuse(()->draft.freeze(),"empty draft");
+        refuse(()->other.newDraft().set(portal,portal.destination),"foreign no-op");
+        require(draft.set(portal,2)&&draft.set(east,1)&&draft.count()==2,"stage two rows");
+        require(!draft.set(east,1),"duplicate click is a no-op");
+        var edit=draft.freeze();
+        require(edit.count()==2&&edit.changes().size()==2,"frozen preview");
+        require(draft.set(east,2)&&draft.count()==1,"restore original removes pending edit");
+        require(draft.undo()&&draft.destination(east)==1&&draft.undo()&&draft.count()==1,"undo follows actual changes");
+        require(draft.undo()&&!draft.canUndo()&&draft.count()==0,"undo empties the draft");
         edit.export(patch.toFile());
         Path target=root.resolve("replay.gba");
         BpsPatch.apply(base.toFile(),patch.toFile(),target.toFile());
         int header=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET;
         int record=header+GbaRomExporter.TRANSITIONS_OFFSET;
-        byte[] want=rom.clone();want[record+2]=2;
+        byte[] want=rom.clone();want[record+2]=2;want[record+6]=1;
         require(Arrays.equals(want,Files.readAllBytes(target)),"only destination changed, original intact");
         require(Arrays.equals(rom,Files.readAllBytes(base)),"immutable base");
-        require(StudioRomTerrain.open(target.toFile()).inspectPortals().portals().get(0).destination==2,"reopen patched route");
+        var updated=StudioRomTerrain.open(target.toFile()).inspectPortals().portals();
+        require(updated.get(0).destination==2&&updated.get(1).destination==1,"reopen both patched routes");
         var fixed=Files.readAllBytes(patch);
         refuse(()->edit.export(base.toFile()),"cannot overwrite base");
         byte[] ambiguous=rom.clone();ambiguous[record]=(byte)255;ambiguous[record+1]=(byte)255;
@@ -52,12 +68,12 @@ public final class StudioRomPortalsHarness {
         require(StudioRomTerrain.open(base.toFile()).inspectPortals().portals().isEmpty(),"wildcard not editable");
         refuse(()->edit.export(patch.toFile()),"mutated source");
         require(Arrays.equals(fixed,Files.readAllBytes(patch)),"old patch untouched");
-        byte[] duplicate=rom.clone();duplicate[header+4]=2;
+        byte[] duplicate=rom.clone();
         System.arraycopy(duplicate,record,duplicate,record+4,4);
         Files.write(base,duplicate);
         require(StudioRomTerrain.open(base.toFile()).inspectPortals().portals().isEmpty(),"duplicate blocked");
         Files.write(base,rom);
-        System.out.println("STUDIO_AUTHORED_PORTAL_FIXED_DESTINATION_EXACT_BPS_OK");
+        System.out.println("STUDIO_AUTHORED_TWO_FIXED_PORTAL_DESTINATIONS_EXACT_ONE_BPS_OK");
     }
     private interface Step { void run()throws IOException; }
     private static void refuse(Step step,String label)throws IOException{
