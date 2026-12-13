@@ -15,9 +15,14 @@ public final class RomMapNavigation {
     private final Warp arrival;
     private final Object stamp = new Object();
 
+    public enum ReturnEdge {
+        RECIPROCAL, ONE_WAY, CONFLICTING, NOT_LATERAL
+    }
+
     public static final class Connection {
         public final FireRedMapCatalog.Entry target;
         public final int direction, displacement;
+        public final ReturnEdge returnEdge;
         private final RomMapNavigation origin;
 
         private Connection(RomMapNavigation origin, FireRedMapCatalog.Entry target, FireRedMapCatalog.Link link) {
@@ -25,11 +30,47 @@ public final class RomMapNavigation {
             this.target = target;
             direction = link.direction;
             displacement = link.offset;
+            returnEdge = classifyReturn();
         }
 
         public String label() {
+            String note = returnSummary();
             return target.label() + " · " + directionName() + " · Desplazamiento " + displacement
-                    + "\n" + edgeSummary();
+                    + "\n" + edgeSummary() + (note.isEmpty() ? "" : "\n" + note);
+        }
+
+        public String returnSummary() {
+            switch (returnEdge) {
+                case RECIPROCAL: return "Regreso registrado · mismo borde";
+                case ONE_WAY: return "Sin conexión lateral de regreso";
+                case CONFLICTING: return "Regreso registrado · borde incompatible o ambiguo";
+                default: return "";
+            }
+        }
+
+        private ReturnEdge classifyReturn() {
+            if (direction < 1 || direction > 4) return ReturnEdge.NOT_LATERAL;
+            int opposite = ((direction - 1) ^ 1) + 1;
+            int oppositeRows = 0;
+            boolean lateralReturn = false, mirrored = false;
+            FireRedMapCatalog.Entry source = origin.current;
+            for (var row : target.links) {
+                if (row.group != source.group || row.map != source.map
+                        || row.direction < 1 || row.direction > 4) continue;
+                lateralReturn = true;
+                if (row.direction != opposite) continue;
+                oppositeRows++;
+                // Do not negate a signed int; MIN_VALUE has no inverse in this format.
+                if ((long) row.offset + displacement == 0) mirrored = true;
+            }
+            if (!lateralReturn) return ReturnEdge.ONE_WAY;
+            int outgoingRows = 0;
+            for (var row : source.links) {
+                if (row.group == target.group && row.map == target.map && row.direction == direction)
+                    outgoingRows++;
+            }
+            return outgoingRows == 1 && oppositeRows == 1 && mirrored && edgeEnd() > edgeStart()
+                    ? ReturnEdge.RECIPROCAL : ReturnEdge.CONFLICTING;
         }
 
         // Public FireRed schema: pret/pokefirered include/constants/global.h,
@@ -50,16 +91,22 @@ public final class RomMapNavigation {
         public String edgeSummary() {
             if (direction < 1 || direction > 4) return "Sin borde lateral";
             boolean horizontal = direction <= 2;
-            int sourceLength = horizontal ? origin.current.width : origin.current.height;
-            int targetLength = horizontal ? target.width : target.height;
-            // Intersect [0,sourceLength) with [offset,offset+targetLength).
-            // The signed 32-bit offset can be pathological in synthetic data.
-            long start = Math.max(0L, displacement);
-            long end = Math.min(sourceLength, (long) displacement + targetLength);
+            long start = edgeStart(), end = edgeEnd();
             if (start >= end) return "Sin solape de bordes";
             String axis = horizontal ? "X " : "Y ";
             return "Borde (geometría): " + interval(axis, start, end)
                     + " → " + interval(axis, start - displacement, end - displacement);
+        }
+
+        private long edgeStart() {
+            return Math.max(0L, displacement);
+        }
+
+        private long edgeEnd() {
+            int sourceLength = direction <= 2 ? origin.current.width : origin.current.height;
+            int targetLength = direction <= 2 ? target.width : target.height;
+            // Intersect [0,sourceLength) with [offset,offset+targetLength).
+            return Math.min(sourceLength, (long) displacement + targetLength);
         }
 
         private static String interval(String axis, long start, long end) {

@@ -17,6 +17,7 @@ import studio.gba.core.MapViewport;
 import studio.gba.core.PixelGrid;
 import studio.gba.core.RomMapView;
 import studio.gba.core.SpritePalette;
+import studio.gba.core.TileRectangle;
 
 /** Vista pixelada que conserva la proporción de la pantalla GBA. */
 public final class PixelCanvasView extends View {
@@ -43,6 +44,9 @@ public final class PixelCanvasView extends View {
     private int cameraX;
     private int cameraY;
     private final float touchSlop;
+    private java.util.function.BiConsumer<Integer, Integer> tileTap;
+    private TileRectangle tilePreview;
+    private int tileTapPointer = -1;
     private float downViewX;
     private float downViewY;
     private float downPixelX;
@@ -64,6 +68,7 @@ public final class PixelCanvasView extends View {
 
     void setScene(GameScene scene, GameProject project, String selectedId, Listener listener,
                   int cameraX, int cameraY) {
+        setTileSelection(null, null);
         this.romMap = null;
         this.romSelection = null;
         focusedRomCell = null;
@@ -87,6 +92,7 @@ public final class PixelCanvasView extends View {
 
     /** Read-only preview; never routes ROM touches to the editable scene. */
     public void setRomMap(RomMapView map, Bitmap background, CellSelection selection) {
+        setTileSelection(null, null);
         scene = null;
         project = null;
         listener = null;
@@ -109,6 +115,13 @@ public final class PixelCanvasView extends View {
         invalidate();
         romSelection.selected(focusedRomCell);
         return true;
+    }
+
+    void setTileSelection(java.util.function.BiConsumer<Integer, Integer> tap, TileRectangle preview) {
+        tileTap = tap;
+        tilePreview = preview;
+        tileTapPointer = -1;
+        invalidate();
     }
 
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -146,6 +159,18 @@ public final class PixelCanvasView extends View {
             for (GameObject object : scene.getObjects()) drawObject(canvas, object);
         }
         drawGrid(canvas, viewport);
+        if (tilePreview != null) {
+            float x = tilePreview.left * GameScene.TILE_SIZE - cameraX;
+            float y = tilePreview.top * GameScene.TILE_SIZE - cameraY;
+            float right = x + tilePreview.columns() * GameScene.TILE_SIZE;
+            float bottom = y + tilePreview.rows() * GameScene.TILE_SIZE;
+            paint.setColor(0x6655DDEE);
+            canvas.drawRect(x, y, right, bottom, paint);
+            paint.setColor(0xFF55DDEE);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1f);
+            canvas.drawRect(x, y, right, bottom, paint);
+        }
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0x15000000);
         for (int y = 1; y < GameProject.SCREEN_HEIGHT; y += 3) canvas.drawRect(0, y, GameProject.SCREEN_WIDTH, y + 1, paint);
@@ -302,6 +327,31 @@ public final class PixelCanvasView extends View {
         float pixelX = viewport.worldX(event.getX());
         float pixelY = viewport.worldY(event.getY());
         int action = event.getActionMasked();
+        if (tileTap != null) {
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                downViewX = event.getX();
+                downViewY = event.getY();
+                tileTapPointer = event.getPointerId(0);
+                requestParentToKeepTouch();
+            } else if (action == android.view.MotionEvent.ACTION_CANCEL
+                    || action == android.view.MotionEvent.ACTION_POINTER_DOWN
+                    || action == android.view.MotionEvent.ACTION_MOVE
+                        && PixelGrid.movedPastTouchSlop(downViewX, downViewY, event.getX(), event.getY(), touchSlop)) {
+                tileTapPointer = -1;
+                if (action == android.view.MotionEvent.ACTION_CANCEL) finishTouch();
+            } else if (action == android.view.MotionEvent.ACTION_UP) {
+                boolean tap = tileTapPointer == event.getPointerId(0)
+                        && !PixelGrid.movedPastTouchSlop(downViewX, downViewY, event.getX(), event.getY(), touchSlop);
+                tileTapPointer = -1;
+                finishTouch();
+                int column = viewport.columnAtWorld(pixelX), row = viewport.rowAtWorld(pixelY);
+                if (tap && column >= 0 && row >= 0 && column < scene.getMapWidth() && row < scene.getMapHeight()) {
+                    performClick();
+                    tileTap.accept(column, row);
+                }
+            }
+            return true;
+        }
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             if (listener.isTilePaintMode()) {
                 paintingTiles = true;

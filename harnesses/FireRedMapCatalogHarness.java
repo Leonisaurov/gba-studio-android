@@ -88,22 +88,76 @@ public final class FireRedMapCatalogHarness {
     }
 
     private static void edgeGeometry(File path) throws IOException {
-        check(connectionLabel(path,1,-2).endsWith("Borde (geometría): X 0–1 → X 2–3"),
+        check(connectionLabel(path,1,-2).contains("Borde (geometría): X 0–1 → X 2–3"),
               "south negative overlap uses widths and clips left edge");
         check(connectionLabel(path,2,10).contains("Norte · Desplazamiento 10\nBorde (geometría): X 10–11 → X 0–1"),
               "north positive overlap clips right edge");
-        check(connectionLabel(path,3,-2).endsWith("Borde (geometría): Y 0 → Y 2"),
+        check(connectionLabel(path,3,-2).contains("Borde (geometría): Y 0 → Y 2"),
               "west negative partial interval of one cell");
-        check(connectionLabel(path,4,6).endsWith("Borde (geometría): Y 6–8 → Y 0–2"),
+        check(connectionLabel(path,4,6).contains("Borde (geometría): Y 6–8 → Y 0–2"),
               "east uses heights rather than widths");
         for (int offset : new int[]{9,-3,Integer.MIN_VALUE,Integer.MAX_VALUE})
-            check(connectionLabel(path,4,offset).endsWith("Sin solape de bordes"),
+            check(connectionLabel(path,4,offset).contains("Sin solape de bordes"),
                   "half-open intersection is empty without 32-bit overflow");
         check(connectionLabel(path,5,0).contains("Sumergir · Desplazamiento 0\nSin borde lateral"),
               "dive never advertises an edge");
         check(connectionLabel(path,6,0).contains("Emerger · Desplazamiento 0\nSin borde lateral"),
               "emerge never advertises an edge");
         System.out.println("STUDIO_DIRECTED_CONNECTION_EDGE_OVERLAP_SIGNED_CLIP_AND_NON_LATERAL_OK");
+    }
+
+    private static void returnRow(ByteBuffer b, int i, int direction, int offset, int group, int map) {
+        final int table = 0x460, rows = 0x470, at = rows + i * 12;
+        b.putInt(TWO+12,pointer(table)).putInt(table,i+1).putInt(table+4,pointer(rows));
+        b.put(at,(byte)direction).putInt(at+4,offset).put(at+8,(byte)group).put(at+9,(byte)map);
+    }
+
+    private static RomMapNavigation.Connection returnEdge(File p, ByteBuffer b) throws IOException {
+        var maps = read(p,b);
+        return RomMapNavigation.start(maps,maps.get(1)).connections().get(0);
+    }
+
+    private static void returnGeometry(File p) throws IOException {
+        var b = fixture().putInt(ROW+4,-2);
+        var absent = returnEdge(p,b);
+        check(absent.returnEdge==RomMapNavigation.ReturnEdge.ONE_WAY
+              &&absent.label().endsWith("Sin conexión lateral de regreso"),"directional link alone");
+        returnRow(b,0,4,2,0,0);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.ONE_WAY,"other map is not a return");
+        returnRow(b,0,6,2,0,1);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.ONE_WAY,"surface return is not lateral");
+        returnRow(b,0,2,2,0,1);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.CONFLICTING,"wrong return side");
+        returnRow(b,0,4,-2,0,1);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.CONFLICTING,"target offset not inverted");
+        returnRow(b,0,4,2,0,1);
+        var maps=read(p,b);
+        var nav=RomMapNavigation.start(maps,maps.get(1));
+        var there=nav.connections().get(0);
+        var back=nav.follow(there).connections().get(0);
+        check(there.returnEdge==RomMapNavigation.ReturnEdge.RECIPROCAL
+              &&back.returnEdge==there.returnEdge
+              &&there.edgeSummary().endsWith("Y 0 → Y 2")
+              &&back.edgeSummary().endsWith("Y 2 → Y 0"),"observed inverse overlap on both directed records");
+        returnRow(b,1,2,0,0,1);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.RECIPROCAL,"other sides are separate routes");
+        returnRow(b,1,4,2,0,1);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.CONFLICTING,"duplicate inverse is ambiguous");
+        var ambiguous = read(p,b);
+        var inverse = RomMapNavigation.start(ambiguous,ambiguous.get(2));
+        check(inverse.connections().get(0).returnEdge==RomMapNavigation.ReturnEdge.CONFLICTING
+              &&inverse.connections().get(1).returnEdge==RomMapNavigation.ReturnEdge.CONFLICTING,
+              "reciprocity cannot depend on which side of duplicate records is open");
+        b.putInt(0x460,1).putInt(ROW+4,-8);
+        returnRow(b,0,4,8,0,1);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.CONFLICTING,"opposite numbers with empty overlap");
+        b.putInt(ROW+4,Integer.MIN_VALUE);
+        returnRow(b,0,4,Integer.MIN_VALUE,0,1);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.CONFLICTING,"overflow cannot match");
+        b.put(ROW,(byte)5);
+        check(returnEdge(p,b).returnEdge==RomMapNavigation.ReturnEdge.NOT_LATERAL
+              &&returnEdge(p,b).returnSummary().isEmpty(),"dive cannot prove a lateral return");
+        System.out.println("STUDIO_CARDINAL_RETURN_OVERLAP_ONE_WAY_CONFLICT_AND_DUPLICATES_OK");
     }
 
     private static void writeWarp(ByteBuffer b,int pos,int x,int y,int group,int map,int slot) {
@@ -196,6 +250,7 @@ public final class FireRedMapCatalogHarness {
             catch(IOException expected){}
             navigation(p);
             edgeGeometry(p);
+            returnGeometry(p);
             warpNavigation(p);
         }finally{Files.delete(p.toPath());}
     }

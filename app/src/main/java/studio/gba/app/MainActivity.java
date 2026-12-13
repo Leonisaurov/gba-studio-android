@@ -42,6 +42,8 @@ import studio.gba.core.RomBaseIdentity;
 import studio.gba.core.ExampleProjectCatalog;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameTile;
+import studio.gba.core.SceneTileFill;
+import studio.gba.core.TileRectangle;
 import studio.gba.core.CBlockProgram;
 import studio.gba.core.CBlockFunctionSignature;
 import studio.gba.core.CBlockCompiler;
@@ -2026,6 +2028,22 @@ public final class MainActivity extends Activity {
         body.addView(tileTools, spaced(0, 5, 0, 0));
 
         PixelCanvasView mapCanvas = new PixelCanvasView(this);
+        final SceneTileFill[] lastFill = {null};
+        LinearLayout fillTools = row();
+        TextView chooseArea = actionButton("Zona", false);
+        TextView applyArea = actionButton("Aplicar", true);
+        TextView undoArea = actionButton("Deshacer", false);
+        chooseArea.setContentDescription("Elegir una zona rectangular del mapa");
+        applyArea.setContentDescription("Pintar la zona con el tile seleccionado");
+        undoArea.setContentDescription("Deshacer el último relleno de zona");
+        for (TextView button : new TextView[]{chooseArea, applyArea, undoArea}) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1);
+            if (button != chooseArea) params.leftMargin = dp(5);
+            fillTools.addView(button, params);
+        }
+        applyArea.setEnabled(false);
+        undoArea.setEnabled(false);
+        body.addView(fillTools, spaced(0, 5, 0, 0));
         mapCanvas.setBackground(drawable(0xFF110D22, 1));
         mapCanvas.setContentDescription("Mapa de tiles de " + scene.getName() + ". Toca o arrastra para pintar.");
         mapCanvas.setScene(scene, project, selectedObjectId, new PixelCanvasView.Listener() {
@@ -2034,7 +2052,11 @@ public final class MainActivity extends Activity {
             @Override public void onMove(GameObject object, int x, int y) { }
             @Override public boolean isTilePaintMode() { return true; }
             @Override public void onPaintTile(int column, int row) {
-                scene.setTileAt(column, row, selectedTileIndex);
+                if (scene.getTileAt(column, row) != selectedTileIndex
+                        && scene.setTileAt(column, row, selectedTileIndex)) {
+                    lastFill[0] = null;
+                    undoArea.setEnabled(false);
+                }
                 mapCanvas.invalidate();
             }
             @Override public void onTileStrokeComplete() { persistProject(); }
@@ -2044,9 +2066,71 @@ public final class MainActivity extends Activity {
 
         TextView instructions = text("Mapa " + scene.getMapWidth() + "×" + scene.getMapHeight()
                 + " tiles · arrastra para pintar · la cámara de juego sigue al héroe", 10, MUTED, false);
-        instructions.setSingleLine(true);
-        instructions.setEllipsize(TextUtils.TruncateAt.END);
+
         body.addView(instructions, spaced(0, 5, 0, 0));
+        final String paintHelp = instructions.getText().toString();
+        final TileRectangle[] area = {null};
+        final int[] corner = {-1, -1};
+        final boolean[] picking = {false};
+        Runnable resetArea = () -> {
+            picking[0] = false;
+            corner[0] = corner[1] = -1;
+            area[0] = null;
+            mapCanvas.setTileSelection(null, null);
+            chooseArea.setText("Zona");
+            chooseArea.setContentDescription("Elegir una zona rectangular del mapa");
+            applyArea.setEnabled(false);
+            picker.setEnabled(true);
+            erase.setEnabled(true);
+            instructions.setText(paintHelp);
+        };
+        java.util.function.BiConsumer<Integer, Integer> tap = new java.util.function.BiConsumer<Integer, Integer>() {
+            @Override public void accept(Integer column, Integer row) {
+                if (area[0] != null) return;
+                if (corner[0] < 0) {
+                    corner[0] = column;
+                    corner[1] = row;
+                    mapCanvas.setTileSelection(this, TileRectangle.inside(
+                            scene.getMapWidth(), scene.getMapHeight(), column, row, column, row));
+                    instructions.setText("Toca la segunda esquina.");
+                } else {
+                    area[0] = TileRectangle.inside(scene.getMapWidth(), scene.getMapHeight(),
+                            corner[0], corner[1], column, row);
+                    if (area[0] == null) return;
+                    mapCanvas.setTileSelection(this, area[0]);
+                    applyArea.setEnabled(true);
+                    instructions.setText("Zona: " + area[0].columns() + " × " + area[0].rows() + " tiles.");
+                }
+            }
+        };
+        chooseArea.setOnClickListener(v -> {
+            if (picking[0]) { resetArea.run(); return; }
+            picking[0] = true;
+            chooseArea.setText("Cancelar");
+            chooseArea.setContentDescription("Cancelar la selección de zona");
+            picker.setEnabled(false);
+            erase.setEnabled(false);
+            instructions.setText("Toca la primera esquina.");
+            mapCanvas.setTileSelection(tap, null);
+        });
+        applyArea.setOnClickListener(v -> {
+            SceneTileFill change = SceneTileFill.apply(project, scene, area[0], selectedTileIndex);
+            resetArea.run();
+            if (change == null) { instructions.setText("La zona no tiene cambios."); return; }
+            lastFill[0] = change;
+            undoArea.setEnabled(true);
+            persistProject();
+        });
+        undoArea.setOnClickListener(v -> {
+            if (picking[0]) resetArea.run();
+            SceneTileFill change = lastFill[0];
+            lastFill[0] = null;
+            undoArea.setEnabled(false);
+            if (change != null && change.undo()) {
+                mapCanvas.invalidate();
+                persistProject();
+            }
+        });
     }
 
     private void addMapViewportControls(LinearLayout body, GameScene scene) {
