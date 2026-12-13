@@ -27,6 +27,33 @@ public final class RomMapEventIndexHarness {
         }
     }
 
+    private static void authoredInspector() {
+        RomMapEventInspector inspector = RomMapEventInspector.sample();
+        check(inspector.width == 4 && inspector.height == 3);
+        check(inspector.marker(1, 2).equals("2") && inspector.marker(3, 1).equals("?1"));
+        check(inspector.marker(0, 0).equals("·"));
+        check(inspector.cellLabel(1, 2).equals("Casilla 1, 2 · 2 eventos"));
+        check(inspector.cellLabel(3, 1).contains("Terreno sin definir"));
+        check(inspector.details(1, 2).equals(List.of("Acceso · Altura 1", "Disparador · Altura 2")));
+        check(inspector.details(3, 1).equals(List.of(
+                "Evento de fondo · Altura no indicada · Terreno sin definir")));
+        check(inspector.details(0, 0).isEmpty());
+        check(inspector.unresolvedCount() == 3);
+        check(inspector.unresolved().equals(List.of(
+                "Evento de fondo · 3, 1 · Altura no indicada · Terreno sin definir",
+                "Objeto · -1, 2 · Altura 1 · Fuera del mapa",
+                "Acceso · 1, 2 · Altura 1 · Ubicación contradictoria")));
+        immutable(inspector.details(1, 2));
+        immutable(inspector.unresolved());
+        try {
+            inspector.details(-1, 2);
+            throw new AssertionError("Accepted an out-of-bounds selection");
+        } catch (IndexOutOfBoundsException expected) {
+            // The outside object is described only in the separate unresolved list.
+        }
+        System.out.println("STUDIO_AUTHORED_EVENT_INSPECTOR_LABELS_STACKS_AND_STATUS_OK");
+    }
+
     public static void main(String[] args) {
         List<RomMapView.Cell> cells = new ArrayList<>();
         for (int y = 0; y < 3; y++) for (int x = 0; x < 4; x++)
@@ -63,5 +90,6 @@ public final class RomMapEventIndexHarness {
                 new RomMapView("Empty", 4, 3, null, cells, Collections.emptyList()));
         check(empty.entries.isEmpty() && empty.unplaced.isEmpty() && empty.at(0, 0).isEmpty());
         System.out.println("STUDIO_AUTHORED_EVENT_INDEX_STACKED_UNDEFINED_OUTSIDE_IMMUTABLE_OK");
+        authoredInspector();
     }
 }

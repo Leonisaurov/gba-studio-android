@@ -86,6 +86,10 @@ public final class EditorActivity extends Activity {
             terrainSample.setText("Muestra de terreno");
             terrainSample.setOnClickListener(v->showTerrainSample());
             panel.addView(terrainSample);
+            Button eventSample=new Button(this);
+            eventSample.setText("Muestra de eventos");
+            eventSample.setOnClickListener(v->showEventSample());
+            panel.addView(eventSample);
             panel.addView(new DialoguePreviewPanel(this,this::offerDialogueSample));
             return;
         }
@@ -136,6 +140,12 @@ public final class EditorActivity extends Activity {
         ScrollView container=new ScrollView(this);
         container.addView(new studio.gba.core.TerrainImpactSamplePanel(this));
         new AlertDialog.Builder(this).setTitle("Impacto en las rutas de suelo")
+                .setView(container).setPositiveButton("Cerrar",null).show();
+    }
+    private void showEventSample(){
+        ScrollView container=new ScrollView(this);
+        container.addView(new studio.gba.core.RomMapEventSamplePanel(this));
+        new AlertDialog.Builder(this).setTitle("Eventos del mapa de muestra")
                 .setView(container).setPositiveButton("Cerrar",null).show();
     }
     private void offerDialogueSample(byte[] patch){

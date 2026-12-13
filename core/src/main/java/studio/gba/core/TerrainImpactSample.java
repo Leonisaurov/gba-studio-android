@@ -1,9 +1,15 @@
 package studio.gba.core;
 
+import app.gbafangame.editor.CompiledBpsExport;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Two test crossings and one protected exit on an authored landscape; no cartridge or export. */
+/** Two test crossings and one protected exit on an authored landscape; no cartridge input. */
 final class TerrainImpactSample {
     private static final String[] PLAN={
         "#########","#.......#","#...#...#","#.......#","#########"
@@ -32,6 +38,65 @@ final class TerrainImpactSample {
     BedroomCollisionDraft.Feedback simulateLowerStrip(){
         return draft.blockBatch(List.of(map.cell(3,3),map.cell(4,3)));
     }
+    /**
+     * Capture a single BPS operation on the editor thread. The writer can run on an
+     * I/O thread without reading the live draft. Only generated non-bootable bytes
+     * are captured; this API cannot take a cartridge or a user-selected base path.
+     */
+    AuthoredBps prepareAuthoredBps()throws IOException {
+        List<RomMapView.Cell> block=draft.pending();
+        if(block.isEmpty())throw new IOException("No hay cambios de terreno en la muestra.");
+        return new AuthoredBps(authoredBaseBytes(),authoredBytes(block));
+    }
+
+    static final class AuthoredBps {
+        private final byte[] base, target;
+        private AuthoredBps(byte[] base,byte[] target){this.base=base;this.target=target;}
+
+        CompiledBpsExport.Result writeTo(Path output)throws IOException {
+            Path temp=Files.createTempDirectory("studio-authored-terrain-");
+            Path original=temp.resolve("authored-map.bin"), edited=temp.resolve("authored-edited.bin");
+            try {
+                Files.write(original,base);
+                Files.write(edited,target);
+                return CompiledBpsExport.export(original.toFile(),CompiledBpsExport.inspectReference(original.toFile()),
+                        edited.toFile(),output.toFile());
+            } finally {
+                try { Files.deleteIfExists(edited); }
+                finally {
+                    try { Files.deleteIfExists(original); }
+                    finally { Files.deleteIfExists(temp); }
+                }
+            }
+        }
+    }
+
+    // Like the existing BPS host fixtures, this envelope has only the minimum fields
+    // required by the GBA export validator: no Nintendo logo, executable, or retail data.
+    // The tagged envelope is not a patch target.
+    byte[] authoredBaseBytes(){return authoredBytes(List.of());}
+
+    private byte[] authoredBytes(List<RomMapView.Cell> blocked) {
+        int mapAt=0xd8;
+        byte[] out=new byte[mapAt+2*map.width*map.height];
+        byte[] title="TERRAIN LAB TLAB".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(title,0,out,0xa0,title.length);
+        out[0xb2]=(byte)0x96;
+        int checksum=0x19;
+        for(int i=0xa0;i<=0xbc;i++)checksum+=out[i]&255;
+        out[0xbd]=(byte)-checksum;
+        byte[] tag="STUDIO TERRAIN SAMPLE V1".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(tag,0,out,0xc0,tag.length);
+        // Payload dimensions and special cells are in the fixed PLAN for tag version V1.
+        for(int i=0;i<map.cells.size();i++){
+            RomMapView.Cell cell=map.cells.get(i);
+            int word=cell.raw|(blocked.contains(cell)?0x0400:0);
+            out[mapAt+i*2]=(byte)word;
+            out[mapAt+i*2+1]=(byte)(word>>>8);
+        }
+        return out;
+    }
+
     void undo(){draft.undo();}
     boolean canSimulate(){return draft.canBlock();}
     boolean hasSimulation(){return draft.hasEdits();}

@@ -1,0 +1,114 @@
+package studio.gba.core;
+
+import app.gbafangame.editor.BpsPatch;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.zip.CRC32;
+
+public final class TerrainImpactBpsHarness {
+    private static final byte[] SENTINEL = {12, 34, 56};
+    private static final int SAMPLE_GRID = 0xd8, WIDTH = 9;
+    private static final int LEFT = SAMPLE_GRID + 2 * (3 * WIDTH + 3) + 1;
+    private static final int RIGHT = LEFT + 2;
+
+    public static void main(String[] args)throws Exception {
+        Path dir=Path.of(args[0]);
+        Path base=dir.resolve("sample.bin"), patch=dir.resolve("sample.bps");
+        Path replay=dir.resolve("replayed.bin"), wrong=dir.resolve("wrong.bin");
+        Path broken=dir.resolve("broken.bps"), second=dir.resolve("second.bps");
+        var sample=new TerrainImpactSample();
+        byte[] source=sample.authoredBaseBytes();
+        Files.write(base,source);
+        Files.write(patch,SENTINEL);
+        refuses(()->sample.prepareAuthoredBps().writeTo(patch),"empty draft");
+        unchanged(patch,SENTINEL);
+        check(sample.simulateCrossingPair().lostCount==9,"both crossings disconnect the map");
+        refuses(()->sample.prepareAuthoredBps().writeTo(patch),"rejected draft");
+        unchanged(patch,SENTINEL);
+
+        check(sample.simulateLowerStrip().kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED,
+            "connected batch staged");
+        String draft=sample.render();
+        var result=sample.prepareAuthoredBps().writeTo(patch);
+        byte[] raw=Files.readAllBytes(patch);
+        check(!result.noOp&&result.patchBytes==raw.length&&raw.length<80,"one bounded BPS export");
+        check(Arrays.equals(Arrays.copyOf(raw,4),new byte[]{'B','P','S','1'}),"BPS1 magic");
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        byte[] target=Files.readAllBytes(replay);
+        check(source.length==target.length,"map payload length unchanged");
+        for(int i=0;i<source.length;i++){
+            int expect=i==LEFT||i==RIGHT?source[i]|4:source[i];
+            check(target[i]==expect,"target byte "+i);
+        }
+        check(source[LEFT]==48&&source[RIGHT]==48,"passable preimages, elevation three");
+        check(sample.render().equals(draft),"export never mutates the pending draft");
+        var confirmed=sample.prepareAuthoredBps();
+        unchanged(base,source);
+        long baseCrc=crc(source,source.length), targetCrc=crc(target,target.length);
+        check(footer(raw,12)==baseCrc&&footer(raw,8)==targetCrc&&footer(raw,4)==crc(raw,raw.length-4),
+            "CRC binding of source, target and BPS contents");
+
+        byte[] sameHeaderWrong=source.clone();
+        sameHeaderWrong[sameHeaderWrong.length-2]^=1;
+        Files.write(wrong,sameHeaderWrong);
+        refuses(()->BpsPatch.apply(wrong.toFile(),patch.toFile(),replay.toFile()),"same header different map");
+        unchanged(replay,target);
+        unchanged(wrong,sameHeaderWrong);
+
+        // Invalid patch CRC; then a changed target CRC with a valid outer patch CRC.
+        byte[] corrupt=raw.clone();
+        corrupt[corrupt.length-8]^=1;
+        Files.write(broken,corrupt);
+        refuses(()->BpsPatch.apply(base.toFile(),broken.toFile(),replay.toFile()),"bad patch CRC");
+        unchanged(replay,target);
+        long newCrc=crc(corrupt,corrupt.length-4);
+        for(int i=0;i<4;i++)corrupt[corrupt.length-4+i]=(byte)(newCrc>>>(8*i));
+        Files.write(broken,corrupt);
+        refuses(()->BpsPatch.apply(base.toFile(),broken.toFile(),replay.toFile()),"bad target CRC after staging");
+        unchanged(replay,target);
+        Files.write(broken,Arrays.copyOf(raw,raw.length-7));
+        refuses(()->BpsPatch.apply(base.toFile(),broken.toFile(),replay.toFile()),"truncated BPS");
+        unchanged(replay,target);
+        refuses(()->BpsPatch.apply(base.toFile(),patch.toFile(),base.toFile()),"replay aliases input");
+        unchanged(base,source);
+
+        sample.undo();
+        check(!sample.hasSimulation(),"one undo clears both exported cells");
+        refuses(()->sample.prepareAuthoredBps().writeTo(patch),"undone draft");
+        unchanged(patch,raw);
+        confirmed.writeTo(second);
+        unchanged(second,raw); // Writing the already confirmed action is detached from later editor changes.
+        try(var entries=Files.list(dir)){
+            check(entries.map(p->p.getFileName().toString()).sorted().toList()
+                .equals(List.of("broken.bps","replayed.bin","sample.bin","sample.bps","second.bps","wrong.bin")),
+                "nothing partially written or left staged");
+        }
+        try(var entries=Files.list(Path.of(System.getProperty("java.io.tmpdir")))){
+            check(entries.noneMatch(p->p.getFileName().toString().startsWith("studio-authored-terrain-")),
+                "all private generated source/target fixtures cleaned up");
+        }
+        System.out.println("STUDIO_AUTHORED_TERRAIN_BATCH_BPS_REPLAY_AND_REFUSALS_OK");
+    }
+
+    interface Step { void run()throws IOException; }
+    private static void refuses(Step step,String label)throws IOException {
+        try{step.run();}catch(IOException expected){return;}
+        throw new AssertionError(label+" accepted");
+    }
+    private static void unchanged(Path p,byte[] bytes)throws IOException {
+        check(Arrays.equals(Files.readAllBytes(p),bytes),"changed "+p.getFileName());
+    }
+    private static long crc(byte[] b,int count) {
+        CRC32 crc=new CRC32();crc.update(b,0,count);return crc.getValue();
+    }
+    private static long footer(byte[] b,int fromLast) {
+        long n=0;
+        for(int i=0;i<4;i++)n|=(long)(b[b.length-fromLast+i]&255)<<(i*8);
+        return n;
+    }
+    private static void check(boolean valid,String message){if(!valid)throw new AssertionError(message);}
+}

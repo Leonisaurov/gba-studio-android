@@ -1,0 +1,95 @@
+package studio.gba.core;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Read-only event inspector; source order and metadata are independent of the terrain image. */
+final class RomMapEventInspector {
+    final int width, height;
+    private final RomMapView map;
+    private final RomMapEventIndex index;
+
+    RomMapEventInspector(RomMapView map) {
+        this.map = map;
+        width = map.width;
+        height = map.height;
+        index = new RomMapEventIndex(map);
+    }
+
+    static RomMapEventInspector sample() {
+        List<RomMapView.Cell> cells = new ArrayList<>();
+        for (int y = 0; y < 3; y++) for (int x = 0; x < 4; x++)
+            cells.add(new RomMapView.Cell(x, y, x == 3 && y == 1 ? 0x03ff : 0x1001));
+        var map = new RomMapView("Muestra de eventos", 4, 3, null, cells, List.of(
+                event(RomMapView.OverlayKind.WARP, 1, 2, true, 1),
+                event(RomMapView.OverlayKind.COORDINATE, 1, 2, true, 2),
+                event(RomMapView.OverlayKind.BACKGROUND, 3, 1, true, null),
+                event(RomMapView.OverlayKind.OBJECT, -1, 2, false, 1),
+                event(RomMapView.OverlayKind.WARP, 1, 2, false, 1)));
+        return new RomMapEventInspector(map);
+    }
+
+    private static RomMapView.Overlay event(RomMapView.OverlayKind kind, int x, int y,
+            boolean inside, Integer elevation) {
+        return new RomMapView.Overlay(kind, x, y, inside, elevation,
+                null, null, null, null, null, null, null, null);
+    }
+
+    String marker(int x, int y) {
+        int count = index.at(x, y).size();
+        if (!map.cell(x, y).defined) return count == 0 ? "?" : "?" + count;
+        return count == 0 ? "·" : String.valueOf(count);
+    }
+
+    String cellLabel(int x, int y) {
+        return "Casilla " + x + ", " + y + " · " + countLabel(index.at(x, y).size())
+                + (map.cell(x, y).defined ? "" : " · Terreno sin definir");
+    }
+
+    List<String> details(int x, int y) {
+        map.cell(x, y); // Validate that this is a selectable map cell.
+        return format(index.at(x, y), false);
+    }
+
+    List<String> unresolved() {
+        return format(index.unplaced, true);
+    }
+
+    int unresolvedCount() {
+        return index.unplaced.size();
+    }
+
+    private static String countLabel(int count) {
+        return count == 1 ? "1 evento" : count + " eventos";
+    }
+
+    private static List<String> format(List<RomMapEventIndex.Entry> entries, boolean includeCoordinates) {
+        List<String> lines = new ArrayList<>();
+        for (RomMapEventIndex.Entry entry : entries) {
+            RomMapView.Overlay o = entry.overlay;
+            String where = includeCoordinates ? " · " + o.x + ", " + o.y : "";
+            String elevation = o.elevation == null ? " · Altura no indicada" : " · Altura " + o.elevation;
+            String status;
+            switch (entry.location) {
+                case DEFINED_CELL: status = ""; break;
+                case UNDEFINED_CELL: status = " · Terreno sin definir"; break;
+                case OUTSIDE_LAYOUT: status = " · Fuera del mapa"; break;
+                case DISAGREES_WITH_MAP: status = " · Ubicación contradictoria"; break;
+                default: throw new AssertionError(entry.location);
+            }
+            lines.add(kind(o.kind) + where + elevation + status);
+        }
+        return Collections.unmodifiableList(lines);
+    }
+
+    private static String kind(RomMapView.OverlayKind kind) {
+        switch (kind) {
+            case OBJECT: return "Objeto";
+            case WARP: return "Acceso";
+            case COORDINATE: return "Disparador";
+            case BACKGROUND: return "Evento de fondo";
+            default: throw new AssertionError(kind);
+        }
+    }
+}
