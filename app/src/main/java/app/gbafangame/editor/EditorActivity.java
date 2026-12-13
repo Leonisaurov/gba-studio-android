@@ -27,6 +27,7 @@ import studio.gba.core.FireRedMapCatalog;
 import studio.gba.core.RomMapView;
 import studio.gba.core.RomMapNavigation;
 import studio.gba.core.StudioRomTerrain;
+import studio.gba.core.StudioRomDialogue;
 import studio.gba.core.TileRectangle;
 import studio.gba.app.PixelCanvasView;
 import java.io.*;
@@ -53,7 +54,7 @@ public final class EditorActivity extends Activity {
     private TextView status;
     private Spinner chooser;
     private EditText name;
-    private Button open, export, code, mapButton, mapCatalog, studioMaps;
+    private Button open, export, code, mapButton, mapCatalog, studioMaps, studioDialogues;
     private StudioRomTerrain studioTerrain;
     private StudioRomTerrain.Draft terrainDraft;
     private boolean busy;
@@ -119,6 +120,8 @@ public final class EditorActivity extends Activity {
         mapCatalog.setOnClickListener(v->showMapCatalog());
         studioMaps=new Button(this); studioMaps.setText("Editar terreno de Studio"); panel.addView(studioMaps);
         studioMaps.setOnClickListener(v->chooseStudioTerrain());
+        studioDialogues=new Button(this);studioDialogues.setText("Editar diálogos de Studio");panel.addView(studioDialogues);
+        studioDialogues.setOnClickListener(v->chooseStudioDialogue());
         open.setOnClickListener(v->select(Intent.ACTION_OPEN_DOCUMENT,OPEN));
         export.setOnClickListener(v->makePatch());
         controls(false);
@@ -135,6 +138,8 @@ public final class EditorActivity extends Activity {
         mapCatalog.setVisibility(ready?View.VISIBLE:View.GONE);
         studioMaps.setEnabled(studioTerrain!=null&&!running);
         studioMaps.setVisibility(studioTerrain!=null?View.VISIBLE:View.GONE);
+        studioDialogues.setEnabled(studioTerrain!=null&&!running);
+        studioDialogues.setVisibility(studioTerrain!=null?View.VISIBLE:View.GONE);
         code.setVisibility(original!=null?View.VISIBLE:View.GONE);
         chooser.setVisibility(ready?View.VISIBLE:View.GONE);
         name.setVisibility(ready?View.VISIBLE:View.GONE);
@@ -391,6 +396,60 @@ public final class EditorActivity extends Activity {
             }catch(IOException denied){detail.setText(denied.getMessage());save.setEnabled(false);}
         });
         panel.show();
+    }
+
+    private void chooseStudioDialogue(){
+        StudioRomTerrain terrain=studioTerrain;
+        if(!terrainCurrent(terrain))return;
+        controls(true);
+        worker.execute(()->{
+            try{
+                StudioRomDialogue source=terrain.inspectDialogues();
+                runOnUiThread(()->{
+                    if(closed||terrain!=studioTerrain)return;
+                    controls(false);
+                    var lines=source.lines();
+                    if(lines.isEmpty()){
+                        status.setText("No se reconocieron diálogos simples editables en esta ROM.");
+                        return;
+                    }
+                    String[] labels=new String[lines.size()];
+                    for(int i=0;i<labels.length;i++)labels[i]=lines.get(i).label();
+                    new AlertDialog.Builder(this).setTitle("Diálogos del motor visual de Studio")
+                            .setItems(labels,(d,i)->{
+                                if(terrainCurrent(terrain))editStudioDialogue(terrain,source,lines.get(i));
+                            }).setNegativeButton("Cerrar",null).show();
+                });
+            }catch(IOException problem){
+                runOnUiThread(()->{
+                    if(!closed&&terrain==studioTerrain){controls(false);status.setText(error("Diálogos no disponibles",problem));}
+                });
+            }
+        });
+    }
+    private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,StudioRomDialogue.Line line){
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
+        body.addView(text("Hasta 63 letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
+        EditText input=new EditText(this);
+        input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
+        input.setText(line.original);input.setContentDescription("Nuevo texto del diálogo");body.addView(input);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle("Editar diálogo").setView(body)
+                .setNegativeButton("Cancelar",null).setPositiveButton("Vista previa",null).create();
+        editor.show();
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||!editor.isShowing())return;
+            try{
+                StudioRomDialogue.Edit edit=source.plan(line,input.getText().toString());
+                new AlertDialog.Builder(this).setTitle("Así se verá el texto")
+                        .setMessage(edit.replacement+"\n\nSe guardará un BPS de diálogo separado.")
+                        .setNegativeButton("Volver",null)
+                        .setPositiveButton("Exportar BPS",(p,n)->{
+                            if(!terrainCurrent(terrain)||!editor.isShowing())return;
+                            editor.dismiss();stagePatch("dialogo-studio.bps",edit::export);
+                        }).show();
+            }catch(IOException denied){input.setError(denied.getMessage());}
+        });
     }
 
     private void showMapCatalog() {

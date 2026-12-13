@@ -85,6 +85,45 @@ public final class RomMapEventIndexHarness {
         System.out.println("STUDIO_MAP_EVENT_METADATA_CONSERVATIVE_LABELS_OK");
     }
 
+    private static void footprint() {
+        var cells = new ArrayList<RomMapView.Cell>();
+        for (int y = 0; y < 3; y++) for (int x = 0; x < 4; x++)
+            cells.add(new RomMapView.Cell(x, y, x == 3 && y == 1 ? 0x03ff : 0x1001));
+        var first = event(WARP, 1, 2, true, 2);
+        var undefined = event(BACKGROUND, 3, 1, true, 4);
+        var outside = event(BACKGROUND, -1, 2, false, 1);
+        var contradictory = event(OBJECT, 2, 1, false, 5);
+        var stacked = event(COORDINATE, 1, 2, true, 6);
+        var sameHeight = event(OBJECT, 1, 2, true, 2);
+        var separate = event(COORDINATE, 2, 2, true, 1);
+        var flaggedOutside = event(OBJECT, 0, 3, true, 1);
+        var notSelected = event(WARP, 0, 0, true, 1);
+        var map = new RomMapView("Authored event areas", 4, 3, null, cells, List.of(
+                first, undefined, outside, contradictory, stacked, sameHeight, separate, flaggedOutside, notSelected));
+        var index = new RomMapEventIndex(map);
+        var area = index.footprint(3, 2, 1, 1);
+        check(area.x0 == 1 && area.y0 == 1 && area.x1 == 3 && area.y1 == 2);
+        check(area.confirmedCells == 2 && area.stackedCells == 1);
+        check(area.confirmed.size() == 4 && area.confirmed.get(0).overlay == first
+                && area.confirmed.get(1).overlay == stacked && area.confirmed.get(2).overlay == sameHeight
+                && area.confirmed.get(3).overlay == separate);
+        check(area.unresolvedInSelection.size() == 2 && area.unresolvedInSelection.get(0).overlay == undefined
+                && area.unresolvedInSelection.get(1).location == DISAGREES_WITH_MAP);
+        check(area.outsideLayout.size() == 2 && area.outsideLayout.get(0).overlay == outside
+                && area.outsideLayout.get(1).overlay == flaggedOutside);
+        check(index.footprint(3, 1, 3, 1).unresolvedInSelection.size() == 1);
+        var empty = index.footprint(3, 0, 3, 0);
+        check(empty.confirmed.isEmpty() && empty.unresolvedInSelection.isEmpty() && empty.outsideLayout.size() == 2);
+        var inspector = new RomMapEventInspector(map);
+        check(inspector.describeFootprint(1, 1, 3, 2).equals(
+                "Registros estáticos en la selección: 4 confirmados en 2 casillas · 1 casilla con varios eventos\n"
+                        + "Sin confirmar en la selección: 2 · Fuera del mapa: 2"));
+        try { index.footprint(0, 0, 4, 2); throw new AssertionError("accepted an invalid corner"); }
+        catch (IndexOutOfBoundsException expected) {}
+        immutable(area.confirmed); immutable(area.unresolvedInSelection); immutable(area.outsideLayout);
+        System.out.println("STUDIO_EVENT_RECTANGLE_RESOLVES_STACKS_UNCERTAIN_AND_OUTSIDE_SEPARATELY_OK");
+    }
+
     public static void main(String[] args) {
         List<RomMapView.Cell> cells = new ArrayList<>();
         for (int y = 0; y < 3; y++) for (int x = 0; x < 4; x++)
@@ -123,5 +162,6 @@ public final class RomMapEventIndexHarness {
         System.out.println("STUDIO_AUTHORED_EVENT_INDEX_STACKED_UNDEFINED_OUTSIDE_IMMUTABLE_OK");
         authoredInspector();
         authoredMetadata();
+        footprint();
     }
 }

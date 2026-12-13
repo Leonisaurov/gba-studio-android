@@ -23,7 +23,23 @@ static int render(const char* path,color_t* pixels){
     return 1;
 }
 int main(int argc,char**argv){
-    if(argc!=3||!render(argv[1],one)||!render(argv[2],two))return 2;
+    if((argc!=3&&argc!=4)||!render(argv[1],one)||!render(argv[2],two))return 2;
+    if(argc==4&&strcmp(argv[3],"dialogue")==0){
+        // The second glyph changes from 0 (111,101,101,101,111)
+        // to 1 (010,110,010,010,111), at fixed coordinates in the authored fixture.
+        static const unsigned n0[]={7,5,5,5,7},n1[]={2,6,2,2,7};
+        color_t fg=one[120*W+18], bg=one[121*W+19];
+        if(fg==bg)return 5;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            int i=y*W+x;
+            if(x>=18&&x<21&&y>=120&&y<125){
+                int bit=1<<(20-x);
+                if(one[i]!=((n0[y-120]&bit)?fg:bg)||two[i]!=((n1[y-120]&bit)?fg:bg))return 6;
+            }else if(one[i]!=two[i])return 7;
+        }
+        puts("STUDIO_IMPORTED_AUTHORED_DIALOGUE_NATIVE_EXACT_GLYPH_OK");
+        return 0;
+    }
     int left=W,top=H,right=-1,bottom=-1,count=0;
     color_t before=0,after=0;
     for(int y=0;y<H;y++)for(int x=0;x<W;x++){

@@ -60,6 +60,16 @@ public final class RomMapEventInspector {
         return format(index.at(x, y), false);
     }
 
+    /** Summary for inspecting a proposed selection, not an edit verdict. */
+    public String describeFootprint(int ax, int ay, int bx, int by) {
+        var area = index.footprint(ax, ay, bx, by);
+        return "Registros estáticos en la selección: " + area.confirmed.size() + " confirmados en "
+                + area.confirmedCells + " casillas"
+                + (area.stackedCells == 0 ? "" : " · " + area.stackedCells + (area.stackedCells == 1 ? " casilla con varios eventos" : " casillas con varios eventos"))
+                + "\nSin confirmar en la selección: " + area.unresolvedInSelection.size()
+                + " · Fuera del mapa: " + area.outsideLayout.size();
+    }
+
     /** Do not identify a stacked arrival by coordinates or reuse it on a reopened view. */
     String describeArrival(RomMapView view, RomMapView.Overlay overlay, int slot) {
         if (view != map) return null;

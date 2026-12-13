@@ -74,6 +74,10 @@ public final class StudioRomTerrain {
         return new StudioRomTerrain(base,ref,scenes,flags);
     }
 
+    public StudioRomDialogue inspectDialogues() throws IOException {
+        return StudioRomDialogue.inspect(base,reference,scenes.size(),read(base,reference));
+    }
+
     public List<Scene> scenes(){return scenes;}
     public int tileCount(){return flags.length-1;}
     public RomMapView preview(Scene scene){
@@ -170,15 +174,19 @@ public final class StudioRomTerrain {
         public void export(File destination)throws IOException{
             byte[] compiled=read(base,reference);
             changes.forEach((offset,tile)->compiled[offset]=tile);
-            Path staged=Files.createTempFile(destination.toPath().toAbsolutePath().getParent(),".studio-terrain-",".gba");
-            try{
-                Files.write(staged,compiled);
-                if(CompiledBpsExport.export(base,reference,staged.toFile(),destination).noOp)
-                    throw new IOException("El borrador no cambió.");
-            }finally{Files.deleteIfExists(staged);}
+            writeVerifiedPatch(base,reference,compiled,destination);
         }
     }
-    private static byte[] read(File base,CompiledBpsExport.Reference pinned)throws IOException{
+    static void writeVerifiedPatch(File base,CompiledBpsExport.Reference reference,byte[] compiled,File destination)
+            throws IOException {
+        Path staged=Files.createTempFile(destination.toPath().toAbsolutePath().getParent(),".studio-rom-",".gba");
+        try{
+            Files.write(staged,compiled);
+            if(CompiledBpsExport.export(base,reference,staged.toFile(),destination).noOp)
+                throw new IOException("El borrador no cambió.");
+        }finally{Files.deleteIfExists(staged);}
+    }
+    static byte[] read(File base,CompiledBpsExport.Reference pinned)throws IOException{
         if(pinned.size<GbaRomExporter.MIN_ROM_SIZE||pinned.size>MAX)throw new IOException("Tamaño fuera del límite de Studio.");
         byte[] data=new byte[(int)pinned.size];
         try(RandomAccessFile in=new RandomAccessFile(base,"r")){
