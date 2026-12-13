@@ -79,6 +79,40 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_DIRECTED_NAVIGATION_VALID_IDS_BACK_AND_HISTORY_LIMIT_OK");
     }
 
+    private static void incomingConnections(File path) throws IOException {
+        var b = fixture().putInt(ROW+4,-2);
+        // Lower-ID origin, two records in original order; a third edge goes elsewhere.
+        b.putInt(ZERO+12,pointer(0x460)).putInt(0x460,3).putInt(0x464,pointer(0x470));
+        b.put(0x470,(byte)5).put(0x478,(byte)1); // Dive -> 1:0.
+        b.put(0x47c,(byte)1).putInt(0x480,10).put(0x484,(byte)1); // South -> 1:0.
+        b.put(0x488,(byte)4).put(0x491,(byte)1); // East -> 0:1.
+        var maps=read(path,b);
+        var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(1),maps.get(0)),maps.get(2));
+        var links=nav.incomingConnections();
+        check(nav.connections().isEmpty() && links.size()==3,
+                "incoming one-way records are visible, not invented outgoing edges");
+        check(links.get(0).source==maps.get(0)&&links.get(0).direction==5
+                &&links.get(0).label().contains("Sin borde lateral"),
+                "sort by origin then record order incl non-lateral");
+        check(links.get(1).source==maps.get(0)&&links.get(1).label().endsWith("X 10–11 → X 0–1")
+                &&links.get(2).source==maps.get(1)&&links.get(2).label().endsWith("Y 0 → Y 2"),
+                "geometry uses actual origin and target, including opposite sign displacements");
+        var origin=nav.inspectOrigin(links.get(2));
+        check(origin.current==maps.get(1)&&origin.back().current==nav.current
+                &&origin.incomingConnections().size()==1,"inspect origin and retain normal back trail");
+        try {origin.inspectOrigin(links.get(0)); throw new AssertionError("stale incoming edge accepted");}
+        catch(IllegalArgumentException expected){}
+        try {links.clear(); throw new AssertionError("incoming edges are mutable");}
+        catch(UnsupportedOperationException expected){}
+        check(RomMapNavigation.start(List.of(maps.get(2),maps.get(1)),maps.get(2))
+                .incomingConnections().size()==1,"unindexed origins are not inferred");
+        var selfMaps=read(path,fixture().put(ROW+8,(byte)0).put(ROW+9,(byte)1));
+        var self=RomMapNavigation.start(selfMaps,selfMaps.get(1));
+        check(self.inspectOrigin(self.incomingConnections().get(0))==self&&self.back()==null,
+                "self connection leaves the trail untouched");
+        System.out.println("STUDIO_MAP_INCOMING_CONNECTIONS_ONE_WAY_ORDER_GEOMETRY_AND_INSPECTION_OK");
+    }
+
     private static String connectionLabel(File path, int direction, int offset) throws IOException {
         var rows=read(path,fixture().put(ROW,(byte)direction).putInt(ROW+4,offset));
         var navigation=RomMapNavigation.start(rows,rows.get(1));
@@ -335,6 +369,7 @@ public final class FireRedMapCatalogHarness {
             try{FireRedMapCatalog.index(p);throw new AssertionError("synthetic ROM reached production path");}
             catch(IOException expected){}
             navigation(p);
+            incomingConnections(p);
             edgeGeometry(p);
             returnGeometry(p);
             layoutAliases(p);

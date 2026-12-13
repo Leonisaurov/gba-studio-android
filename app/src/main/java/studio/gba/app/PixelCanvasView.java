@@ -117,6 +117,12 @@ public final class PixelCanvasView extends View {
         invalidate();
     }
 
+    public void replaceRomBackground(Bitmap background){
+        if(romMap==null)return;
+        romBackground=background;
+        invalidate();
+    }
+
     /** Changes only the drawn ROM markers; keep rectangle, focus and lists intact. */
     public int setRomOverlayFilter(RomMapOverlayFilter filter) {
         visibleRomOverlays = romMap == null ? java.util.Collections.emptyList() : filter.visible(romMap);

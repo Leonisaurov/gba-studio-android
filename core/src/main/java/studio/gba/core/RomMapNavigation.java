@@ -10,6 +10,7 @@ import java.util.Map;
 public final class RomMapNavigation {
     private static final int MAX_HISTORY = 32;
     private final Map<Integer, FireRedMapCatalog.Entry> catalog;
+    private final Map<Integer, List<IndexedConnection>> incoming;
     private final List<FireRedMapCatalog.Entry> history;
     public final FireRedMapCatalog.Entry current;
     private final Warp arrival;
@@ -24,9 +25,12 @@ public final class RomMapNavigation {
         public final int direction, displacement;
         public final ReturnEdge returnEdge;
         private final RomMapNavigation origin;
+        private final FireRedMapCatalog.Entry source;
 
-        private Connection(RomMapNavigation origin, FireRedMapCatalog.Entry target, FireRedMapCatalog.Link link) {
+        private Connection(RomMapNavigation origin, FireRedMapCatalog.Entry source,
+                           FireRedMapCatalog.Entry target, FireRedMapCatalog.Link link) {
             this.origin = origin;
+            this.source = source;
             this.target = target;
             direction = link.direction;
             displacement = link.offset;
@@ -53,7 +57,6 @@ public final class RomMapNavigation {
             int opposite = ((direction - 1) ^ 1) + 1;
             int oppositeRows = 0;
             boolean lateralReturn = false, mirrored = false;
-            FireRedMapCatalog.Entry source = origin.current;
             for (var row : target.links) {
                 if (row.group != source.group || row.map != source.map
                         || row.direction < 1 || row.direction > 4) continue;
@@ -103,7 +106,7 @@ public final class RomMapNavigation {
         }
 
         private long edgeEnd() {
-            int sourceLength = direction <= 2 ? origin.current.width : origin.current.height;
+            int sourceLength = direction <= 2 ? source.width : source.height;
             int targetLength = direction <= 2 ? target.width : target.height;
             // Intersect [0,sourceLength) with [offset,offset+targetLength).
             return Math.min(sourceLength, (long) displacement + targetLength);
@@ -111,6 +114,35 @@ public final class RomMapNavigation {
 
         private static String interval(String axis, long start, long end) {
             return axis + start + (end - start == 1 ? "" : "–" + (end - 1));
+        }
+    }
+
+    private static final class IndexedConnection {
+        final FireRedMapCatalog.Entry source;
+        final FireRedMapCatalog.Link link;
+
+        IndexedConnection(FireRedMapCatalog.Entry source, FireRedMapCatalog.Link link) {
+            this.source = source;
+            this.link = link;
+        }
+    }
+
+    /** One recorded edge toward the current map. Opening its origin is not following a reverse edge. */
+    public static final class IncomingConnection {
+        public final FireRedMapCatalog.Entry source;
+        public final int direction, displacement;
+        private final Connection edge;
+
+        private IncomingConnection(RomMapNavigation origin, IndexedConnection row) {
+            source = row.source;
+            edge = new Connection(origin, source, origin.current, row.link);
+            direction = edge.direction;
+            displacement = edge.displacement;
+        }
+
+        public String label() {
+            return source.label() + " → este mapa · " + edge.directionName()
+                    + " · Desplazamiento " + displacement + "\n" + edge.edgeSummary();
         }
     }
 
@@ -140,12 +172,22 @@ public final class RomMapNavigation {
         }
         if (catalog.get(id(initial.group, initial.map)) != initial)
             throw new IllegalArgumentException("Mapa inicial fuera del catálogo");
-        return new RomMapNavigation(Collections.unmodifiableMap(catalog), List.of(), initial, null);
+        Map<Integer, List<IndexedConnection>> incoming = new HashMap<>();
+        var sources = new ArrayList<>(entries);
+        sources.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        for (var source : sources) for (var link : source.links) {
+            int key = id(link.group, link.map);
+            if (catalog.containsKey(key))
+                incoming.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new IndexedConnection(source, link));
+        }
+        return new RomMapNavigation(Collections.unmodifiableMap(catalog), incoming, List.of(), initial, null);
     }
 
     private RomMapNavigation(Map<Integer, FireRedMapCatalog.Entry> catalog,
+                             Map<Integer, List<IndexedConnection>> incoming,
                              List<FireRedMapCatalog.Entry> history, FireRedMapCatalog.Entry current, Warp arrival) {
         this.catalog = catalog;
+        this.incoming = incoming;
         this.history = history;
         this.current = current;
         this.arrival = arrival;
@@ -159,9 +201,23 @@ public final class RomMapNavigation {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {
             var target = catalog.get(id(edge.group, edge.map));
-            if (target != null) results.add(new Connection(this, target, edge));
+            if (target != null) results.add(new Connection(this, current, target, edge));
         }
         return Collections.unmodifiableList(results);
+    }
+
+    public List<IncomingConnection> incomingConnections() {
+        var rows = incoming.get(id(current.group, current.map));
+        if (rows == null) return List.of();
+        List<IncomingConnection> results = new ArrayList<>(rows.size());
+        for (var row : rows) results.add(new IncomingConnection(this, row));
+        return Collections.unmodifiableList(results);
+    }
+
+    public RomMapNavigation inspectOrigin(IncomingConnection link) {
+        if (link == null || link.edge.origin != this)
+            throw new IllegalArgumentException("La conexión no llega a este mapa abierto");
+        return moveTo(link.source, null);
     }
 
     public RomMapNavigation follow(Connection link) {
@@ -346,13 +402,13 @@ public final class RomMapNavigation {
         List<FireRedMapCatalog.Entry> next = new ArrayList<>(MAX_HISTORY);
         next.addAll(history.subList(Math.max(0, history.size() - MAX_HISTORY + 1), history.size()));
         next.add(current);
-        return new RomMapNavigation(catalog, Collections.unmodifiableList(next), target, warp);
+        return new RomMapNavigation(catalog, incoming, Collections.unmodifiableList(next), target, warp);
     }
 
     public RomMapNavigation back() {
         if (history.isEmpty()) return null;
         int last = history.size() - 1;
-        return new RomMapNavigation(catalog, history.subList(0, last), history.get(last), null);
+        return new RomMapNavigation(catalog, incoming, history.subList(0, last), history.get(last), null);
     }
 
     private static int id(int group, int map) {

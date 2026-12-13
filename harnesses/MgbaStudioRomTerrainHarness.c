@@ -94,7 +94,9 @@ int main(int argc,char**argv){
         if(y>bottom)bottom=y;
         count++;
     }
-    if(count!=128||right-left!=15||bottom-top!=7){
+    if(count!=128||right-left!=15||bottom-top!=7||
+            (before&0xffffff)!=(mColorFrom555(31u)&0xffffff)||
+            (after&0xffffff)!=(mColorFrom555(31u<<5)&0xffffff)){
         fprintf(stderr,"diff=%d box=(%d,%d)-(%d,%d) colors=%x/%x\n",count,left,top,right,bottom,(unsigned)before,(unsigned)after);
         return 4;
     }

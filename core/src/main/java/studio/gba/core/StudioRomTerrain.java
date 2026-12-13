@@ -21,16 +21,21 @@ public final class StudioRomTerrain {
     private final CompiledBpsExport.Reference reference;
     private final List<Scene> scenes;
     private final int[] flags;
-    private StudioRomTerrain(File base,CompiledBpsExport.Reference reference,List<Scene> scenes,int[] flags) {
-        this.base=base;this.reference=reference;this.scenes=List.copyOf(scenes);this.flags=flags;
+    private final int[][] tilePixels;
+    private static final int[] VISUAL_PALETTE={
+        0x0000,0x1c64,0x38ea,0x59b0,0x6e96,0x2165,0x3269,0x3f10,
+        0x636a,0x4626,0x61a7,0x6eac,0x26ff,0x35be,0x2cf5,0x73df
+    };
+    private StudioRomTerrain(File base,CompiledBpsExport.Reference reference,List<Scene> scenes,int[] flags,int[][] tilePixels) {
+        this.base=base;this.reference=reference;this.scenes=List.copyOf(scenes);this.flags=flags;this.tilePixels=tilePixels;
     }
 
     public static final class Scene {
         public final int number,width,height;
-        private final int start;
+        private final int start,background;
         private final byte[] tiles;
-        private Scene(int number,int width,int height,int start,byte[] tiles){
-            this.number=number;this.width=width;this.height=height;this.start=start;this.tiles=tiles;
+        private Scene(int number,int width,int height,int start,int background,byte[] tiles){
+            this.number=number;this.width=width;this.height=height;this.start=start;this.background=background;this.tiles=tiles;
         }
         public String label(){return "Escena "+(number+1)+" · "+width+" × "+height;}
         public int tile(int x,int y){
@@ -54,11 +59,18 @@ public final class StudioRomTerrain {
         if(u16(rom,data+2)>=count||tiles>GbaRomExporter.MAX_TILES||u16(rom,data+6)!=0)
             throw new IOException("Cabecera de escenas no reconocida.");
         int[] flags=new int[tiles+1];
+        int[][] tilePixels=new int[tiles+1][64];
         flags[0]=2; // Empty cells use the runtime default: non-solid, friction 1, bounce 0.
         for(int i=1;i<=tiles;i++){
-            int value=u16(rom,data+8+(i-1)*TILE_RECORD+2);
+            int row=data+8+(i-1)*TILE_RECORD;
+            int value=u16(rom,row+2);
             if((value&~0x7f)!=0)throw new IOException("Material del atlas no reconocido.");
             flags[i]=value;
+            int custom=u16(rom,row);
+            for(int k=0;k<64;k++){
+                int index=((rom[row+4+k/2]&255)>>>((k&1)*4))&15;
+                if(index!=0)tilePixels[i][k]=argb(index==12?custom:VISUAL_PALETTE[index]);
+            }
         }
         List<Scene> scenes=new ArrayList<>();
         for(int i=0;i<count;i++){
@@ -69,9 +81,39 @@ public final class StudioRomTerrain {
             int start=data+u32(rom,at+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
             byte[] map=java.util.Arrays.copyOfRange(rom,start,start+width*height);
             for(byte tile:map)if((tile&255)>tiles)throw new IOException("El mapa usa tiles no presentes en el atlas.");
-            scenes.add(new Scene(i,width,height,start,map));
+            scenes.add(new Scene(i,width,height,start,argb(u16(rom,at)),map));
         }
-        return new StudioRomTerrain(base,ref,scenes,flags);
+        return new StudioRomTerrain(base,ref,scenes,flags,tilePixels);
+    }
+
+    private static int argb(int color){
+        int r=color&31,g=(color>>>5)&31,b=(color>>>10)&31;
+        return 0xff000000|((r<<3|r>>>2)<<16)|((g<<3|g>>>2)<<8)|(b<<3|b>>>2);
+    }
+
+    /** A terrain-only snapshot of the bundled visual runtime, not a gameplay frame. */
+    public final class RasterPlan {
+        private final Scene scene;
+        private final Map<Integer,Byte> tiles;
+        private RasterPlan(Scene scene,Map<Integer,Byte> tiles){this.scene=scene;this.tiles=tiles;}
+        public int width(){return scene.width*8;}
+        public int height(){return scene.height*8;}
+        public int[] render(){
+            int width=width(), height=height();
+            int[] image=new int[width*height];
+            for(int y=0;y<scene.height;y++)for(int x=0;x<scene.width;x++){
+                int pos=y*scene.width+x;
+                Byte override=tiles.get(scene.start+pos);
+                int id=(override==null?scene.tiles[pos]:override)&255;
+                int[] art=tilePixels[id];
+                int dest=y*8*width+x*8;
+                for(int j=0;j<8;j++,dest+=width)for(int i=0;i<8;i++){
+                    int color=art[j*8+i];
+                    image[dest+i]=color==0?scene.background:color;
+                }
+            }
+            return image;
+        }
     }
 
     public StudioRomDialogue inspectDialogues() throws IOException {
@@ -202,6 +244,10 @@ public final class StudioRomTerrain {
                 else changes.put(key,value);
             });
             return true;
+        }
+        public RasterPlan raster(Scene scene){
+            if(!scenes.contains(scene))throw new IllegalArgumentException("Escena de otra ROM.");
+            return new RasterPlan(scene,Map.copyOf(changes));
         }
         public Edit prepare()throws IOException{
             if(changes.isEmpty())throw new IOException("El borrador no tiene cambios.");

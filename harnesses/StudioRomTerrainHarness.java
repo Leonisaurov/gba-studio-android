@@ -17,7 +17,8 @@ public final class StudioRomTerrainHarness {
         GameTile grass=GameTile.create("Pasto"), road=GameTile.create("Camino"), rock=GameTile.create("Roca");
         grass.setSolid(false);road.setSolid(false);rock.setSolid(true);
         grass.setFriction(0);road.setFriction(0);rock.setFriction(0);
-        grass.setColor("#FF0000");road.setColor("#00FF00");
+        grass.setColor("#FF0000");road.setColor("#00FF00");rock.setColor("#0000FF");
+        rock.setSpritePixels("0C1F"+"0".repeat(60));
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
         a.setTileAt(2,4,1);a.setTileAt(3,4,1);
         b.setTileAt(31,37,1);b.setTileAt(32,37,1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
@@ -73,6 +74,19 @@ public final class StudioRomTerrainHarness {
         draft.add(first,TileRectangle.inside(30,20,2,4,3,4),2);
         draft.add(scene,top,2);
         require(draft.count()==4&&draft.tile(first,2,4)==2&&draft.tile(scene,31,37)==2,"both scenes in one draft");
+        var pixels=draft.raster(scene);
+        require(pixels.width()==520&&pixels.height()==328,"native pixel size per tile");
+        int[] drawn=pixels.render();int roadPixel=37*8*520+31*8, rockPixel=38*8*520+32*8;
+        int[] originalPixels=terrain.newDraft().raster(scene).render();
+        for(int y=0;y<8;y++)for(int x=0;x<16;x++){
+            int at=roadPixel+y*520+x;
+            require(drawn[at]==0xff00ff00&&originalPixels[at]==0xffff0000,"exact 128 preview pixels");
+        }
+        require(drawn[rockPixel]==drawn[0]&&drawn[rockPixel+1]==0xff0000ff&&
+                drawn[rockPixel+2]==0xff211839&&drawn[rockPixel+3]==0xfffff7e7,"blank, custom, even and odd palette nibbles");
+        var undesired=StudioRomTerrain.open(base.toFile());
+        try{draft.raster(undesired.scenes().get(1));throw new AssertionError("foreign preview");}
+        catch(IllegalArgumentException expectedForeign){}
         var frozen=draft.prepare();
         draft.add(first,TileRectangle.inside(30,20,2,4,2,4),1);
         require(draft.count()==3&&draft.undo()&&draft.count()==4,"overlap restore and undo preserve previous edit");
@@ -81,6 +95,9 @@ public final class StudioRomTerrainHarness {
         require(draft.count()==before&&draft.undo()&&draft.count()==2,"failed add creates no history");
         require(draft.undo()&&draft.count()==0&&!draft.undo(),"separate actions have separate undo");
         reject(draft::prepare,"empty after undo");
+        require(draft.raster(scene).render()[roadPixel]==0xffff0000&&pixels.render()[roadPixel]==0xff00ff00,
+                "undo updates new snapshot; old snapshot remains immutable");
+        System.out.println("STUDIO_TERRAIN_RASTER_PALETTE_TRANSPARENCY_AND_FROZEN_DRAFT_OK");
         int firstHead=DATA+GbaRomExporter.SCENES_OFFSET;
         int firstMap=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
              .getInt(firstHead+GbaRomExporter.MAP_DATA_OFFSET_FIELD);

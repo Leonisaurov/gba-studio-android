@@ -485,6 +485,22 @@ public final class EditorActivity extends Activity {
                 .setNegativeButton("Mapas",(d,i)->{if(terrainCurrent(terrain))chooseStudioTerrain();}).create();
         final int[] corner={-1,-1},tile={0};
         final TileRectangle[] area={null};
+        var renderToken=new java.util.concurrent.atomic.AtomicInteger();
+        Runnable updateBackground=()->{
+            if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
+            int token=renderToken.incrementAndGet();var plan=draft.raster(scene);
+            worker.execute(()->{
+                if(renderToken.get()!=token)return;
+                int[] pixels=plan.render();
+                if(renderToken.get()!=token)return;
+                var bitmap=android.graphics.Bitmap.createBitmap(pixels,plan.width(),plan.height(),
+                        android.graphics.Bitmap.Config.ARGB_8888);
+                runOnUiThread(()->{
+                    if(!closed&&terrain==studioTerrain&&panel.isShowing()&&draft==terrainDraft&&renderToken.get()==token)
+                        canvas.replaceRomBackground(bitmap);
+                });
+            });
+        };
         Button locate=new Button(this);locate.setText("Portales de la escena");body.addView(locate);
         locate.setOnClickListener(v->{
             if(terrainCurrent(terrain)&&panel.isShowing())chooseStudioPortal(terrain,scene,area[0]);
@@ -529,11 +545,12 @@ public final class EditorActivity extends Activity {
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
             try{
                 draft.add(scene,area[0],tile[0]);
-                corner[0]=corner[1]=-1;area[0]=null;refresh.run();
+                corner[0]=corner[1]=-1;area[0]=null;refresh.run();updateBackground.run();
                 detail.setText(draft.count()+" cambios en el borrador. Elige otra zona o vuelve a Mapas.");
             }catch(IOException denied){detail.setText(denied.getMessage());save.setEnabled(false);}
         });
         panel.show();
+        updateBackground.run();
     }
 
     private StudioRomTerrain dialogueTerrain;
@@ -874,6 +891,26 @@ public final class EditorActivity extends Activity {
                                 }).setNegativeButton("Cancelar",null).show();
                         });
                         body.addView(travel);
+                    }
+                    var incomingConnections=navigation.incomingConnections();
+                    if(!incomingConnections.isEmpty()){
+                        Button origins=new Button(this);
+                        origins.setText("Conexiones hacia aquí ("+incomingConnections.size()+")");
+                        origins.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] rows=new String[incomingConnections.size()];
+                            for(int i=0;i<rows.length;i++)rows[i]=incomingConnections.get(i).label();
+                            new AlertDialog.Builder(this).setTitle("Orígenes de conexión · Solo lectura")
+                                .setItems(rows,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var origin=navigation.inspectOrigin(incomingConnections.get(i));
+                                    if(origin==navigation){
+                                        clearSelection.run();
+                                        detail.setText("La conexión parte de este mismo mapa.");
+                                    }else showMapStructure(base,origin,mapDialog);
+                                }).setNegativeButton("Volver",null).show();
+                        });
+                        body.addView(origins);
                     }
                     if(!outgoing.isEmpty()){
                         outgoingReport.setText("Inspeccionar salidas ("+outgoing.size()+")");
