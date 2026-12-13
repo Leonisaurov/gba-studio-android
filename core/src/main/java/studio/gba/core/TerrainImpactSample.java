@@ -26,6 +26,12 @@ final class TerrainImpactSample {
     }
     void clear(){target=null;draft.select(null);}
     void simulateBlock(){draft.block();}
+    BedroomCollisionDraft.Feedback simulateCrossingPair(){
+        return draft.blockBatch(List.of(map.cell(4,1),map.cell(4,3)));
+    }
+    BedroomCollisionDraft.Feedback simulateLowerStrip(){
+        return draft.blockBatch(List.of(map.cell(3,3),map.cell(4,3)));
+    }
     void undo(){draft.undo();}
     boolean canSimulate(){return draft.canBlock();}
     boolean hasSimulation(){return draft.hasEdits();}

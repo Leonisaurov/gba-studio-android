@@ -8,6 +8,7 @@ import java.util.List;
 public final class BedroomCollisionDraft {
     private final MapCollisionPolicy policy;
     private final List<RomMapView.Cell> pending = new ArrayList<>();
+    private final List<Integer> actionSizes = new ArrayList<>();
     private RomMapView.Cell selected;
 
     public BedroomCollisionDraft(FireRedMapReader.Preview preview) { this(preview.collisionPolicy); }
@@ -40,8 +41,34 @@ public final class BedroomCollisionDraft {
         combined.add(selected);
         return policy.canBlockAll(combined);
     }
-    public void block() { if(canBlock())pending.add(selected); }
-    public void undo() { if(hasEdits())pending.remove(pending.size()-1); }
+    public void block() {
+        if(canBlock())stage(Collections.singletonList(selected));
+    }
+
+    // Validate the entire operation, including the edits staged before it.
+    // A rejected batch must not change either pending cells or the undo stack.
+    Feedback blockBatch(List<RomMapView.Cell> cells) {
+        if(policy==null)return Feedback.readOnly();
+        if(cells==null||cells.isEmpty())
+            return Feedback.from(policy.inspect(Collections.emptyList()));
+        List<RomMapView.Cell> batch=new ArrayList<>(cells);
+        List<RomMapView.Cell> combined=new ArrayList<>(pending);
+        combined.addAll(batch);
+        MapCollisionPolicy.Impact impact=policy.inspect(combined);
+        if(impact.kind==MapCollisionPolicy.ImpactKind.PRESERVED)stage(batch);
+        return Feedback.from(impact);
+    }
+
+    private void stage(List<RomMapView.Cell> batch) {
+        pending.addAll(batch);
+        actionSizes.add(batch.size());
+    }
+
+    public void undo() {
+        if(actionSizes.isEmpty())return;
+        int size=actionSizes.remove(actionSizes.size()-1);
+        pending.subList(pending.size()-size,pending.size()).clear();
+    }
 
     /** A text and map-overlay snapshot for Studio. Never authorizes edits or persists a map. */
     public static final class Feedback {

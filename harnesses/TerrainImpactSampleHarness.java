@@ -32,6 +32,31 @@ public final class TerrainImpactSampleHarness {
         check(!one.canSimulate()&&one.describe().startsWith("Acceso a la salida protegido"),"adjacent approach explained");
         one.clear();
         check(one.render().contains("S")&&!one.render().contains("◆")&&!one.render().contains("!"),"clear restores the exit marker");
+        var batch=new TerrainImpactSample();
+        String clean=batch.render();
+        check(batch.simulateCrossingPair().lostCount==9&&!batch.hasSimulation(),
+            "jointly disconnecting batch reports exact lost tiles and stages nothing");
+        batch.undo();
+        check(batch.render().equals(clean),"rejected batch never creates an undo action");
+        check(batch.simulateLowerStrip().lostCount==0
+            &&batch.render().chars().filter(c->c=='×').count()==2,
+            "connected two-tile strip stages both cells");
+        batch.choose(UPPER_CROSSING);
+        var beforeRejected=batch.render();
+        check(batch.simulateCrossingPair().kind==BedroomCollisionDraft.Feedback.Kind.ALREADY_STAGED
+            &&batch.render().equals(beforeRejected),"batch checks existing draft and leaves it unchanged");
+        batch.clear();
+        batch.undo();
+        check(batch.render().equals(clean),"one undo clears both cells of the accepted strip");
+        batch.choose(UPPER_CROSSING);
+        batch.simulateBlock();
+        check(batch.hasSimulation()&&!batch.canSimulate(),"single action still stages normally");
+        check(batch.simulateLowerStrip().lostCount==9
+            &&batch.render().chars().filter(c->c=='×').count()==1,
+            "the prior action participates in connectivity checks");
+        batch.undo();
+        check(!batch.hasSimulation()&&batch.canSimulate(),"rejected stroke does not disturb earlier undo");
+        System.out.println("STUDIO_AUTHORED_TERRAIN_BATCH_AND_UNDO_OK");
         System.out.println("STUDIO_AUTHORED_TERRAIN_EXIT_AND_APPROACH_PROTECTION_OK");
         System.out.println("STUDIO_AUTHORED_TERRAIN_SAMPLE_RENDER_AND_ISOLATION_OK");
     }

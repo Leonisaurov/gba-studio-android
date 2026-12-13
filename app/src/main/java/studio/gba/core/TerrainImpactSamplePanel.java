@@ -18,7 +18,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         setPadding(pad,pad,pad,pad);
         var intro=new TextView(context);
-        intro.setText("Prueba dos cruces y una salida de ejemplo. No se abre una ROM ni se guardan cambios.");
+        intro.setText("Prueba cambios de una o varias casillas. No se abre una ROM ni se guardan cambios.");
         addView(intro);
 
         map=new TextView(context);
@@ -45,6 +45,16 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         addView(exits);
         simulate=button("Simular bloqueo",()->{sample.simulateBlock();refresh();});
         addView(simulate);
+        var examples=new LinearLayout(context);
+        examples.addView(button("Bloquear franja",()->{
+            var result=sample.simulateLowerStrip();
+            refresh(batchResult(result));
+        }),new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
+        examples.addView(button("Bloquear ambos cruces",()->{
+            var result=sample.simulateCrossingPair();
+            refresh(batchResult(result));
+        }),new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
+        addView(examples);
         undo=button("Deshacer simulación",()->{sample.undo();refresh();});
         addView(undo);
         addView(button("Quitar selección",()->{sample.clear();refresh();}));
@@ -58,8 +68,17 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         return button;
     }
 
+    static String batchResult(BedroomCollisionDraft.Feedback result){
+        return result.kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED
+                ? "Dos casillas bloqueadas. Puedes deshacerlas juntas."
+                : "No se cambió ninguna casilla. "+result.message;
+    }
+
     private void refresh(){
-        String details=sample.describe();
+        refresh(sample.describe());
+    }
+
+    private void refresh(String details){
         map.setText(sample.render());
         map.setContentDescription("Mapa de muestra. "+details);
         feedback.setText(details);
