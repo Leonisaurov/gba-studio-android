@@ -52,6 +52,16 @@ public final class RomMapEventInspector {
         return format(index.at(x, y), false);
     }
 
+    /** Do not identify a stacked arrival by coordinates or reuse it on a reopened view. */
+    String describeArrival(RomMapView view, RomMapView.Overlay overlay, int slot) {
+        if (view != map) return null;
+        for (var row : index.at(overlay.x, overlay.y)) {
+            if (row.location == RomMapEventIndex.Location.DEFINED_CELL && row.overlay == overlay)
+                return "Llegada confirmada · Acceso #" + slot + "\n" + format(row, true);
+        }
+        return null;
+    }
+
     public static final class PlacedEvent {
         public final int x, y;
         public final String label;

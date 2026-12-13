@@ -22,8 +22,16 @@ final class TerrainImpactSample {
     private static final String[] PLAN={
         "#########","#.......#","#...#...#","#.......#","#########"
     };
-    private static final int EXIT_X=2, EXIT_Y=1, PATTERN=0x2d;
-    private final Map<RomMapView.Cell,Integer> painted=new HashMap<>();
+    private static final int EXIT_X=2, EXIT_Y=1;
+    enum Ground {
+        STONE(0x2d,'▧',"Piedra"), GRASS(0x16,'♧',"Pasto"), SAND(0x32,'░',"Arena"), ORIGINAL(-1,'·',"Original");
+        final int id;
+        final char glyph;
+        final String label;
+        Ground(int id,char glyph,String label){this.id=id;this.glyph=glyph;this.label=label;}
+    }
+    private Ground ground=Ground.STONE;
+    private final Map<RomMapView.Cell,Ground> painted=new HashMap<>();
     private final ArrayDeque<Runnable> actions=new ArrayDeque<>();
     enum Target { UPPER_CROSSING, LOWER_CROSSING, EXIT, EXIT_APPROACH }
     private Target target;
@@ -69,17 +77,28 @@ final class TerrainImpactSample {
     BedroomCollisionDraft.Feedback simulateLowerStrip(){
         return acceptBlock(List.of(map.cell(3,3),map.cell(4,3)));
     }
+    void chooseGround(Ground value){ground=java.util.Objects.requireNonNull(value);}
+    private Ground selectedGround(){return ground==Ground.ORIGINAL?null:ground;}
     boolean canPaint(){
         var cells=restoreSelection();
         return !cells.isEmpty()&&cells.stream().allMatch(cell->cell.collision==0&&
                 !(cell.x==EXIT_X&&cell.y==EXIT_Y)&&!isExitApproach(cell)&&
-                !(cell.x==1&&cell.y==2)&&!painted.containsKey(cell));
+                !(cell.x==1&&cell.y==2))&&
+                cells.stream().anyMatch(cell->painted.get(cell)!=selectedGround());
+    }
+    private void setGround(RomMapView.Cell cell,Ground value){
+        if(value==null)painted.remove(cell);
+        else painted.put(cell,value);
     }
     boolean paint(){
         if(!canPaint())return false;
         var cells=restoreSelection();
-        cells.forEach(cell->painted.put(cell,PATTERN));
-        actions.push(()->cells.forEach(painted::remove));
+        var before=new HashMap<RomMapView.Cell,Ground>();
+        for(var cell:cells){
+            before.put(cell,painted.get(cell));
+            setGround(cell,selectedGround());
+        }
+        actions.push(()->before.forEach(this::setGround));
         clear();
         return true;
     }
@@ -150,7 +169,7 @@ final class TerrainImpactSample {
     // The tagged envelope is not a patch target.
     byte[] authoredBaseBytes(){return authoredBytes(List.of(),Map.of());}
 
-    private byte[] authoredBytes(List<RomMapView.Cell> blocked,Map<RomMapView.Cell,Integer> colors) {
+    private byte[] authoredBytes(List<RomMapView.Cell> blocked,Map<RomMapView.Cell,Ground> colors) {
         int mapAt=0xd8;
         byte[] out=new byte[mapAt+2*map.width*map.height];
         byte[] title="TERRAIN LAB TLAB".getBytes(StandardCharsets.US_ASCII);
@@ -164,7 +183,8 @@ final class TerrainImpactSample {
         // Payload dimensions and special cells are in the fixed PLAN for tag version V1.
         for(int i=0;i<map.cells.size();i++){
             RomMapView.Cell cell=map.cells.get(i);
-            int word=(cell.raw&~0x3ff)|colors.getOrDefault(cell,cell.raw&0x3ff)|(blocked.contains(cell)?0x0400:0);
+            Ground art=colors.get(cell);
+            int word=(cell.raw&~0x3ff)|(art==null?(cell.raw&0x3ff):art.id)|(blocked.contains(cell)?0x0400:0);
             out[mapAt+i*2]=(byte)word;
             out[mapAt+i*2+1]=(byte)(word>>>8);
         }
@@ -214,7 +234,7 @@ final class TerrainImpactSample {
                 else if(current.lostSample.contains(cell))out.append('!');
                 else if(cell.collision!=0)out.append('■');
                 else if(x==1&&y==2)out.append('E');
-                else if(painted.containsKey(cell))out.append('▧');
+                else if(painted.containsKey(cell))out.append(painted.get(cell).glyph);
                 else out.append('·');
             }
         }

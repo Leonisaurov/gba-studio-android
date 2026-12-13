@@ -101,8 +101,9 @@ public final class FireRedMapCatalogHarness {
         writeWarp(b,sourceRows+24,-1,2,1,0,1); // source is out of bounds.
         writeWarp(b,sourceRows+32,3,1,2,0,0); // unknown group.
         writeWarp(b,sourceRows+40,4,1,0,1,0); // same map: focus destination, no back step.
-        writeWarp(b,targetRows,0,1,255,255,255); // no reciprocal link.
+        writeWarp(b,targetRows,3,2,255,255,255); // stacked predecessor, no reciprocal link.
         writeWarp(b,targetRows+8,3,2,255,255,255);
+        b.put(targetRows+4,(byte)1).put(targetRows+12,(byte)2);
 
         var catalog=read(p,b);
         var from=RomMapNavigation.start(catalog,catalog.get(1));
@@ -116,24 +117,34 @@ public final class FireRedMapCatalogHarness {
         var visit=from.follow(outbound);
         check(visit.back().current==from.current&&visit.warps(catalog.get(2),opened).isEmpty(),
             "one-way trip has history but does not invent a reverse warp");
-        check(visit.landing(outbound,catalog.get(1),source)==null,"wrong loaded map cannot satisfy arrival");
-        check(RomMapNavigation.start(catalog,catalog.get(2)).landing(outbound,catalog.get(2),opened)==null,
+        check(visit.arrival(outbound,catalog.get(1),source)==null,"wrong loaded map cannot satisfy arrival");
+        check(RomMapNavigation.start(catalog,catalog.get(2)).arrival(outbound,catalog.get(2),opened)==null,
             "a stale link cannot focus an unrelated visit to the same map");
-        RomMapView.Cell cell=visit.landing(outbound,catalog.get(2),opened);
-        check(cell.x==3&&cell.y==2,"resolve target slot order to its confirmed cell");
+        var exact=visit.arrival(outbound,catalog.get(2),opened);
+        check(exact.cell.x==3&&exact.cell.y==2,"resolve target slot order to its confirmed cell");
+        var inspector=new RomMapEventInspector(opened);
+        check(inspector.details(3,2).size()==2,"both stacked warps stay in ordinary cell inspection");
+        String label=exact.describeIn(inspector);
+        check(label.contains("Acceso #1")&&label.contains("3, 2")&&label.contains("Altura 2")
+                &&!label.contains("Altura 1"),"arrival describes the exact record, not the first stacked hit");
+        check(exact.describeIn(new RomMapEventInspector(decode(p,TWO)))==null,
+                "a different decoded view of the same map cannot reuse the prior arrival");
+        check(exact.describeIn(new RomMapEventInspector(source))==null,
+                "an inspector for another map cannot reuse the arrival");
         var self=choices.get(1);
-        check(from.follow(self)==from&&from.back()==null&&from.landing(self,catalog.get(1),source).x==1,
+        check(from.follow(self)==from&&from.back()==null&&from.arrival(self,catalog.get(1),source).cell.x==1,
             "same-map arrival focuses without growing history");
         writeWarp(b,targetRows+8,6,2,255,255,255);
         Files.write(p.toPath(),b.array());
-        check(visit.landing(outbound,catalog.get(2),decode(p,TWO))==null,
+        check(visit.arrival(outbound,catalog.get(2),decode(p,TWO))==null,
             "an out-of-layout landing is not navigable after verification");
         writeWarp(b,targetRows+8,3,2,255,255,255);
         b.putShort(0x600+2*(2*4+3),(short)0x03ff);
         Files.write(p.toPath(),b.array());
-        check(visit.landing(outbound,catalog.get(2),decode(p,TWO))==null,
+        check(visit.arrival(outbound,catalog.get(2),decode(p,TWO))==null,
             "an undefined destination cell is not navigable");
         System.out.println("STUDIO_STATIC_WARP_NAVIGATION_CONFIRMED_ARRIVAL_AND_BACK_OK");
+        System.out.println("STUDIO_STATIC_WARP_EXACT_STACKED_RECORD_AND_STALE_VIEW_OK");
     }
 
     private static void synthetic() throws IOException{

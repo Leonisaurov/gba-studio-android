@@ -114,12 +114,31 @@ public final class RomMapNavigation {
         return moveTo(warp.target, warp);
     }
 
-    /** A warp ID is its zero-based position among source-order warp records. */
-    public RomMapView.Cell landing(Warp warp, FireRedMapCatalog.MapView opened) {
-        return landing(warp, opened.entry, opened.structure);
+    /** The activated destination is the exact record, not just any event on its cell. */
+    public static final class Arrival {
+        public final int slot;
+        public final RomMapView.Cell cell;
+        private final RomMapView view;
+        private final RomMapView.Overlay overlay;
+
+        private Arrival(int slot, RomMapView view, RomMapView.Overlay overlay) {
+            this.slot = slot;
+            this.view = view;
+            this.overlay = overlay;
+            cell = view.cell(overlay.x, overlay.y);
+        }
+
+        public String describeIn(RomMapEventInspector inspector) {
+            return inspector.describeArrival(view, overlay, slot);
+        }
     }
 
-    RomMapView.Cell landing(Warp warp, FireRedMapCatalog.Entry opened, RomMapView structure) {
+    public Arrival arrival(Warp warp, FireRedMapCatalog.MapView opened) {
+        return arrival(warp, opened.entry, opened.structure);
+    }
+
+    /** A warp ID is its zero-based position among source-order warp records. */
+    Arrival arrival(Warp warp, FireRedMapCatalog.Entry opened, RomMapView structure) {
         if (warp == null || (arrival != warp && (warp.origin != stamp || warp.target != current))
                 || !sameMap(current, warp.target) || !sameMap(current, opened)) return null;
         int slot = 0;
@@ -127,7 +146,7 @@ public final class RomMapNavigation {
             var overlay = placed.overlay;
             if (overlay.kind != RomMapView.OverlayKind.WARP) continue;
             if (slot++ == warp.slot) return placed.location == RomMapEventIndex.Location.DEFINED_CELL
-                    ? structure.cell(overlay.x, overlay.y) : null;
+                    ? new Arrival(warp.slot, structure, overlay) : null;
         }
         return null;
     }

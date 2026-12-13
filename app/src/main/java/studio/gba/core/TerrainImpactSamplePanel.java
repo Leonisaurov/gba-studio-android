@@ -3,6 +3,9 @@ package studio.gba.core;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.widget.Button;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.IOException;
@@ -43,7 +46,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             addView(tiles);
         }
         var legend=new TextView(context);
-        legend.setText("E Entrada   S Salida   + Acceso protegido\n◆ Selección   ◈ Bloqueada seleccionada   × Bloqueo   ▧ Suelo pintado   ! Aislada");
+        legend.setText("E Entrada   S Salida   + Acceso protegido\n◆ Selección   ◈ Bloqueada seleccionada   × Bloqueo   ▧ Piedra   ♧ Pasto   ░ Arena   ! Aislada");
         addView(legend);
 
         feedback=new TextView(context);
@@ -66,7 +69,20 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             if(sample.restore())refresh("Se restauró el paso. Puedes deshacer este cambio.");
         });
         addView(restore);
-        paint=button("Pintar suelo",()->{
+        var groundLabel=new TextView(context);
+        groundLabel.setText("Aspecto del suelo");
+        addView(groundLabel);
+        var palette=new Spinner(context);
+        palette.setId(android.view.View.generateViewId());
+        groundLabel.setLabelFor(palette.getId());
+        var materials=TerrainImpactSample.Ground.values();
+        var materialNames=new java.util.ArrayList<String>(materials.length);
+        for(var material:materials)materialNames.add(material.label);
+        var choices=new ArrayAdapter<String>(context,android.R.layout.simple_spinner_item,materialNames);
+        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        palette.setAdapter(choices);
+        addView(palette);
+        paint=button("Aplicar aspecto",()->{
             if(sample.paint())refresh("Cambió el aspecto. Las rutas siguen iguales.");
         });
         addView(paint);
@@ -94,6 +110,12 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             }
         });
         addView(export);
+        palette.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(AdapterView<?> parent,android.view.View view,int i,long id){
+                if(i>=0&&i<materials.length){sample.chooseGround(materials[i]);refresh();}
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent){}
+        });
         refresh();
     }
 
@@ -110,7 +132,9 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             case "×":return "bloqueo simulado";
             case "◈":return "bloqueo simulado seleccionado para restaurar";
             case "!":return "quedaría aislada";
-            case "▧":return "suelo pintado";
+            case "▧":return "piedra";
+            case "♧":return "pasto";
+            case "░":return "arena";
             case "■":return "pared";
             case "S":return "salida";
             case "+":return "acceso protegido";

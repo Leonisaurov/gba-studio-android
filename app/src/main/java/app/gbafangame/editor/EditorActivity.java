@@ -322,7 +322,7 @@ public final class EditorActivity extends Activity {
         worker.execute(()->{
             try {
                 FireRedMapCatalog.MapView view=FireRedMapCatalog.open(base,chosen.group,chosen.map);
-                RomMapView.Cell landing=arrival==null?null:navigation.landing(arrival,view);
+                RomMapNavigation.Arrival landing=arrival==null?null:navigation.arrival(arrival,view);
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
                 var events=new studio.gba.core.RomMapEventInspector(view.structure);
@@ -384,8 +384,8 @@ public final class EditorActivity extends Activity {
                                     var warp=warps.get(i);
                                     RomMapNavigation next=navigation.follow(warp);
                                     if(next==navigation){
-                                        var cell=next.landing(warp,view);
-                                        if(cell!=null&&canvas.focusRomCell(cell.x,cell.y))area.smoothScrollTo(0,0);
+                                        var exact=next.arrival(warp,view);
+                                        if(showMapArrival(exact,events,canvas,detail))area.smoothScrollTo(0,0);
                                         else detail.setText("La casilla de llegada no está confirmada.");
                                     }else showMapStructure(base,next,mapDialog,warp);
                                 }).setNegativeButton("Cancelar",null).show();
@@ -450,7 +450,7 @@ public final class EditorActivity extends Activity {
                         body.addView(unresolved);
                     }
                     mapDialog.show();
-                    if(landing!=null)canvas.focusRomCell(landing.x,landing.y);
+                    if(landing!=null)showMapArrival(landing,events,canvas,detail);
                     if(previous!=null)previous.dismiss();
                 });
             } catch (IOException problem) {
@@ -465,6 +465,14 @@ public final class EditorActivity extends Activity {
                 });
             }
         });
+    }
+
+    private boolean showMapArrival(RomMapNavigation.Arrival arrival,
+            studio.gba.core.RomMapEventInspector events,PixelCanvasView canvas,TextView detail) {
+        String selected=arrival==null?null:arrival.describeIn(events);
+        if(selected==null||!canvas.focusRomCell(arrival.cell.x,arrival.cell.y))return false;
+        detail.setText(selected+"\n"+detail.getText());
+        return true;
     }
 
     private void mapCatalogError(File base,IOException problem) {

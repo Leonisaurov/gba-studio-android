@@ -136,6 +136,39 @@ public final class TerrainImpactBpsHarness {
         refuses(()->paint.prepareAuthoredBps().writeTo(second),"undone art and collision");
         unchanged(base,source);
         System.out.println("STUDIO_AUTHORED_METATILE_AND_COLLISION_SHARE_BPS_EXACT_BYTES_OK");
+        var palette=new TerrainImpactSample();
+        palette.toggle(3,3);palette.toggle(4,3);
+        check(palette.paint(),"paint mixed batch from base");
+        palette.chooseGround(TerrainImpactSample.Ground.GRASS);
+        palette.toggle(3,3);
+        check(palette.paint()&&palette.render().contains("♧")&&palette.render().contains("▧"),"repaint one tile");
+        palette.toggle(3,3);
+        check(!palette.paint(),"same style is no-op");
+        palette.clear();
+        palette.chooseGround(TerrainImpactSample.Ground.SAND);
+        palette.toggle(3,3);palette.toggle(2,1);
+        check(!palette.paint(),"protected mixed selection refused atomically");
+        palette.clear();
+        palette.chooseGround(TerrainImpactSample.Ground.ORIGINAL);
+        palette.toggle(4,3);palette.toggle(5,3);
+        check(palette.paint(),"restore only appearance while accepting unchanged eligible cells");
+        var grass=source.clone();grass[LEFT-1]=0x16;
+        palette.prepareAuthoredBps().writeTo(second);
+        BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
+        unchanged(replay,grass);
+        palette.undo();
+        grass[RIGHT-1]=0x2d;
+        palette.prepareAuthoredBps().writeTo(second);
+        BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
+        unchanged(replay,grass);
+        palette.undo();
+        palette.prepareAuthoredBps().writeTo(second);
+        BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
+        unchanged(replay,combined);
+        palette.undo();
+        check(!palette.hasSimulation()&&!palette.canUndo(),"no-op attempts did not add undo actions");
+        unchanged(base,source);
+        System.out.println("STUDIO_AUTHORED_PALETTE_REPAINT_UNDO_AND_ORIGINAL_BPS_OK");
         try(var entries=Files.list(dir)){
             check(entries.map(p->p.getFileName().toString()).sorted().toList()
                 .equals(List.of("broken.bps","replayed.bin","sample.bin","sample.bps","second.bps","wrong.bin")),
