@@ -82,6 +82,10 @@ public final class EditorActivity extends Activity {
             dialogueStatus=text("",15);
             dialogueStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             panel.addView(dialogueStatus);
+            Button terrainSample=new Button(this);
+            terrainSample.setText("Muestra de terreno");
+            terrainSample.setOnClickListener(v->showTerrainSample());
+            panel.addView(terrainSample);
             panel.addView(new DialoguePreviewPanel(this,this::offerDialogueSample));
             return;
         }
@@ -127,6 +131,12 @@ public final class EditorActivity extends Activity {
         catch(android.content.ActivityNotFoundException unavailable){
             drop(pendingPatch); pendingPatch=null; controls(false); status.setText("No hay un selector de archivos disponible.");
         }
+    }
+    private void showTerrainSample(){
+        ScrollView container=new ScrollView(this);
+        container.addView(new studio.gba.core.TerrainImpactSamplePanel(this));
+        new AlertDialog.Builder(this).setTitle("Impacto en las rutas de suelo")
+                .setView(container).setPositiveButton("Cerrar",null).show();
     }
     private void offerDialogueSample(byte[] patch){
         if(closed||dialogueStatus==null||pendingDialogueSample!=null)return;
