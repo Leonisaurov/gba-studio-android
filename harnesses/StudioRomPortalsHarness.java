@@ -63,14 +63,29 @@ public final class StudioRomPortalsHarness {
         System.out.println("STUDIO_PORTAL_FOOTPRINT_SELECTION_PRESERVES_SCENE_AND_EDGE_OK");
         var draft=source.newDraft();
         refuse(()->draft.freeze(),"empty draft");
+        var red=terrain.scenes().get(1);
+        var green=terrain.scenes().get(2);
+        require(draft.incoming(red).equals(java.util.List.of(portal))
+                &&draft.incoming(green).equals(java.util.List.of(east))
+                &&draft.incoming(terrain.scenes().get(3)).isEmpty(),"exact original incoming portal index");
+        try{draft.incoming(StudioRomTerrain.open(base.toFile()).scenes().get(1));throw new AssertionError("foreign destination");}
+        catch(IllegalArgumentException expected){}
         refuse(()->other.newDraft().set(portal,portal.destination),"foreign no-op");
-        require(draft.set(portal,2)&&draft.set(east,1)&&draft.count()==2,"stage two rows");
+        require(draft.set(portal,2)&&draft.incoming(red).isEmpty()
+                &&draft.incoming(green).equals(java.util.List.of(portal,east)),"pending move and deterministic origin order");
+        require(draft.set(east,1)&&draft.count()==2&&draft.incoming(red).equals(java.util.List.of(east))
+                &&draft.incoming(green).equals(java.util.List.of(portal)),"stage two rows");
+        try{draft.incoming(red).clear();throw new AssertionError("mutable incoming view");}
+        catch(UnsupportedOperationException expected){}
         require(!draft.set(east,1),"duplicate click is a no-op");
         var edit=draft.freeze();
         require(edit.count()==2&&edit.changes().size()==2,"frozen preview");
         require(draft.set(east,2)&&draft.count()==1,"restore original removes pending edit");
         require(draft.undo()&&draft.destination(east)==1&&draft.undo()&&draft.count()==1,"undo follows actual changes");
         require(draft.undo()&&!draft.canUndo()&&draft.count()==0,"undo empties the draft");
+        require(draft.incoming(red).equals(java.util.List.of(portal))
+                &&draft.incoming(green).equals(java.util.List.of(east)),"undo restores the incoming index");
+        System.out.println("STUDIO_AUTHORED_PORTAL_ORIGINS_FOLLOW_DRAFT_AND_UNDO_OK");
         edit.export(patch.toFile());
         Path target=root.resolve("replay.gba");
         BpsPatch.apply(base.toFile(),patch.toFile(),target.toFile());

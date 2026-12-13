@@ -388,6 +388,36 @@ public final class EditorActivity extends Activity {
     private boolean portalCurrent(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft){
         return terrainCurrent(terrain)&&source==portalSource&&draft==portalDraft;
     }
+    private void chooseStudioPortalDestination(StudioRomTerrain terrain,StudioRomPortals source,
+            StudioRomPortals.Draft draft,StudioRomTerrain.Scene scene,TileRectangle area){
+        if(!portalCurrent(terrain,source,draft))return;
+        var scenes=terrain.scenes();
+        String[] choices=scenes.stream().map(target->target.label()+" · "+draft.incoming(target).size()+" entradas")
+                .toArray(String[]::new);
+        Runnable back=()->showStudioPortals(terrain,source,draft,scene,area);
+        new AlertDialog.Builder(this).setTitle("Portales por destino · borrador")
+                .setItems(choices,(d,i)->{
+                    if(!portalCurrent(terrain,source,draft))return;
+                    var target=scenes.get(i);
+                    var origins=draft.incoming(target);
+                    StringBuilder description=new StringBuilder();
+                    for(var portal:origins){
+                        if(description.length()>0)description.append('\n');
+                        description.append("Escena ").append(portal.scene+1)
+                            .append(" · Portal ").append(portal.object+1).append(" (")
+                            .append(portal.x).append(", ").append(portal.y).append(")");
+                        if(portal.destination!=target.number)
+                            description.append(" · Antes: escena ").append(portal.destination+1);
+                    }
+                    var info=new AlertDialog.Builder(this).setTitle(choices[i])
+                            .setMessage(origins.isEmpty()?"No hay portales fijos hacia esta escena en el borrador.":description)
+                            .setPositiveButton("Volver a destinos",(p,n)->chooseStudioPortalDestination(terrain,source,draft,scene,area))
+                            .create();
+                    info.setOnCancelListener(p->chooseStudioPortalDestination(terrain,source,draft,scene,area));
+                    info.show();
+                }).setNegativeButton("Volver a portales",(d,n)->back.run()).show();
+    }
+
     private void showStudioPortals(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft){
         showStudioPortals(terrain,source,draft,null,null);
     }
@@ -402,9 +432,15 @@ public final class EditorActivity extends Activity {
         }
         String[] rows=portals.stream().map(p->p.label()+(draft.destination(p)==p.destination?
                 "":" · Nuevo: escena "+(draft.destination(p)+1))).toArray(String[]::new);
+        rows=java.util.Arrays.copyOf(rows,rows.length+1);
+        rows[rows.length-1]="Ver portales por destino…";
         var dialog=new AlertDialog.Builder(this).setTitle((area==null?"Portales":"Portales de la zona")+" · "+draft.count()+" cambios")
                 .setItems(rows,(d,i)->{
                     if(!portalCurrent(terrain,source,draft))return;
+                    if(i==portals.size()){
+                        chooseStudioPortalDestination(terrain,source,draft,scene,area);
+                        return;
+                    }
                     var portal=portals.get(i);
                     var destinations=new java.util.ArrayList<Integer>();
                     destinations.add(portal.destination);
@@ -539,7 +575,23 @@ public final class EditorActivity extends Activity {
             if(!terrainCurrent(terrain)||!panel.isShowing())return;
             String[] ids=new String[terrain.tileCount()+1];ids[0]="Vacío";
             for(int i=1;i<ids.length;i++)ids[i]="Tile "+i;
-            new AlertDialog.Builder(this).setTitle("Tile de destino").setSingleChoiceItems(ids,tile[0],(picker,index)->{
+            var swatches=new android.graphics.drawable.BitmapDrawable[ids.length];
+            ArrayAdapter<String> options=new ArrayAdapter<String>(this,android.R.layout.select_dialog_singlechoice,ids){
+                @Override public View getView(int position,View recycled,android.view.ViewGroup parent){
+                    TextView row=(TextView)super.getView(position,recycled,parent);
+                    if(swatches[position]==null){
+                        Bitmap bitmap=Bitmap.createBitmap(terrain.tileSwatch(scene,position),8,8,Bitmap.Config.ARGB_8888);
+                        var swatch=new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
+                        swatch.setFilterBitmap(false);
+                        swatch.setBounds(0,0,dp(32),dp(32));
+                        swatches[position]=swatch;
+                    }
+                    row.setCompoundDrawablePadding(dp(12));
+                    row.setCompoundDrawablesRelative(swatches[position],null,null,null);
+                    return row;
+                }
+            };
+            new AlertDialog.Builder(this).setTitle("Tile de destino").setSingleChoiceItems(options,tile[0],(picker,index)->{
                 if(terrainCurrent(terrain)&&panel.isShowing()){tile[0]=index;refresh.run();}
                 picker.dismiss();
             }).setNegativeButton("Volver",null).show();

@@ -91,6 +91,15 @@ public final class StudioRomTerrain {
         return 0xff000000|((r<<3|r>>>2)<<16)|((g<<3|g>>>2)<<8)|(b<<3|b>>>2);
     }
 
+    /** A fresh 8×8 atlas sample, using the selected scene's background. */
+    public int[] tileSwatch(Scene scene,int tile){
+        if(!scenes.contains(scene)||tile<0||tile>=tilePixels.length)
+            throw new IllegalArgumentException("Escena o tile fuera del atlas.");
+        int[] sample=tilePixels[tile].clone();
+        for(int i=0;i<sample.length;i++)if(sample[i]==0)sample[i]=scene.background;
+        return sample;
+    }
+
     /** A terrain-only snapshot of the bundled visual runtime, not a gameplay frame. */
     public final class RasterPlan {
         private final Scene scene;

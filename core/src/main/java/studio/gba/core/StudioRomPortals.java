@@ -102,6 +102,17 @@ public final class StudioRomPortals {
             var edit=edits.get(portal);
             return edit==null?portal.destination:edit.destination;
         }
+        /** List only explicitly indexed bindings, using this draft's effective destination. */
+        public List<Portal> incoming(StudioRomTerrain.Scene target){
+            if(!terrain.scenes().contains(target))throw new IllegalArgumentException("Escena de otra ROM.");
+            var rows=new ArrayList<Portal>();
+            for(var portal:portals){
+                var edit=edits.get(portal);
+                if((edit==null?portal.destination:edit.destination)==target.number)rows.add(portal);
+            }
+            return List.copyOf(rows);
+        }
+
         public boolean set(Portal portal,int destination)throws IOException{
             // Validate even a no-op against this exact import, not another profile.
             if(!portals.contains(portal))throw new IOException("Portal de otra ROM.");

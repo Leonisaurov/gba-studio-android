@@ -95,6 +95,18 @@ public final class StudioRomTerrainHarness {
         }
         require(drawn[rockPixel]==drawn[0]&&drawn[rockPixel+1]==0xff0000ff&&
                 drawn[rockPixel+2]==0xff211839&&drawn[rockPixel+3]==0xfffff7e7,"blank, custom, even and odd palette nibbles");
+        var rockSwatch=terrain.tileSwatch(scene,3);
+        var emptySwatch=terrain.tileSwatch(scene,0);
+        for(int j=0;j<8;j++)for(int i=0;i<8;i++){
+            require(rockSwatch[j*8+i]==drawn[rockPixel+j*520+i],"picker swatch matches scene raster");
+            require(emptySwatch[j*8+i]==drawn[0],"empty tile uses scene background");
+        }
+        require(terrain.tileSwatch(first,0)[0]!=emptySwatch[0],"transparent samples follow the chosen scene");
+        rockSwatch[0]=42;
+        require(terrain.tileSwatch(scene,3)[0]==drawn[rockPixel],"preview cannot mutate atlas");
+        try{terrain.tileSwatch(scene,4);throw new AssertionError("outside atlas");}
+        catch(IllegalArgumentException expectedTile){}
+        System.out.println("STUDIO_TERRAIN_PICKER_MATCHES_RASTER_AND_PRESERVES_ATLAS_OK");
         var undesired=StudioRomTerrain.open(base.toFile());
         try{draft.raster(undesired.scenes().get(1));throw new AssertionError("foreign preview");}
         catch(IllegalArgumentException expectedForeign){}
