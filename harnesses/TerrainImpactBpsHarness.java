@@ -169,6 +169,24 @@ public final class TerrainImpactBpsHarness {
         check(!palette.hasSimulation()&&!palette.canUndo(),"no-op attempts did not add undo actions");
         unchanged(base,source);
         System.out.println("STUDIO_AUTHORED_PALETTE_REPAINT_UNDO_AND_ORIGINAL_BPS_OK");
+        var rectangle=new TerrainImpactSample();
+        rectangle.toggle(6,3);
+        check(!rectangle.markRectangle(-1,3,4,3)&&rectangle.markedCount()==1,
+            "invalid corner never changes current selection");
+        check(rectangle.markRectangle(4,3,3,3)&&rectangle.markedCount()==2,
+            "reverse corners replace prior marks and include both ends");
+        rectangle.chooseGround(TerrainImpactSample.Ground.SAND);
+        check(rectangle.paint(),"rectangle paints all eligible cells");
+        byte[] sand=source.clone();sand[LEFT-1]=sand[RIGHT-1]=0x32;
+        rectangle.prepareAuthoredBps().writeTo(second);
+        BpsPatch.apply(base.toFile(),second.toFile(),replay.toFile());
+        unchanged(replay,sand);
+        check(rectangle.markRectangle(2,1,4,3)&&rectangle.markedCount()==9&&!rectangle.paint(),
+            "rectangle never bypasses mixed protected terrain");
+        rectangle.undo();
+        check(!rectangle.hasSimulation(),"one undo restores the entire rectangular edit");
+        unchanged(base,source);
+        System.out.println("STUDIO_AUTHORED_TWO_CORNER_RECTANGLE_BPS_ATOMIC_OK");
         try(var entries=Files.list(dir)){
             check(entries.map(p->p.getFileName().toString()).sorted().toList()
                 .equals(List.of("broken.bps","replayed.bin","sample.bin","sample.bps","second.bps","wrong.bin")),

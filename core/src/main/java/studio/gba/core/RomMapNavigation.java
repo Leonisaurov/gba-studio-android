@@ -28,7 +28,42 @@ public final class RomMapNavigation {
         }
 
         public String label() {
-            return target.label() + " · Conexión " + direction + " · Desplazamiento " + displacement;
+            return target.label() + " · " + directionName() + " · Desplazamiento " + displacement
+                    + "\n" + edgeSummary();
+        }
+
+        // Public FireRed schema: pret/pokefirered include/constants/global.h,
+        // and src/fieldmap.c IsPosInConnectingMap. This is an overlap of
+        // in-bounds coordinates, not a prediction of gameplay or collision.
+        private String directionName() {
+            switch (direction) {
+                case 1: return "Sur";
+                case 2: return "Norte";
+                case 3: return "Oeste";
+                case 4: return "Este";
+                case 5: return "Sumergir";
+                case 6: return "Emerger";
+                default: return "Dirección " + direction;
+            }
+        }
+
+        public String edgeSummary() {
+            if (direction < 1 || direction > 4) return "Sin borde lateral";
+            boolean horizontal = direction <= 2;
+            int sourceLength = horizontal ? origin.current.width : origin.current.height;
+            int targetLength = horizontal ? target.width : target.height;
+            // Intersect [0,sourceLength) with [offset,offset+targetLength).
+            // The signed 32-bit offset can be pathological in synthetic data.
+            long start = Math.max(0L, displacement);
+            long end = Math.min(sourceLength, (long) displacement + targetLength);
+            if (start >= end) return "Sin solape de bordes";
+            String axis = horizontal ? "X " : "Y ";
+            return "Borde (geometría): " + interval(axis, start, end)
+                    + " → " + interval(axis, start - displacement, end - displacement);
+        }
+
+        private static String interval(String axis, long start, long end) {
+            return axis + start + (end - start == 1 ? "" : "–" + (end - 1));
         }
     }
 

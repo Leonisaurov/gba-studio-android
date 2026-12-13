@@ -16,7 +16,9 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
     private final TerrainImpactSample sample=new TerrainImpactSample();
     private final TextView feedback;
     private final Button[][] map;
-    private final Button simulate, restore, paint, undo, export;
+    private final Button simulate, restore, paint, undo, export, rectangle;
+    private boolean pickingRectangle;
+    private int cornerX=-1,cornerY=-1;
     public interface Bundle {byte[] build()throws IOException;}
 
     public TerrainImpactSamplePanel(Context context,Consumer<Bundle> onExport){
@@ -33,7 +35,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             var tiles=new LinearLayout(context);
             for(int x=0;x<map[y].length;x++){
                 final int column=x, row=y;
-                var tile=button("·",()->{sample.toggle(column,row);refresh();});
+                var tile=button("·",()->selectCell(column,row));
                 tile.setTypeface(Typeface.MONOSPACE);
                 tile.setTextSize(16);
                 tile.setMinWidth(0);
@@ -51,16 +53,22 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
 
         feedback=new TextView(context);
         addView(feedback);
+        rectangle=button("Seleccionar rectángulo",()->{
+            if(pickingRectangle)cancelRectangle();
+            else pickingRectangle=true;
+            refresh();
+        });
+        addView(rectangle);
         var row=new LinearLayout(context);
-        var top=button("Cruce superior",()->{sample.choose(TerrainImpactSample.Target.UPPER_CROSSING);refresh();});
-        var bottom=button("Cruce inferior",()->{sample.choose(TerrainImpactSample.Target.LOWER_CROSSING);refresh();});
+        var top=button("Cruce superior",()->{cancelRectangle();sample.choose(TerrainImpactSample.Target.UPPER_CROSSING);refresh();});
+        var bottom=button("Cruce inferior",()->{cancelRectangle();sample.choose(TerrainImpactSample.Target.LOWER_CROSSING);refresh();});
         row.addView(top,new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
         row.addView(bottom,new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
         addView(row);
         var exits=new LinearLayout(context);
-        exits.addView(button("Salida",()->{sample.choose(TerrainImpactSample.Target.EXIT);refresh();}),
+        exits.addView(button("Salida",()->{cancelRectangle();sample.choose(TerrainImpactSample.Target.EXIT);refresh();}),
                 new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
-        exits.addView(button("Acceso a salida",()->{sample.choose(TerrainImpactSample.Target.EXIT_APPROACH);refresh();}),
+        exits.addView(button("Acceso a salida",()->{cancelRectangle();sample.choose(TerrainImpactSample.Target.EXIT_APPROACH);refresh();}),
                 new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
         addView(exits);
         simulate=button("Simular bloqueo",()->{sample.simulateBlock();refresh();});
@@ -88,11 +96,13 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         addView(paint);
         var examples=new LinearLayout(context);
         examples.addView(button("Bloquear franja",()->{
+            cancelRectangle();
             if(sample.markedCount()>0)sample.clear();
             var result=sample.simulateLowerStrip();
             refresh(batchResult(result));
         }),new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1));
         examples.addView(button("Bloquear ambos cruces",()->{
+            cancelRectangle();
             if(sample.markedCount()>0)sample.clear();
             var result=sample.simulateCrossingPair();
             refresh(batchResult(result));
@@ -100,7 +110,7 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
         addView(examples);
         undo=button("Deshacer simulación",()->{sample.undo();refresh();});
         addView(undo);
-        addView(button("Quitar selección",()->{sample.clear();refresh();}));
+        addView(button("Quitar selección",()->{cancelRectangle();sample.clear();refresh();}));
         export=button("Exportar muestra (.zip)",()->{
             try{
                 var snapshot=sample.prepareAuthoredBps();
@@ -116,6 +126,17 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             }
             @Override public void onNothingSelected(AdapterView<?> parent){}
         });
+        refresh();
+    }
+
+    private void cancelRectangle(){
+        pickingRectangle=false;cornerX=cornerY=-1;
+    }
+    private void selectCell(int x,int y){
+        if(!pickingRectangle){sample.toggle(x,y);refresh();return;}
+        if(cornerX<0){cornerX=x;cornerY=y;refresh();return;}
+        sample.markRectangle(cornerX,cornerY,x,y);
+        cancelRectangle();
         refresh();
     }
 
@@ -159,18 +180,21 @@ public final class TerrainImpactSamplePanel extends LinearLayout {
             for(int x=0;x<map[y].length;x++){
                 String glyph=rows[y].substring(2*x,2*x+1);
                 Button tile=map[y][x];
-                tile.setText(glyph);
-                tile.setSelected(glyph.equals("◆")||glyph.equals("◈"));
-                tile.setContentDescription("Casilla "+(x+1)+", "+(y+1)+": "+cellLabel(glyph));
+                boolean corner=pickingRectangle&&x==cornerX&&y==cornerY;
+                tile.setText(corner?"◩":glyph);
+                tile.setSelected(corner||glyph.equals("◆")||glyph.equals("◈"));
+                tile.setContentDescription("Casilla "+(x+1)+", "+(y+1)+": "+(corner?"primera esquina":cellLabel(glyph)));
             }
         }
         int count=sample.markedCount();
-        feedback.setText(count==0?details:count+" seleccionadas. "+details);
+        rectangle.setText(pickingRectangle?"Cancelar rectángulo":"Seleccionar rectángulo");
+        feedback.setText(pickingRectangle?(cornerX<0?"Toca la primera esquina.":"Toca la esquina opuesta."):
+                count==0?details:count+" seleccionadas. "+details);
         simulate.setText(count>1?"Simular bloqueo de selección":"Simular bloqueo");
-        simulate.setEnabled(sample.canSimulate());
-        restore.setEnabled(sample.canRestore());
-        paint.setEnabled(sample.canPaint());
-        undo.setEnabled(sample.canUndo());
-        export.setEnabled(sample.hasSimulation());
+        simulate.setEnabled(!pickingRectangle&&sample.canSimulate());
+        restore.setEnabled(!pickingRectangle&&sample.canRestore());
+        paint.setEnabled(!pickingRectangle&&sample.canPaint());
+        undo.setEnabled(!pickingRectangle&&sample.canUndo());
+        export.setEnabled(!pickingRectangle&&sample.hasSimulation());
     }
 }

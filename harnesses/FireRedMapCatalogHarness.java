@@ -55,7 +55,7 @@ public final class FireRedMapCatalogHarness {
         check(first.back()==null&&first.connections().size()==1,"first map and one outgoing edge");
         var edge=first.connections().get(0);
         check(edge.target==oneWay.get(2)&&edge.direction==3&&edge.displacement==-8,"signed directed link only");
-        check(edge.label().contains(edge.target.label())&&edge.label().endsWith("Desplazamiento -8"),"destination row");
+        check(edge.label().contains(edge.target.label())&&edge.label().contains("Oeste · Desplazamiento -8\nSin solape de bordes"),"destination row");
         var target=first.follow(edge);
         check(target.current==oneWay.get(2)&&target.connections().isEmpty(),"do not infer reverse connections");
         check(target.back().current==first.current&&target.back().back()==null,"return after a one-way trip");
@@ -77,6 +77,33 @@ public final class FireRedMapCatalogHarness {
         var self=RomMapNavigation.start(selfRows,selfRows.get(1));
         check(self.follow(self.connections().get(0))==self&&self.back()==null,"self link does not grow the trail");
         System.out.println("STUDIO_MAP_DIRECTED_NAVIGATION_VALID_IDS_BACK_AND_HISTORY_LIMIT_OK");
+    }
+
+    private static String connectionLabel(File path, int direction, int offset) throws IOException {
+        var rows=read(path,fixture().put(ROW,(byte)direction).putInt(ROW+4,offset));
+        var navigation=RomMapNavigation.start(rows,rows.get(1));
+        var edge=navigation.connections().get(0);
+        check(navigation.follow(edge).current==rows.get(2),"displayed geometry does not gate navigation");
+        return edge.label();
+    }
+
+    private static void edgeGeometry(File path) throws IOException {
+        check(connectionLabel(path,1,-2).endsWith("Borde (geometría): X 0–1 → X 2–3"),
+              "south negative overlap uses widths and clips left edge");
+        check(connectionLabel(path,2,10).contains("Norte · Desplazamiento 10\nBorde (geometría): X 10–11 → X 0–1"),
+              "north positive overlap clips right edge");
+        check(connectionLabel(path,3,-2).endsWith("Borde (geometría): Y 0 → Y 2"),
+              "west negative partial interval of one cell");
+        check(connectionLabel(path,4,6).endsWith("Borde (geometría): Y 6–8 → Y 0–2"),
+              "east uses heights rather than widths");
+        for (int offset : new int[]{9,-3,Integer.MIN_VALUE,Integer.MAX_VALUE})
+            check(connectionLabel(path,4,offset).endsWith("Sin solape de bordes"),
+                  "half-open intersection is empty without 32-bit overflow");
+        check(connectionLabel(path,5,0).contains("Sumergir · Desplazamiento 0\nSin borde lateral"),
+              "dive never advertises an edge");
+        check(connectionLabel(path,6,0).contains("Emerger · Desplazamiento 0\nSin borde lateral"),
+              "emerge never advertises an edge");
+        System.out.println("STUDIO_DIRECTED_CONNECTION_EDGE_OVERLAP_SIGNED_CLIP_AND_NON_LATERAL_OK");
     }
 
     private static void writeWarp(ByteBuffer b,int pos,int x,int y,int group,int map,int slot) {
@@ -168,6 +195,7 @@ public final class FireRedMapCatalogHarness {
             try{FireRedMapCatalog.index(p);throw new AssertionError("synthetic ROM reached production path");}
             catch(IOException expected){}
             navigation(p);
+            edgeGeometry(p);
             warpNavigation(p);
         }finally{Files.delete(p.toPath());}
     }

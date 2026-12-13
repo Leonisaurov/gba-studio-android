@@ -59,6 +59,14 @@ final class TerrainImpactSample {
         var cell=map.cell(x,y);
         if(!marked.remove(cell))marked.add(cell);
     }
+    boolean markRectangle(int x0,int y0,int x1,int y1){
+        if(!inside(x0,y0)||!inside(x1,y1))return false;
+        clear();
+        for(int y=Math.min(y0,y1);y<=Math.max(y0,y1);y++)
+            for(int x=Math.min(x0,x1);x<=Math.max(x0,x1);x++)marked.add(map.cell(x,y));
+        return true;
+    }
+    private boolean inside(int x,int y){return x>=0&&x<width()&&y>=0&&y<height();}
     void clear(){target=null;draft.select(null);marked.clear();}
     void simulateBlock(){
         if(marked.isEmpty()){
