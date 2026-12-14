@@ -36,5 +36,11 @@ jobs:
           ./harnesses/run-firered-raster-harness.sh
       - name: Run exported ROM in mGBA
         run: ./harnesses/run-mgba-rom-harness.sh
+      - name: Replay Studio editor patches in mGBA
+        run: |
+          MGBA_SRC="$PWD/app/src/main/cpp/mgba" \
+          MGBA_BUILD="$PWD/build/mgba-rom-harness/mgba-core" \
+          MGBA_LIB="$PWD/build/mgba-rom-harness/mgba-core/libmgba_core.a" \
+            bash ./harnesses/run-studio-rom-terrain-mgba.sh
       - name: Build Android APK
         run: ./gradlew assembleDebug

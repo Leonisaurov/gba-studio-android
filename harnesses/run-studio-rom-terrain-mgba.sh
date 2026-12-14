@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${MGBA_SRC:?stock mGBA source path}" "${MGBA_BUILD:?matching stock mGBA build path}"
+MGBA_LIB=${MGBA_LIB:-"$MGBA_BUILD/libmgba.a"}
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/classes" "$w/artifacts" "$w/dialogue" "$w/portals"
@@ -9,7 +10,7 @@ find core/src/main/java -name '*.java' >"$w/sources"
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java
 cp -R core/src/main/resources/. "$w/classes/"
 cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
-  harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_BUILD/libmgba.a" -lm -lpthread -ldl -o "$w/mgba"
+  harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_LIB" -lm -lpthread -ldl -o "$w/mgba"
 # Keep only the current fixture family: authored BPS cases contain full ROMs.
 java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts"
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/replay.gba"
