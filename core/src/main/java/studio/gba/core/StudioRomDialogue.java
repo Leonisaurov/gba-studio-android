@@ -26,14 +26,15 @@ public final class StudioRomDialogue {
         private final int start;
         private final Choice choice;
         private final int field;
-        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field){
+        public final String conditionOperator;
+        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choice=choice;this.field=field;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;
         }
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     private static final class Choice {
@@ -93,13 +94,24 @@ public final class StudioRomDialogue {
                 boolean onlyText=true;
                 for(int i=pos;i<end;i++)if(rom[i]!=0){onlyText=false;break;}
                 if(!onlyText)continue;
-                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0));
+                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0,null));
                 else{
                     var menu=new Choice(start,64-prefix,fields);
                     for(int i=0;i<fields.length;i++)
                         lines.add(new Line(s,e,start,fields[i],triggers[trigger],
-                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i));
+                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i,null));
                 }
+                String comparison=switch(conditions[condition]){
+                    case VARIABLE_EQUALS -> "=";
+                    case VARIABLE_NOT_EQUALS -> "≠";
+                    case VARIABLE_GREATER -> ">";
+                    case VARIABLE_LESS -> "<";
+                    case VARIABLE_AT_LEAST -> "≥";
+                    case VARIABLE_AT_MOST -> "≤";
+                    default -> null;
+                };
+                if(comparison!=null)lines.add(new Line(s,e,at+16,
+                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison));
             }
         }
         return new StudioRomDialogue(terrain,base,ref,lines);
@@ -120,6 +132,17 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.conditionOperator!=null){
+            String number=entered==null?"":entered.trim();
+            if(!number.matches("-?[0-9]{1,5}"))
+                throw new IOException("Escribe un entero entre -32768 y 32767.");
+            int value=Integer.parseInt(number);
+            if(value<Short.MIN_VALUE||value>Short.MAX_VALUE)
+                throw new IOException("Escribe un entero entre -32768 y 32767.");
+            String canonical=Integer.toString(value);
+            if(canonical.equals(line.original))throw new IOException("El valor no cambió.");
+            return new Edit(line,canonical);
+        }
         if(limit<1)throw new IOException("Acorta antes otro texto del menú para liberar espacio.");
         if(entered==null||entered.length()>256)throw new IOException("Usa entre 1 y "+limit+" letras, números o espacios.");
         String text=Normalizer.normalize(entered,Normalizer.Form.NFD).replaceAll("\\p{M}+","")
@@ -217,6 +240,12 @@ public final class StudioRomDialogue {
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
+            if(line.conditionOperator!=null){
+                int threshold=Integer.parseInt(replacement);
+                rom[line.start]=(byte)threshold;
+                rom[line.start+1]=(byte)(threshold>>>8);
+                return;
+            }
             byte[] text=replacement.getBytes(StandardCharsets.US_ASCII);
             java.util.Arrays.fill(rom,line.start,line.start+DISPLAY_CHARS+1,(byte)0);
             System.arraycopy(text,0,rom,line.start,text.length);
