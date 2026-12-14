@@ -733,9 +733,30 @@ public final class EditorActivity extends Activity {
         menu.show();
     }
 
+    private void chooseStudioDialogueScene(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        var scenes=draft.sceneChoices(line);
+        String[] labels=scenes.stream().map(n->terrain.scenes().get(n-1).label()
+                +(n.toString().equals(line.original)?" · Original":"")).toArray(String[]::new);
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var menu=new AlertDialog.Builder(this).setTitle("Destino del evento")
+                .setSingleChoiceItems(labels,scenes.indexOf(Integer.parseInt(draft.text(line))),(picker,i)->{
+                    if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                    try{
+                        String chosen=scenes.get(i).toString();
+                        if(chosen.equals(line.original))draft.restore(line);
+                        else if(!chosen.equals(draft.text(line)))draft.add(draft.plan(line,chosen));
+                        picker.dismiss();back.run();
+                    }catch(IOException denied){status.setText(denied.getMessage());}
+                }).setNegativeButton("Volver",(d,i)->back.run()).create();
+        menu.setOnCancelListener(d->back.run());
+        menu.show();
+    }
+
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
+        if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
         if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));

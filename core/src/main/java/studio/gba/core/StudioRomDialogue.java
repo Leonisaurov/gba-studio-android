@@ -44,25 +44,47 @@ public final class StudioRomDialogue {
         private final int availableButtons;
         public final ToneField tone;
         public final Movement movement;
+        private final SceneJump jump;
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction,ToneField tone){
             this(scene,event,start,original,trigger,maxChars,choice,field,conditionOperator,availableButtons,
-                    variableAction,tone,null);
+                    variableAction,tone,null,null);
         }
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,
-                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement){
+                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,SceneJump jump){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;
         }
+        public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null;}
         public boolean signedNumber(){return conditionOperator!=null||variableAction!=null;}
         public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(sceneJump()?" · Destino de escena":movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     public record Movement(int object,int maxX,int maxY) {}
+
+    private record SceneJump(List<Integer> candidates) {}
+
+    private static List<Integer> viableSceneEntries(StudioRomTerrain terrain,byte[] rom){
+        var viable=new ArrayList<Integer>();
+        for(var scene:terrain.scenes()){
+            int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET
+                    +scene.number*GbaRomExporter.SCENE_STRIDE;
+            int count=u16(rom,at+2),heroes=0;
+            boolean clear=false;
+            for(int i=0;i<count;i++){
+                int obj=at+GbaRomExporter.SCENE_HEADER_SIZE+i*GbaRomExporter.OBJECT_SIZE;
+                if(u16(rom,obj+10)!=GameObject.Kind.HERO.ordinal())continue;
+                heroes++;
+                clear=terrain.clearSpawnTerrain(scene,u16(rom,obj),u16(rom,obj+2),u16(rom,obj+4),u16(rom,obj+6));
+            }
+            if(heroes==1&&clear)viable.add(scene.number);
+        }
+        return List.copyOf(viable);
+    }
 
     private static final class Choice {
         final int start,capacity;
@@ -85,6 +107,7 @@ public final class StudioRomDialogue {
     static StudioRomDialogue inspect(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,int scenes,byte[] rom){
         List<Line> lines=new ArrayList<>(), bindings=new ArrayList<>();
         var conditions=GameEvent.Condition.values();
+        var entries=viableSceneEntries(terrain,rom);
         String[] triggers={"Al entrar","Al hablar","Al pulsar"};
         for(int s=0;s<scenes;s++){
             int scene=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+s*GbaRomExporter.SCENE_STRIDE;
@@ -94,6 +117,20 @@ public final class StudioRomDialogue {
                 int trigger=rom[at]&255,condition=u16(rom,at+6),action=rom[at+1]&255;
                 if(trigger>=triggers.length||condition>=conditions.length)continue;
                 int tail=at+GbaRomExporter.EVENT_DATA_SIZE;
+                if(action==GameEvent.Action.GO_TO_SCENE.ordinal()){
+                    int target=rom[at+5]&255, button=rom[at+2]&255;
+                    // Restrict to manually activated fixed jumps, not load-time chains or object/portal events.
+                    if(trigger==GameEvent.Trigger.BUTTON.ordinal()&&Integer.bitCount(button)==1
+                            &&(rom[at+3]&255)==255&&(rom[at+4]&255)==255&&target<scenes
+                            &&u16(rom,at+8)==0&&u16(rom,at+10)==0
+                            &&allZero(rom,at+16+(conditions[condition].comparesVariable()?2:0),tail)){
+                        var choices=new ArrayList<Integer>();
+                        for(int candidate:entries)if(candidate!=s&&candidate!=target)choices.add(candidate+1);
+                        if(!choices.isEmpty())bindings.add(new Line(s,e,at+5,Integer.toString(target+1),
+                                triggers[trigger],3,null,0,null,-1,null,null,null,new SceneJump(List.copyOf(choices))));
+                    }
+                    continue;
+                }
                 if(action==GameEvent.Action.MOVE_OBJECT.ordinal()){
                     int target=rom[at+4]&255, objects=u16(rom,scene+2);
                     int dx=(short)u16(rom,at+8),dy=(short)u16(rom,at+10);
@@ -107,7 +144,7 @@ public final class StudioRomDialogue {
                             &&(trigger!=GameEvent.Trigger.INTERACT.ordinal()||(rom[at+3]&255)==255||(rom[at+3]&255)<objects)
                             &&allZero(rom,at+16+(conditions[condition].comparesVariable()?2:0),tail)){
                         bindings.add(new Line(s,e,at+8,dx+","+dy,triggers[trigger],13,null,0,null,-1,null,null,
-                                new Movement(target,maxX,maxY)));
+                                new Movement(target,maxX,maxY),null));
                     }
                     continue;
                 }
@@ -224,6 +261,12 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.sceneJump()){
+            String target=entered==null?"":entered.trim();
+            if(!target.matches("[0-9]{1,3}")||!line.jump.candidates.contains(Integer.parseInt(target)))
+                throw new IOException("Elige una escena distinta con un personaje inicial válido.");
+            return new Edit(line,Integer.toString(Integer.parseInt(target)));
+        }
         if(line.movement!=null){
             String pair=entered==null?"":entered.trim();
             if(pair.length()>32||!pair.matches("-?[0-9]{1,5} *, *-?[0-9]{1,5}"))
@@ -299,6 +342,13 @@ public final class StudioRomDialogue {
         public Edit plan(Line line,String entered)throws IOException{
             if(!lines.contains(line))throw new IOException("Este evento no pertenece a esta ROM.");
             return StudioRomDialogue.this.plan(line,entered,limit(line));
+        }
+        public List<Integer> sceneChoices(Line line){
+            if(!lines.contains(line)||!line.sceneJump())return List.of();
+            var list=new ArrayList<Integer>();
+            list.add(Integer.parseInt(line.original));
+            list.addAll(line.jump.candidates);
+            return List.copyOf(list);
         }
         public List<String> buttonChoices(Line line){
             if(!lines.contains(line)||!line.buttonBinding())return List.of();
@@ -379,6 +429,10 @@ public final class StudioRomDialogue {
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
+            if(line.sceneJump()){
+                rom[line.start]=(byte)(Integer.parseInt(replacement)-1);
+                return;
+            }
             if(line.movement!=null){
                 String[] delta=replacement.split(",",2);
                 int dx=Integer.parseInt(delta[0]),dy=Integer.parseInt(delta[1]);

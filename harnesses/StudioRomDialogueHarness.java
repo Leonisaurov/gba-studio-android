@@ -274,12 +274,68 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_MOVEMENT_VECTOR_ATOMIC_BPS_AND_IDENTITY_OK");
     }
 
+    private static void sceneJumpActions(Path work)throws Exception{
+        var project=GameProject.blank("Salto propio");
+        var from=project.getStartScene();
+        var oldScene=new GameScene("old","Vieja","#FF0000");
+        var newScene=new GameScene("new","Nueva","#00FF00");
+        var noHero=new GameScene("empty","Vacía","#0000FF");
+        var blocked=new GameScene("blocked","Bloqueada","#000000");
+        project.getScenes().addAll(java.util.List.of(oldScene,newScene,noHero,blocked));
+        for(var scene:java.util.List.of(oldScene,newScene,blocked))
+            scene.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+        var solid=GameTile.create("Muro");solid.setSolid(true);project.getTiles().add(solid);
+        blocked.setTileAt(4,4,1);
+        var go=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"B",oldScene.getId(),"");
+        go.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        from.getEvents().add(go);
+        from.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","OTRO"));
+        from.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.GO_TO_SCENE,"",oldScene.getId(),""));
+        var original=new GbaRomExporter().exportProject(project);
+        var input=Files.write(work.resolve("jump-origin.gba"),original);
+        var source=StudioRomTerrain.open(input.toFile()).inspectDialogues();
+        var jumps=source.lines().stream().filter(StudioRomDialogue.Line::sceneJump).toList();
+        require(jumps.size()==1&&jumps.get(0).original.equals("2"),"typed manual jump only, not automatic chain");
+        var jump=jumps.get(0);
+        var draft=source.draft();
+        require(draft.sceneChoices(jump).equals(java.util.List.of(2,3)),"empty/solid hero destinations and same scene are hidden");
+        for(String bad:new String[]{"0","1","2","4","5","9","3x"})
+            refuse(()->draft.plan(jump,bad),"only distinct live scene admitted");
+        draft.add(draft.plan(jump,"3"));
+        var text=source.lines().stream().filter(l->l.original.equals("OTRO")).findFirst().orElseThrow();
+        draft.add(draft.plan(text,"OTRA"));
+        var patch=work.resolve("jump.bps");
+        var output=work.resolve("jump-patched.gba");
+        var batch=draft.snapshot();
+        draft.undo();
+        require(draft.text(jump).equals("3")&&draft.text(text).equals("OTRO"),"text undo leaves the independent jump");
+        batch.export(patch.toFile());
+        BpsPatch.apply(input.toFile(),patch.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        byte[] expected=original.clone();
+        expected[row+5]=2;
+        expected[row+GbaRomExporter.EVENT_DATA_SIZE+19]='A';
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(input)),
+                "only intended scene byte and neighboring selected text changed");
+        var patched=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        require(patched.lines().stream().anyMatch(l->l.sceneJump()&&l.original.equals("3")),"reopen edited destination");
+        for(int altered:new int[]{row+2,row+5,row+22}){
+            byte[] malformed=original.clone();malformed[altered]=(byte)255;
+            Files.write(input,malformed);
+            require(StudioRomTerrain.open(input.toFile()).inspectDialogues().lines().stream().noneMatch(StudioRomDialogue.Line::sceneJump),
+                    "ambiguous mask, invalid scene or opaque suffix fails closed");
+        }
+        Files.delete(input);Files.delete(output);Files.delete(patch);
+        System.out.println("STUDIO_AUTHORED_MANUAL_SCENE_JUMP_SAFE_ENTRY_AND_EXACT_BPS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
         if(args.length>1&&(args[1].equals("tones-only")||args[1].equals("tone-pcm"))){
             toneActions(Path.of(args[0]),args[1].equals("tone-pcm"));return;
         }
         if(args.length>1&&args[1].equals("movement-native")){movementActions(Path.of(args[0]),true);return;}
-        if(args.length==1){movementActions(Path.of(args[0]),false);toneActions(Path.of(args[0]),false);}
+        if(args.length>1&&args[1].equals("jumps-only")){sceneJumpActions(Path.of(args[0]));return;}
+        if(args.length==1){sceneJumpActions(Path.of(args[0]));movementActions(Path.of(args[0]),false);toneActions(Path.of(args[0]),false);}
         choicePrompt(Path.of(args[0]));
         if(args.length>1&&args[1].equals("variables-only")){variableActions(Path.of(args[0]));return;}
         variableActions(Path.of(args[0]));
