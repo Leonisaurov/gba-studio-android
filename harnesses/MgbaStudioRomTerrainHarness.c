@@ -393,6 +393,18 @@ int main(int argc,char**argv){
         printf("STUDIO_SCENE_BACKGROUND_STOCK_MGBA_ONLY_BACKGROUND_PIXELS_OK %d\n",changed);
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"atlas")){
+        const color_t blue=mColorFrom555(31u<<10)&0xffffff;
+        const color_t magenta=mColorFrom555(31u|31u<<10)&0xffffff;
+        int changed=0;
+        for(int i=0;i<W*H;i++)if(one[i]!=two[i]){
+            if((one[i]&0xffffff)!=blue||(two[i]&0xffffff)!=magenta)return 17;
+            changed++;
+        }
+        if(changed!=1)return 18;
+        puts("STUDIO_ATLAS_STOCK_MGBA_ONE_CUSTOM_PIXEL_ONLY_OK");
+        return 0;
+    }
     int selective=argc==4&&!strcmp(argv[3],"selective");
     int left=W,top=H,right=-1,bottom=-1,count=0;
     color_t before=0,after=0;

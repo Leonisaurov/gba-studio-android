@@ -18,6 +18,10 @@ java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts"
 negative=0
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" background || negative=$?
 test "$negative" -eq 14
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/atlas.gba" atlas
+negative=0
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" atlas || negative=$?
+test "$negative" -eq 18
 rm -r "$w/artifacts"
 java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue"
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/replay.gba" dialogue

@@ -20,7 +20,7 @@ public final class StudioRomTerrainHarness {
         grass.setColor("#FF0000");road.setColor("#00FF00");rock.setColor("#0000FF");
         rock.setSpritePixels("0C1F"+"0".repeat(60));
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
-        a.setTileAt(2,4,1);a.setTileAt(3,4,1);
+        a.setTileAt(2,4,1);a.setTileAt(3,4,1);a.setTileAt(17,12,3);
         b.setTileAt(31,37,1);b.setTileAt(32,37,1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
         for(int[] xy:new int[][]{{8,8},{9,8},{9,9},{10,10},{11,10},{8,7},{10,9}})
             b.setTileAt(xy[0],xy[1],xy[0]==10&&xy[1]==9?2:1);
@@ -216,6 +216,38 @@ public final class StudioRomTerrainHarness {
         bgExpected[map+37*65+31]=bgExpected[map+37*65+32]=2;
         require(Arrays.equals(bgExpected,Files.readAllBytes(bgCombinedReplay)),"same reviewed BPS combines both tables");
         System.out.println("STUDIO_BACKGROUND_ONLY_AND_TERRAIN_COMBINED_EXACT_BPS_UNDO_OK");
+        var colors=terrain.newDraft();
+        require(!terrain.canRecolorTile(0)&&terrain.canRecolorTile(3),"atlas slot 12 only");
+        reject(()->colors.addAtlasColor(0,"#FF00FF"),"empty tile has no atlas record");
+        reject(()->colors.addAtlasColor(3,"#0000FA"),"same quantized blue");
+        reject(()->colors.addAtlasColor(3,"cyan"),"invalid color");
+        var previewAtlas=colors.rasterAtlasColor(scene,3,"#FF00FF");
+        require(previewAtlas.render()[rockPixel+1]==0xffff00ff
+                &&previewAtlas.render()[rockPixel+2]==drawn[rockPixel+2]
+                &&colors.count()==0&&!colors.canUndo(),"preview updates only slot 12, not adjacent palette pixels");
+        colors.addAtlasColor(3,"#FF00FF");
+        require(colors.raster(first).render()[12*8*240+17*8+1]==0xffff00ff
+                &&colors.tileSwatch(scene,3)[1]==0xffff00ff,"one color shared by separate scenes");
+        var atlasOnly=terrain.preparePatch(colors,null,null);
+        require(atlasOnly.cells==0&&atlasOnly.backgrounds==0&&atlasOnly.atlasColors==1,"review counts atlas explicitly");
+        colors.addBackground(scene,proposedBg);
+        var atlasAndBackground=terrain.preparePatch(colors,null,null);
+        require(atlasAndBackground.backgrounds==1&&atlasAndBackground.atlasColors==1
+                &&colors.undo()&&colors.undo()&&colors.count()==0,"two undo steps, frozen copies unaffected");
+        var atlasPatch=root.resolve("atlas.bps");var atlasReplay=root.resolve("atlas.gba");
+        atlasOnly.export(atlasPatch.toFile());
+        BpsPatch.apply(base.toFile(),atlasPatch.toFile(),atlasReplay.toFile());
+        byte[] atlasExpected=raw.clone();
+        // Magenta and blue differ only in the lower RGB555 byte.
+        atlasExpected[DATA+8+2*36]=31;
+        require(Arrays.equals(atlasExpected,Files.readAllBytes(atlasReplay))
+                &&Arrays.equals(raw,Files.readAllBytes(base)),"exact atlas word; physics, art nibbles, maps and events untouched");
+        atlasAndBackground.export(atlasPatch.toFile());
+        var mixedAtlas=root.resolve("atlas-combined.gba");
+        BpsPatch.apply(base.toFile(),atlasPatch.toFile(),mixedAtlas.toFile());
+        atlasExpected[head]=(byte)proposedWord;atlasExpected[head+1]=(byte)(proposedWord>>>8);
+        require(Arrays.equals(atlasExpected,Files.readAllBytes(mixedAtlas)),"atlas and scene background compose");
+        System.out.println("STUDIO_SHARED_ATLAS_CUSTOM_COLOR_EXACT_BPS_AND_UNDO_OK");
         var bounded=terrain.newDraft();
         var unit=TileRectangle.inside(30,20,2,4,2,4);
         for(int k=0;k<24;k++)bounded.add(first,unit,k%2==0?2:1);

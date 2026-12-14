@@ -316,7 +316,7 @@ public final class EditorActivity extends Activity {
         StudioRomPortals.Draft routes=portalDraft;
         try{
             var patch=terrain.preparePatch(map,text,routes);
-            boolean includesTerrain=patch.cells>0||patch.backgrounds>0;
+            boolean includesTerrain=patch.cells>0||patch.backgrounds>0||patch.atlasColors>0;
             int types=(includesTerrain?1:0)+(patch.lines>0?1:0)+(patch.portals>0?1:0);
             boolean own=from==StudioPatchKind.TERRAIN?includesTerrain:
                     from==StudioPatchKind.DIALOGUE?patch.lines>0:patch.portals>0;
@@ -327,6 +327,7 @@ public final class EditorActivity extends Activity {
             StringBuilder summary=new StringBuilder();
             if(patch.cells>0)summary.append(patch.cells).append(" casillas de terreno\n");
             if(patch.backgrounds>0)summary.append(patch.backgrounds).append(" fondos de escena\n");
+            if(patch.atlasColors>0)summary.append(patch.atlasColors).append(" colores compartidos del atlas\n");
             if(patch.lines>0)summary.append(patch.lines).append(" diálogos\n");
             if(patch.portals>0)summary.append(patch.portals).append(" destinos de portales\n");
             var details=patch.portalChanges();
@@ -557,6 +558,7 @@ public final class EditorActivity extends Activity {
         Button clear=new Button(this);clear.setText("Nueva selección");body.addView(clear);
         Button choose=new Button(this);choose.setText("Tile de destino");body.addView(choose);
         Button backdrop=new Button(this);backdrop.setText("Color de fondo");body.addView(backdrop);
+        Button recolor=new Button(this);recolor.setText("Recolorear tile de destino");recolor.setEnabled(false);body.addView(recolor);
         var matching=new android.widget.CheckBox(this);matching.setText("Solo el tile de la primera esquina");body.addView(matching);
         var contiguous=new android.widget.CheckBox(this);contiguous.setText("Solo casillas conectadas por lados");contiguous.setVisibility(View.GONE);body.addView(contiguous);
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
@@ -590,6 +592,7 @@ public final class EditorActivity extends Activity {
         Runnable refresh=()->{
             locate.setText(area[0]==null?"Portales de la escena":"Portales de la zona");
             save.setEnabled(false);
+            recolor.setEnabled(terrain.canRecolorTile(tile[0]));
             choose.setText(tile[0]==0?"Tile: vacío":"Tile: "+tile[0]);
             canvas.setRomAreaPreview(area[0]);
             if(area[0]==null){updateBackground.accept(draft.raster(scene));return;}
@@ -653,13 +656,19 @@ public final class EditorActivity extends Activity {
                 picker.dismiss();
             }).setNegativeButton("Volver",null).show();
         });
-        backdrop.setOnClickListener(v->{
+        View.OnClickListener editColor=v->{
             if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
+            final boolean atlas=v==recolor;
+            final int id=tile[0];
+            final int previous;
+            try{previous=atlas?draft.atlasArgb(id):draft.backgroundArgb(scene);}
+            catch(IOException denied){detail.setText(denied.getMessage());return;}
             EditText input=new EditText(this);
             input.setSingleLine(true);input.setHint("#RRGGBB");
-            input.setText(String.format(java.util.Locale.ROOT,"#%06X",draft.backgroundArgb(scene)&0xffffff));
+            input.setText(String.format(java.util.Locale.ROOT,"#%06X",previous&0xffffff));
             input.setSelectAllOnFocus(true);
-            AlertDialog color=new AlertDialog.Builder(this).setTitle("Color de fondo (RGB)")
+            AlertDialog color=new AlertDialog.Builder(this).setTitle(atlas?"Color del tile "+id+" (RGB)":"Color de fondo (RGB)")
+                    .setMessage(atlas?"Cambia los píxeles personalizados del tile en todas las escenas.":null)
                     .setView(input).setNegativeButton("Cancelar",null)
                     .setPositiveButton("Añadir al borrador",null).create();
             color.setOnDismissListener(d->{if(panel.isShowing()&&terrainDraft==draft)refresh.run();});
@@ -667,20 +676,23 @@ public final class EditorActivity extends Activity {
             color.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
                 if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft){color.dismiss();return;}
                 try{
-                    draft.addBackground(scene,input.getText().toString());
-                    color.dismiss();detail.setText("Color de fondo añadido · "+draft.count()+" cambios en el borrador.");
+                    if(atlas)draft.addAtlasColor(id,input.getText().toString());
+                    else draft.addBackground(scene,input.getText().toString());
+                    color.dismiss();detail.setText("Color añadido · "+draft.count()+" cambios en el borrador.");
                 }catch(IOException denied){input.setError(denied.getMessage());}
             });
             input.addTextChangedListener(new android.text.TextWatcher(){
                 @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
                 @Override public void onTextChanged(CharSequence s,int start,int before,int count){
                     if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
-                    try{updateBackground.accept(draft.rasterBackground(scene,s.toString()));}
+                    try{updateBackground.accept(atlas?draft.rasterAtlasColor(scene,id,s.toString())
+                            :draft.rasterBackground(scene,s.toString()));}
                     catch(IOException denied){updateBackground.accept(draft.raster(scene));}
                 }
                 @Override public void afterTextChanged(android.text.Editable e){}
             });
-        });
+        };
+        backdrop.setOnClickListener(editColor);recolor.setOnClickListener(editColor);
         save.setOnClickListener(v->{
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
             try{
