@@ -34,6 +34,16 @@ public final class FireRedMapCatalog {
         }
     }
 
+    /** The destination's own exit may be dynamic: retain every landing slot. */
+    static final class WarpCell {
+        final int x, y;
+        final RomMapEventIndex.Location location;
+
+        WarpCell(int x, int y, RomMapEventIndex.Location location) {
+            this.x = x; this.y = y; this.location = location;
+        }
+    }
+
     static final class EventSpan {
         private static final String[] NAMES = {"Objetos", "Accesos", "Disparadores", "Eventos de fondo"};
         final int kind, stride;
@@ -59,11 +69,13 @@ public final class FireRedMapCatalog {
         final long layoutRecord, gridStart, gridEnd, primaryTileset, secondaryTileset;
         final Object catalogIdentity;
         final List<StaticWarp> staticWarps;
+        final List<WarpCell> warpCells;
         final List<EventSpan> eventSpans;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
                       boolean mapScripts, List<Link> links, long anchor, long layoutRecord, long gridStart,
                       long primaryTileset, long secondaryTileset,
-                      Object catalogIdentity, List<StaticWarp> staticWarps, List<EventSpan> eventSpans) {
+                      Object catalogIdentity, List<StaticWarp> staticWarps,
+                      List<WarpCell> warpCells, List<EventSpan> eventSpans) {
             this.group = group; this.map = map; this.width = width; this.height = height;
             this.layoutId = layoutId;
             this.objects = counts[0]; this.warps = counts[1];
@@ -77,6 +89,7 @@ public final class FireRedMapCatalog {
             this.secondaryTileset = secondaryTileset;
             this.catalogIdentity = catalogIdentity;
             this.staticWarps = Collections.unmodifiableList(staticWarps);
+            this.warpCells = List.copyOf(warpCells);
             this.eventSpans = Collections.unmodifiableList(eventSpans);
         }
         public String label() { return "Mapa " + group + " · " + map + " (" + width + " × " + height + ")"; }
@@ -191,6 +204,7 @@ public final class FireRedMapCatalog {
         if (scripts != 0) range(file, scripts, 1, 1); // No script decoding or execution.
         int[] eventCounts = new int[4];
         List<StaticWarp> staticWarps = new ArrayList<>();
+        List<WarpCell> warpCells = new ArrayList<>();
         List<EventSpan> eventSpans = new ArrayList<>();
         long events = u32(header, 4);
         if (events != 0) {
@@ -209,9 +223,15 @@ public final class FireRedMapCatalog {
                 for (int slot = 0, at = 0; slot < eventCounts[1]; slot++, at += 8) {
                     int x = (short)u16(warps, at), y = (short)u16(warps, at + 2);
                     int g = u8(warps, at + 7), m = u8(warps, at + 6), target = u8(warps, at + 5);
-                    if (!validId(g, m, limits) || g == 255 || m == 255 || target == 255
-                            || x < 0 || x >= w || y < 0 || y >= h) continue;
-                    if (u16(read(file, grid + 2 * (y * w + x), 2, 2), 0) == 0x03ff) continue;
+                    RomMapEventIndex.Location location;
+                    if (x < 0 || x >= w || y < 0 || y >= h)
+                        location = RomMapEventIndex.Location.OUTSIDE_LAYOUT;
+                    else if (u16(read(file, grid + 2 * (y * w + x), 2, 2), 0) == 0x03ff)
+                        location = RomMapEventIndex.Location.UNDEFINED_CELL;
+                    else location = RomMapEventIndex.Location.DEFINED_CELL;
+                    warpCells.add(new WarpCell(x, y, location));
+                    if (location != RomMapEventIndex.Location.DEFINED_CELL
+                            || !validId(g, m, limits) || g == 255 || m == 255 || target == 255) continue;
                     staticWarps.add(new StaticWarp(slot, x, y, g, m, target));
                 }
             }
@@ -233,7 +253,7 @@ public final class FireRedMapCatalog {
             }
         }
         return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, scripts != 0,
-                links, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, eventSpans);
+                links, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, warpCells, eventSpans);
     }
 
     private static boolean validId(int group, int map, int[] limits) {

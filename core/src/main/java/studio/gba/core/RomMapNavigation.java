@@ -195,7 +195,7 @@ public final class RomMapNavigation {
 
     public static final class Warp {
         public final FireRedMapCatalog.Entry target;
-        public final int x, y, slot;
+        public final int x, y, slot, targetX, targetY;
         private final Object origin;
 
         private Warp(RomMapNavigation origin, FireRedMapCatalog.Entry target, RomMapView.Overlay source) {
@@ -204,10 +204,13 @@ public final class RomMapNavigation {
             x = source.x;
             y = source.y;
             slot = source.destinationWarpId;
+            var landing = target.warpCells.get(slot);
+            targetX = landing.x; targetY = landing.y;
         }
 
         public String label() {
-            return "Casilla " + x + ", " + y + " → " + target.label() + " · Acceso #" + slot;
+            return "Casilla " + x + ", " + y + " → " + target.label() + " · Acceso #" + slot
+                    + " (" + targetX + ", " + targetY + ")";
         }
     }
 
@@ -390,7 +393,7 @@ public final class RomMapNavigation {
 
     /**
      * A confirmed source cell and an indexed target/slot make a static reference.
-     * The landing itself is checked separately, against the opened destination.
+     * The indexed landing must be defined and is checked again when opening the destination.
      */
     public List<Warp> warps(FireRedMapCatalog.MapView source) {
         return warps(source.entry, source.structure);
@@ -403,16 +406,22 @@ public final class RomMapNavigation {
         return Collections.unmodifiableList(results);
     }
 
-    public enum WarpStatus { SOURCE_UNCONFIRMED, DYNAMIC, INVALID_RECORD, MAP_NOT_INDEXED, SLOT_NOT_INDEXED, INDEXED }
+    public enum WarpStatus {
+        SOURCE_UNCONFIRMED, DYNAMIC, INVALID_RECORD, MAP_NOT_INDEXED, SLOT_NOT_INDEXED,
+        LANDING_OUTSIDE, LANDING_UNDEFINED, INDEXED
+    }
 
     public static final class OutgoingWarp {
         public final int sourceSlot, x, y;
         public final WarpStatus status;
         private final RomMapView.Overlay overlay;
         private final Warp reference;
+        private final FireRedMapCatalog.WarpCell landing;
 
-        private OutgoingWarp(int sourceSlot, RomMapView.Overlay overlay, WarpStatus status, Warp reference) {
-            this.sourceSlot = sourceSlot; this.overlay = overlay; this.status = status; this.reference = reference;
+        private OutgoingWarp(int sourceSlot, RomMapView.Overlay overlay, WarpStatus status, Warp reference,
+                             FireRedMapCatalog.WarpCell landing) {
+            this.sourceSlot = sourceSlot; this.overlay = overlay; this.status = status;
+            this.reference = reference; this.landing = landing;
             x = overlay.x; y = overlay.y;
         }
 
@@ -429,8 +438,14 @@ public final class RomMapNavigation {
                         + overlay.destinationMapNumber + " fuera del catálogo";
                 case SLOT_NOT_INDEXED: return source + " · Acceso #" + overlay.destinationWarpId
                         + " no registrado en el mapa " + overlay.destinationMapGroup + " · " + overlay.destinationMapNumber;
+                case LANDING_OUTSIDE:
+                case LANDING_UNDEFINED:
+                    return source + " → Mapa " + overlay.destinationMapGroup + " · " + overlay.destinationMapNumber
+                            + " · Acceso #" + overlay.destinationWarpId + " (" + landing.x + ", " + landing.y + ")"
+                            + (status == WarpStatus.LANDING_OUTSIDE ? " · Fuera del trazado" : " · Terreno no definido");
                 case INDEXED: return source + " → " + reference.target.label() + " · Acceso #" + reference.slot
-                        + "\nLa casilla de llegada se verifica al abrir el destino.";
+                        + " (" + landing.x + ", " + landing.y + ")"
+                        + "\nUbicación del catálogo; no confirma tránsito en el juego.";
                 default: return source + " · Registro de destino incompleto o inválido";
             }
         }
@@ -450,6 +465,7 @@ public final class RomMapNavigation {
             Integer group = overlay.destinationMapGroup, map = overlay.destinationMapNumber, slot = overlay.destinationWarpId;
             WarpStatus status;
             Warp reference = null;
+            FireRedMapCatalog.WarpCell landing = null;
             if (placed.location != RomMapEventIndex.Location.DEFINED_CELL) status = WarpStatus.SOURCE_UNCONFIRMED;
             else if (group == null || map == null || slot == null || (group & ~255) != 0
                     || (map & ~255) != 0 || (slot & ~255) != 0) status = WarpStatus.INVALID_RECORD;
@@ -457,13 +473,21 @@ public final class RomMapNavigation {
             else {
                 var target = catalog.get(id(group, map));
                 if (target == null) status = WarpStatus.MAP_NOT_INDEXED;
-                else if (slot >= target.warps) status = WarpStatus.SLOT_NOT_INDEXED;
+                else if (slot >= target.warpCells.size()) status = WarpStatus.SLOT_NOT_INDEXED;
                 else {
-                    status = WarpStatus.INDEXED;
-                    reference = new Warp(this, target, overlay);
+                    landing = target.warpCells.get(slot);
+                    switch (landing.location) {
+                        case OUTSIDE_LAYOUT: status = WarpStatus.LANDING_OUTSIDE; break;
+                        case UNDEFINED_CELL: status = WarpStatus.LANDING_UNDEFINED; break;
+                        case DEFINED_CELL:
+                            status = WarpStatus.INDEXED;
+                            reference = new Warp(this, target, overlay);
+                            break;
+                        default: status = WarpStatus.INVALID_RECORD;
+                    }
                 }
             }
-            results.add(new OutgoingWarp(results.size(), overlay, status, reference));
+            results.add(new OutgoingWarp(results.size(), overlay, status, reference, landing));
         }
         return Collections.unmodifiableList(results);
     }
@@ -502,7 +526,10 @@ public final class RomMapNavigation {
         for (var source : catalog.values()) for (var warp : source.staticWarps) {
             if (warp.group == current.group && warp.map == current.map && warp.targetSlot < landings.size()) {
                 var landing = landings.get(warp.targetSlot);
-                if (landing != null) result.add(new IncomingWarp(source, warp, landing));
+                var indexed = current.warpCells.get(warp.targetSlot);
+                if (landing != null && indexed.location == RomMapEventIndex.Location.DEFINED_CELL
+                        && indexed.x == landing.x && indexed.y == landing.y)
+                    result.add(new IncomingWarp(source, warp, landing));
             }
         }
         result.sort(java.util.Comparator.comparingInt((IncomingWarp row) -> row.source.group)
@@ -548,7 +575,7 @@ public final class RomMapNavigation {
             var overlay = placed.overlay;
             if (overlay.kind != RomMapView.OverlayKind.WARP) continue;
             if (slot++ == warp.slot) return placed.location == RomMapEventIndex.Location.DEFINED_CELL
-                    ? new Arrival(warp.slot, structure, overlay) : null;
+                    && overlay.x == warp.targetX && overlay.y == warp.targetY ? new Arrival(warp.slot, structure, overlay) : null;
         }
         return null;
     }

@@ -531,8 +531,11 @@ public final class FireRedMapCatalogHarness {
                 RomMapNavigation.WarpStatus.SLOT_NOT_INDEXED,RomMapNavigation.WarpStatus.SOURCE_UNCONFIRMED,
                 RomMapNavigation.WarpStatus.MAP_NOT_INDEXED,S)),"all source slots retain distinct diagnostic reasons");
         for(int i=0;i<reported.size();i++)check(reported.get(i).sourceSlot==i,"source slot identity");
-        check(reported.get(0).label().contains("se verifica al abrir")&&reported.get(1).label().contains("dinámico"),
-                "indexed reference does not claim a confirmed landing");
+        check(reported.get(0).label().contains("Acceso #1 (3, 2)")
+                &&reported.get(0).label().contains("no confirma tránsito")
+                &&reported.get(1).label().contains("dinámico"),
+                "catalog locates exact landing even when that record's own exit is dynamic");
+        check(reported.get(5).label().contains("Acceso #0 (1, 2)"),"same-map table resolves its own recorded slot");
         var filtered=TileRectangle.inside(source.width,source.height,1,2,1,2);
         check(reported.stream().filter(row->row.inside(filtered)).count()==2,"stacked output retained at one cell");
         check(from.outgoingWarps(catalog.get(2),opened).isEmpty(),"report belongs to active source map");
@@ -576,13 +579,30 @@ public final class FireRedMapCatalogHarness {
         var self=choices.get(1);
         check(from.follow(self)==from&&from.back()==null&&from.arrival(self,catalog.get(1),source).cell.x==1,
             "same-map arrival focuses without growing history");
-        writeWarp(b,targetRows+8,6,2,255,255,255);
+        writeWarp(b,targetRows+8,2,2,255,255,255);
         Files.write(p.toPath(),b.array());
+        check(visit.arrival(outbound,catalog.get(2),decode(p,TWO))==null,
+            "a stale reference cannot silently land on different in-bounds coordinates");
+        check(visit.incomingWarps(catalog.get(2),decode(p,TWO)).isEmpty(),
+            "stale coordinates cannot count as a confirmed incoming reference");
+        writeWarp(b,targetRows+8,6,2,255,255,255);
+        var outsideCatalog=read(p,b);
+        var outsideNav=RomMapNavigation.start(outsideCatalog,outsideCatalog.get(1));
+        var outsideRow=outsideNav.outgoingWarps(outsideCatalog.get(1),decode(p,ONE)).get(0);
+        check(outsideRow.status==RomMapNavigation.WarpStatus.LANDING_OUTSIDE
+                &&outsideRow.label().contains("Acceso #1 (6, 2)")&&outsideNav.warps(outsideCatalog.get(1),source).size()==1,
+            "indexed outside destination remains diagnostic only; same-map reference is unaffected");
         check(visit.arrival(outbound,catalog.get(2),decode(p,TWO))==null,
             "an out-of-layout landing is not navigable after verification");
         writeWarp(b,targetRows+8,3,2,255,255,255);
         b.putShort(0x600+2*(2*4+3),(short)0x03ff);
-        Files.write(p.toPath(),b.array());
+        var undefinedCatalog=read(p,b);
+        var undefinedNav=RomMapNavigation.start(undefinedCatalog,undefinedCatalog.get(1));
+        var undefinedRow=undefinedNav.outgoingWarps(undefinedCatalog.get(1),decode(p,ONE)).get(0);
+        check(undefinedRow.status==RomMapNavigation.WarpStatus.LANDING_UNDEFINED
+                &&undefinedRow.label().contains("Acceso #1 (3, 2)")&&undefinedNav.warps(undefinedCatalog.get(1),source).size()==1,
+            "indexed void destination cannot appear in navigation choices");
+        System.out.println("STUDIO_CATALOG_LANDING_EXACT_DYNAMIC_STACKED_OUTSIDE_VOID_STALE_READONLY_OK");
         check(visit.arrival(outbound,catalog.get(2),decode(p,TWO))==null,
             "an undefined destination cell is not navigable");
         check(visit.incomingWarps(catalog.get(2),decode(p,TWO)).isEmpty(),"undefined arrival does not count");
