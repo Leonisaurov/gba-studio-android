@@ -37,6 +37,20 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
     return 1;
 }
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"variables")){
+        if(!render(argv[1],one,0,NULL)||!render(argv[2],two,0,NULL))return 14;
+        static const unsigned letterO[]={2,5,5,5,2}, letterK[]={5,5,6,5,5};
+        color_t fg=two[120*W+18], bg=two[120*W+14];
+        if(fg==bg)return 15;
+        for(int row=0;row<5;row++)for(int col=0;col<3;col++){
+            const unsigned mask=1u<<(2-col);
+            if(two[(120+row)*W+14+col]!=((letterO[row]&mask)?fg:bg)
+                    ||two[(120+row)*W+18+col]!=((letterK[row]&mask)?fg:bg))return 16;
+        }
+        if(one[120*W+15]==fg||one[120*W+18]==fg)return 17;
+        puts("STUDIO_AUTHORED_VARIABLE_PATCH_CHANGES_CONDITIONAL_RUNTIME_DIALOGUE_OK");
+        return 0;
+    }
     if(argc==4&&!strcmp(argv[3],"portal-moved")){
         color_t base=0,patched=0;
         const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;

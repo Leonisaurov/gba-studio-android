@@ -11,7 +11,7 @@ import java.util.Locale;
 
 /** Inspect supported dialogue fields in a ROM already admitted by Studio's exact visual runtime. */
 public final class StudioRomDialogue {
-    private static final int DISPLAY_CHARS=63;
+    private static final int DISPLAY_CHARS=63, EMPTY_KEY=0x811c9dc5;
     private static final List<String> BUTTONS=List.of("A","B","SELECT","START","RIGHT","LEFT","UP","DOWN");
     private final StudioRomTerrain terrain;
     private final File base;
@@ -27,17 +27,18 @@ public final class StudioRomDialogue {
         private final int start;
         private final Choice choice;
         private final int field;
-        public final String conditionOperator;
+        public final String conditionOperator,variableAction;
         private final int availableButtons;
-        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons){
+        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;
         }
+        public boolean signedNumber(){return conditionOperator!=null||variableAction!=null;}
         public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     private static final class Choice {
@@ -68,9 +69,24 @@ public final class StudioRomDialogue {
             for(int e=0;e<count;e++){
                 int at=scene+GbaRomExporter.EVENTS_OFFSET+e*GbaRomExporter.EVENT_DATA_SIZE;
                 int trigger=rom[at]&255,condition=u16(rom,at+6),action=rom[at+1]&255;
+                if(trigger>=triggers.length||condition>=conditions.length)continue;
+                int tail=at+GbaRomExporter.EVENT_DATA_SIZE;
+                if(action==GameEvent.Action.SET_VARIABLE.ordinal()||action==GameEvent.Action.ADD_VARIABLE.ordinal()){
+                    int data=at+16+(conditions[condition].comparesVariable()?2:0);
+                    int key=condition==GameEvent.Condition.NONE.ordinal()?u32(rom,at+12):u32(rom,data);
+                    int padding=condition==GameEvent.Condition.NONE.ordinal()?at+16:data+4;
+                    if(u16(rom,at+10)==0&&key!=0&&key!=EMPTY_KEY
+                            &&(condition==GameEvent.Condition.NONE.ordinal()||u32(rom,at+12)!=EMPTY_KEY)
+                            &&(trigger!=GameEvent.Trigger.BUTTON.ordinal()||(rom[at+2]&255)!=0)
+                            &&allZero(rom,padding,tail)){
+                        String operation=action==GameEvent.Action.SET_VARIABLE.ordinal()?"Asignar variable":"Sumar a variable";
+                        bindings.add(new Line(s,e,at+8,Integer.toString((short)u16(rom,at+8)),triggers[trigger],
+                                6,null,0,null,-1,operation));
+                    }
+                    continue;
+                }
                 boolean choice=action==GameEvent.Action.SHOW_CHOICES.ordinal();
-                if((!choice&&action!=GameEvent.Action.SHOW_TEXT.ordinal())
-                        ||trigger>=triggers.length||condition>=conditions.length)continue;
+                if(!choice&&action!=GameEvent.Action.SHOW_TEXT.ordinal())continue;
                 int prefix=(conditions[condition].comparesVariable()?2:0)
                         +(choice&&condition!=GameEvent.Condition.NONE.ordinal()?4:0);
                 int start=at+16+prefix;
@@ -94,15 +110,13 @@ public final class StudioRomDialogue {
                     }
                     if(!complete||pos-start>64-prefix)continue;
                 }
-                boolean onlyText=true;
-                for(int i=pos;i<end;i++)if(rom[i]!=0){onlyText=false;break;}
-                if(!onlyText)continue;
-                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0,null,-1));
+                if(!allZero(rom,pos,end))continue;
+                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0,null,-1,null));
                 else{
                     var menu=new Choice(start,64-prefix,fields);
                     for(int i=0;i<fields.length;i++)
                         lines.add(new Line(s,e,start,fields[i],triggers[trigger],
-                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i,null,-1));
+                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i,null,-1,null));
                 }
                 String comparison=switch(conditions[condition]){
                     case VARIABLE_EQUALS -> "=";
@@ -114,7 +128,7 @@ public final class StudioRomDialogue {
                     default -> null;
                 };
                 if(comparison!=null)lines.add(new Line(s,e,at+16,
-                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison,-1));
+                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison,-1,null));
                 int button=rom[at+2]&255;
                 if(trigger==GameEvent.Trigger.BUTTON.ordinal()&&Integer.bitCount(button)==1){
                     int occupied=0;
@@ -124,7 +138,7 @@ public final class StudioRomDialogue {
                     }
                     int alternatives=255&~(occupied|button);
                     if(alternatives!=0)bindings.add(new Line(s,e,at+2,BUTTONS.get(Integer.numberOfTrailingZeros(button)),
-                            triggers[trigger],0,null,0,null,alternatives));
+                            triggers[trigger],0,null,0,null,alternatives,null));
                 }
             }
         }
@@ -137,6 +151,11 @@ public final class StudioRomDialogue {
             if(rom[i]<32||rom[i]>126)return -1;
         }
         return -1;
+    }
+
+    private static boolean allZero(byte[] rom,int start,int end){
+        for(int i=start;i<end;i++)if(rom[i]!=0)return false;
+        return true;
     }
 
     public List<Line> lines(){return lines;}
@@ -153,7 +172,7 @@ public final class StudioRomDialogue {
                 throw new IOException("Elige otro botón libre en esta escena.");
             return new Edit(line,entered);
         }
-        if(line.conditionOperator!=null){
+        if(line.signedNumber()){
             String number=entered==null?"":entered.trim();
             if(!number.matches("-?[0-9]{1,5}"))
                 throw new IOException("Escribe un entero entre -32768 y 32767.");
@@ -282,7 +301,7 @@ public final class StudioRomDialogue {
                 rom[line.start]=(byte)(1<<BUTTONS.indexOf(replacement));
                 return;
             }
-            if(line.conditionOperator!=null){
+            if(line.signedNumber()){
                 int threshold=Integer.parseInt(replacement);
                 rom[line.start]=(byte)threshold;
                 rom[line.start+1]=(byte)(threshold>>>8);
@@ -293,5 +312,6 @@ public final class StudioRomDialogue {
             System.arraycopy(text,0,rom,line.start,text.length);
         }
     }
+    private static int u32(byte[] a,int i){return u16(a,i)|(u16(a,i+2)<<16);}
     private static int u16(byte[] a,int i){return (a[i]&255)|(a[i+1]&255)<<8;}
 }

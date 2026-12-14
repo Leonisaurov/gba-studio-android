@@ -124,8 +124,58 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_CHOICE_PROMPT_SHORT_LONG_EXACT_BPS_PRESERVES_OPTIONS_OK");
     }
 
+    private static void variableActions(Path work)throws Exception{
+        var project=GameProject.blank("Variables propias");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,"","-3","","gate"));
+        var inc=new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.ADD_VARIABLE,"","1","","gate");
+        inc.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"gate",-4);
+        scene.getEvents().add(inc);
+        var success=new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SHOW_TEXT,"","","OK");
+        success.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"gate",0);
+        scene.getEvents().add(success);
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("variable-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var values=source.lines().stream().filter(line->line.variableAction!=null).toList();
+        require(values.size()==2&&values.get(0).original.equals("-3")&&values.get(1).original.equals("1"),
+                "standalone assignment and conditional addition expose signed values");
+        var set=values.get(0);
+        var add=values.get(1);
+        var draft=source.draft();
+        for(String bad:new String[]{"32768","-32769","0.0","FIRST"})
+            refuse(()->draft.plan(set,bad),"signed family bound");
+        draft.add(draft.plan(set,"5"));
+        draft.add(draft.plan(add,"-5"));
+        var patch=work.resolve("variable.bps");
+        var output=work.resolve("variable-patched.gba");
+        var batch=draft.snapshot();
+        draft.undo();
+        require(draft.text(set).equals("5")&&draft.text(add).equals("1"),"history preserves other variable action");
+        batch.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        int next=row+GbaRomExporter.EVENT_DATA_SIZE;
+        byte[] expected=original.clone();
+        expected[row+8]=5; expected[row+9]=0;
+        expected[next+8]=(byte)251; expected[next+9]=(byte)255;
+        require(Arrays.equals(expected,Files.readAllBytes(output)),"only assignment and addition operands changed");
+        require(Arrays.equals(original,Files.readAllBytes(base)),"immutable source");
+        var malformed=original.clone();malformed[next+25]=1;
+        var rejected=Files.write(work.resolve("variable-malformed.gba"),malformed);
+        var again=StudioRomTerrain.open(rejected.toFile()).inspectDialogues();
+        require(again.lines().stream().filter(line->line.variableAction!=null).count()==1,
+                "unexpected payload suppresses only ambiguous action");
+        Files.delete(rejected);Files.delete(patch);
+        System.out.println("STUDIO_AUTHORED_VARIABLE_OPERANDS_SET_ADD_CONDITION_EXACT_BPS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
         choicePrompt(Path.of(args[0]));
+        if(args.length>1&&args[1].equals("variables-only")){variableActions(Path.of(args[0]));return;}
+        variableActions(Path.of(args[0]));
+        Files.delete(Path.of(args[0],"variable-origin.gba"));
+        Files.delete(Path.of(args[0],"variable-patched.gba"));
         var project=GameProject.blank("Dialogo propio");
         var room=project.getStartScene();
         room.setMapSize(30,20);

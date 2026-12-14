@@ -123,7 +123,7 @@ public final class EditorActivity extends Activity {
         mapCatalog.setOnClickListener(v->showMapCatalog());
         studioMaps=new Button(this); studioMaps.setText("Editar terreno de Studio"); panel.addView(studioMaps);
         studioMaps.setOnClickListener(v->chooseStudioTerrain());
-        studioDialogues=new Button(this);studioDialogues.setText("Editar diálogos de Studio");panel.addView(studioDialogues);
+        studioDialogues=new Button(this);studioDialogues.setText("Diálogos y variables de Studio");panel.addView(studioDialogues);
         studioDialogues.setOnClickListener(v->chooseStudioDialogue());
         open.setOnClickListener(v->select(Intent.ACTION_OPEN_DOCUMENT,OPEN));
         export.setOnClickListener(v->makePatch());
@@ -674,7 +674,7 @@ public final class EditorActivity extends Activity {
                     controls(false);
                     var lines=source.lines();
                     if(lines.isEmpty()){
-                        status.setText("No se reconocieron diálogos simples editables en esta ROM.");
+                        status.setText("No se reconocieron diálogos o variables editables en esta ROM.");
                         return;
                     }
                     dialogueTerrain=terrain;dialogueSource=source;dialogueDraft=source.draft();
@@ -696,7 +696,7 @@ public final class EditorActivity extends Activity {
             String current=draft.text(line);
             labels[i]=current.equals(line.original)?line.label():line.label()+" → "+current;
         }
-        var panel=new AlertDialog.Builder(this).setTitle("Diálogos · "+draft.count()+" cambios")
+        var panel=new AlertDialog.Builder(this).setTitle("Diálogos y variables · "+draft.count()+" cambios")
                 .setItems(labels,(d,i)->editStudioDialogue(terrain,source,draft,lines.get(i)))
                 .setNegativeButton("Cerrar",null)
                 .setNeutralButton("Deshacer",(d,n)->{draft.undo();showStudioDialogues(terrain,source,draft);})
@@ -739,16 +739,18 @@ public final class EditorActivity extends Activity {
         if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
-        if(line.conditionOperator!=null)
+        if(line.variableAction!=null)
+            body.addView(text(line.variableAction+" · entero de -32768 a 32767. Se conserva la variable y el disparador.",14));
+        else if(line.conditionOperator!=null)
             body.addView(text("Variable "+line.conditionOperator+" valor · entero de -32768 a 32767. No cambia la variable ni el operador.",14));
         else body.addView(text("Hasta "+draft.limit(line)+" letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
         if(line.choicePrompt()||line.optionNumber()>0)
             body.addView(text("El encabezado y las opciones comparten espacio. Solo cambia este texto.",14));
         EditText input=new EditText(this);
         input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
-        if(line.conditionOperator!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-        input.setText(draft.text(line));input.setContentDescription(line.conditionOperator==null?"Nuevo texto del diálogo":"Nuevo valor de condición");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.conditionOperator!=null?"Editar condición":line.choicePrompt()?"Editar encabezado":line.optionNumber()>0?"Editar opción "+line.optionNumber():"Editar diálogo").setView(body)
+        if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+        input.setText(draft.text(line));input.setContentDescription(line.signedNumber()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":line.choicePrompt()?"Editar encabezado":line.optionNumber()>0?"Editar opción "+line.optionNumber():"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
@@ -762,8 +764,9 @@ public final class EditorActivity extends Activity {
             if(!terrainCurrent(terrain)||!editor.isShowing())return;
             try{
                 StudioRomDialogue.Edit edit=draft.plan(line,input.getText().toString());
-                new AlertDialog.Builder(this).setTitle(line.conditionOperator==null?"Así se verá el texto":"Condición propuesta")
-                        .setMessage(line.conditionOperator==null?edit.replacement:"Variable "+line.conditionOperator+" "+edit.replacement)
+                new AlertDialog.Builder(this).setTitle(line.signedNumber()?"Valor propuesto":"Así se verá el texto")
+                        .setMessage(line.variableAction!=null?line.variableAction+": "+edit.replacement
+                                :line.conditionOperator==null?edit.replacement:"Variable "+line.conditionOperator+" "+edit.replacement)
                         .setNegativeButton("Volver",null)
                         .setPositiveButton("Añadir al borrador",(p,n)->{
                             if(!terrainCurrent(terrain)||!editor.isShowing())return;
