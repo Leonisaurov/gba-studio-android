@@ -43,9 +43,15 @@ public final class StudioRomDialogue {
         public final String conditionOperator,variableAction;
         private final int availableButtons;
         public final ToneField tone;
+        public final Movement movement;
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction,ToneField tone){
+            this(scene,event,start,original,trigger,maxChars,choice,field,conditionOperator,availableButtons,
+                    variableAction,tone,null);
+        }
+        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,
+                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;
         }
         public boolean numeric(){return signedNumber()||tone!=null;}
         public boolean signedNumber(){return conditionOperator!=null||variableAction!=null;}
@@ -53,8 +59,10 @@ public final class StudioRomDialogue {
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
+
+    public record Movement(int object,int maxX,int maxY) {}
 
     private static final class Choice {
         final int start,capacity;
@@ -86,6 +94,23 @@ public final class StudioRomDialogue {
                 int trigger=rom[at]&255,condition=u16(rom,at+6),action=rom[at+1]&255;
                 if(trigger>=triggers.length||condition>=conditions.length)continue;
                 int tail=at+GbaRomExporter.EVENT_DATA_SIZE;
+                if(action==GameEvent.Action.MOVE_OBJECT.ordinal()){
+                    int target=rom[at+4]&255, objects=u16(rom,scene+2);
+                    int dx=(short)u16(rom,at+8),dy=(short)u16(rom,at+10);
+                    int maxX=u16(rom,scene+8)*GameScene.TILE_SIZE;
+                    int maxY=u16(rom,scene+10)*GameScene.TILE_SIZE;
+                    int targetAt=scene+GbaRomExporter.SCENE_HEADER_SIZE+target*GbaRomExporter.OBJECT_SIZE;
+                    if(target<objects&&u16(rom,targetAt+10)<GameObject.Kind.values().length
+                            &&u16(rom,targetAt+4)>0&&u16(rom,targetAt+6)>0
+                            &&Math.abs(dx)<=maxX&&Math.abs(dy)<=maxY
+                            &&(trigger!=GameEvent.Trigger.BUTTON.ordinal()||(rom[at+2]&255)!=0)
+                            &&(trigger!=GameEvent.Trigger.INTERACT.ordinal()||(rom[at+3]&255)==255||(rom[at+3]&255)<objects)
+                            &&allZero(rom,at+16+(conditions[condition].comparesVariable()?2:0),tail)){
+                        bindings.add(new Line(s,e,at+8,dx+","+dy,triggers[trigger],13,null,0,null,-1,null,null,
+                                new Movement(target,maxX,maxY)));
+                    }
+                    continue;
+                }
                 if(action==GameEvent.Action.PLAY_TONE.ordinal()){
                     int reg=u16(rom,at+8), duration=u16(rom,at+10);
                     int hz=nominalToneHz(reg);
@@ -199,6 +224,18 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.movement!=null){
+            String pair=entered==null?"":entered.trim();
+            if(pair.length()>32||!pair.matches("-?[0-9]{1,5} *, *-?[0-9]{1,5}"))
+                throw new IOException("Escribe los dos valores enteros X, Y separados por una coma.");
+            String[] parts=pair.split(",",2);
+            int dx=Integer.parseInt(parts[0].trim()),dy=Integer.parseInt(parts[1].trim());
+            if(Math.abs(dx)>line.movement.maxX||Math.abs(dy)>line.movement.maxY)
+                throw new IOException("El desplazamiento supera el tamaño de la escena.");
+            String value=dx+","+dy;
+            if(value.equals(line.original))throw new IOException("El desplazamiento no cambió.");
+            return new Edit(line,value);
+        }
         if(line.buttonBinding()){
             int button=entered==null?-1:BUTTONS.indexOf(entered);
             if(button<0||(line.availableButtons&(1<<button))==0)
@@ -342,6 +379,15 @@ public final class StudioRomDialogue {
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
+            if(line.movement!=null){
+                String[] delta=replacement.split(",",2);
+                int dx=Integer.parseInt(delta[0]),dy=Integer.parseInt(delta[1]);
+                rom[line.start]=(byte)dx;
+                rom[line.start+1]=(byte)(dx>>>8);
+                rom[line.start+2]=(byte)dy;
+                rom[line.start+3]=(byte)(dy>>>8);
+                return;
+            }
             if(line.buttonBinding()){
                 rom[line.start]=(byte)(1<<BUTTONS.indexOf(replacement));
                 return;

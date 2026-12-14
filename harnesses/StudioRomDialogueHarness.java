@@ -222,11 +222,58 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_TONE_RANGE_QUANTIZATION_CONDITION_EXACT_BPS_OK");
     }
 
+    private static void movementActions(Path work)throws Exception{
+        var project=GameProject.blank("Desplazamiento propio");
+        var scene=project.getStartScene();
+        var npc=GameObject.create(GameObject.Kind.DECORATION,72,40);
+        scene.getObjects().add(npc);
+        var move=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.MOVE_OBJECT,"B","-8,4","",npc.getId());
+        move.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(move);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","OTRO"));
+        var original=new GbaRomExporter().exportProject(project);
+        var input=Files.write(work.resolve("move-origin.gba"),original);
+        var source=StudioRomTerrain.open(input.toFile()).inspectDialogues();
+        var movements=source.lines().stream().filter(line->line.movement!=null).toList();
+        require(movements.size()==1&&movements.get(0).original.equals("-8,4"),"typed complete signed vector");
+        var line=movements.get(0);
+        var draft=source.draft();
+        for(String bad:new String[]{"8","8.0,2","8,2,1","32768,-1","-8, 04","-9999,2","1, 9999"})
+            refuse(()->draft.plan(line,bad),"invalid, no-op or oversized atomic vector");
+        require(draft.count()==0,"failed parsing leaves both operands untouched");
+        draft.add(draft.plan(line," 16, -32 "));
+        var patch=work.resolve("move.bps");
+        var output=work.resolve("move-patched.gba");
+        var batch=draft.snapshot();
+        draft.undo();
+        require(draft.count()==0&&draft.text(line).equals("-8,4"),"one undo restores both axes");
+        batch.export(patch.toFile());
+        BpsPatch.apply(input.toFile(),patch.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        require((original[row+4]&255)==line.movement.object(),"same indexed object");
+        byte[] expected=original.clone();
+        expected[row+8]=16;expected[row+9]=0;expected[row+10]=(byte)224;expected[row+11]=(byte)255;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(input)),
+                "only vector words changed; condition, action, trigger, object and neighbor remain exact");
+        var moved=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        require(moved.lines().stream().anyMatch(l->l.movement!=null&&l.original.equals("16,-32")),"reopen edited movement");
+        for(int field:new int[]{row+4,row+9,row+33}){
+            byte[] bad=original.clone();bad[field]=(byte)255;
+            if(field==row+9)bad[field]=127;
+            Files.write(input,bad);
+            var reread=StudioRomTerrain.open(input.toFile()).inspectDialogues();
+            require(reread.lines().stream().noneMatch(l->l.movement!=null),"bad index, vector or unknown suffix fails closed");
+            require(reread.lines().stream().anyMatch(l->l.original.equals("OTRO")),"neighbor still editable");
+        }
+        Files.delete(input);Files.delete(output);Files.delete(patch);
+        System.out.println("STUDIO_AUTHORED_MOVEMENT_VECTOR_ATOMIC_BPS_AND_IDENTITY_OK");
+    }
+
     public static void main(String[] args)throws Exception{
         if(args.length>1&&(args[1].equals("tones-only")||args[1].equals("tone-pcm"))){
             toneActions(Path.of(args[0]),args[1].equals("tone-pcm"));return;
         }
-        if(args.length==1)toneActions(Path.of(args[0]),false);
+        if(args.length==1){movementActions(Path.of(args[0]));toneActions(Path.of(args[0]),false);}
         choicePrompt(Path.of(args[0]));
         if(args.length>1&&args[1].equals("variables-only")){variableActions(Path.of(args[0]));return;}
         variableActions(Path.of(args[0]));
