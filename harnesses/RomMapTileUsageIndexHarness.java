@@ -78,6 +78,22 @@ public final class RomMapTileUsageIndexHarness {
         check(selected.local.metatileId == 5 && selected.mapCount == 5
                 && selected.label().contains("3 en el área / 5 en el mapa")
                 && selected.label().contains("Primero: 2, 0"), "uses separate local and full count");
+        check(selected.variants.size() == 2, "only variants present in the marked area are selectable");
+        var near=selected.variants.get(0);
+        var high=selected.variants.get(1);
+        check(near.local.collision==2 && near.local.elevation==1 && near.local.count==2
+                && near.mapCount==2 && near.local.first==authored.cell(2,0)
+                && near.label().contains("2 en el área / 2 en el mapa"), "exact same-id collision variant count");
+        check(high.local.collision==2 && high.local.elevation==3 && high.mapCount==1
+                && high.local.first==authored.cell(2,1), "height variant and first in bounds");
+        immutable(selected.variants);
+        selection.begin();
+        check(selection.capture(2,2)&&selection.capture(2,2), "one-cell exact variant scope");
+        var only=selection.terrainRows().get(0).variants.get(0);
+        check(only.local.count==1 && only.mapCount==2 && only.local.first==authored.cell(2,2),
+                "origin remains local while full-map count includes earlier same variant");
+        selection.begin();
+        check(selection.capture(3,2)&&selection.capture(2,0), "restore original test scope");
         check(selection.label().contains("Casillas sin definir: 1"), "visible undefined count");
         immutable(selection.terrainRows());
         selection.cancel();

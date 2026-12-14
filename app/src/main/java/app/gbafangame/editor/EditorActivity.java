@@ -1143,11 +1143,24 @@ public final class EditorActivity extends Activity {
                             .setItems(labels,(picker,i)->{
                                 if(closed||busy||base!=original||!mapDialog.isShowing()
                                         ||selection.preview()!=captured)return;
-                                var cell=rows.get(i).local.first;
-                                if(canvas.outlineRomCell(cell.x,cell.y)){
-                                    detail.setText(labels[i]+"\n"+selection.label());
-                                    area.smoothScrollTo(0,0);
-                                }
+                                var tile=rows.get(i);
+                                java.util.function.IntConsumer focusVariant=j->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing()
+                                            ||selection.preview()!=captured)return;
+                                    var variant=tile.variants.get(j);
+                                    var cell=variant.local.first;
+                                    if(canvas.outlineRomCell(cell.x,cell.y)){
+                                        detail.setText("Metatile "+tile.local.metatileId+"\n"+variant.label()+"\n"+selection.label());
+                                        area.smoothScrollTo(0,0);
+                                    }
+                                };
+                                if(tile.variants.size()==1){focusVariant.accept(0);return;}
+                                String[] variants=new String[tile.variants.size()];
+                                for(int j=0;j<variants.length;j++)variants[j]=tile.variants.get(j).label();
+                                new AlertDialog.Builder(this)
+                                    .setTitle("Metatile "+tile.local.metatileId+" · Variantes")
+                                    .setItems(variants,(variantsDialog,j)->focusVariant.accept(j))
+                                    .setNegativeButton("Volver al mapa",null).show();
                             }).setNegativeButton("Volver al mapa",null).show();
                     });
                     areaEvents.setOnClickListener(v->{

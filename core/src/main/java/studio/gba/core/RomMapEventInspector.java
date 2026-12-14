@@ -115,13 +115,38 @@ public final class RomMapEventInspector {
         return Collections.unmodifiableList(rows);
     }
 
+    public static final class AreaVariant {
+        public final RomMapTileUsageIndex.Variant local;
+        public final int mapCount;
+        private AreaVariant(RomMapTileUsageIndex.Variant local, int mapCount) {
+            this.local = local;
+            this.mapCount = mapCount;
+        }
+        public String label() {
+            return "Altura " + local.elevation + " · Colisión " + local.collision
+                    + "\n" + local.count + " en el área / " + mapCount + " en el mapa"
+                    + " · Primera casilla: " + local.first.x + ", " + local.first.y;
+        }
+    }
+
     public static final class AreaMetatile {
         public final RomMapTileUsageIndex.Usage local;
         public final int mapCount;
 
-        private AreaMetatile(RomMapTileUsageIndex.Usage local, int mapCount) {
+        public final List<AreaVariant> variants;
+
+        private AreaMetatile(RomMapTileUsageIndex.Usage local, RomMapTileUsageIndex.Usage whole) {
             this.local = local;
-            this.mapCount = mapCount;
+            this.mapCount = whole.count;
+            List<AreaVariant> matched = new ArrayList<>();
+            int at = 0; // Both lists are sorted by exact raw word for this ID.
+            for (var here : local.variants) {
+                while (at < whole.variants.size() && whole.variants.get(at).first.raw < here.first.raw) at++;
+                if (at == whole.variants.size() || whole.variants.get(at).first.raw != here.first.raw)
+                    throw new IllegalStateException("Variante del área ausente del mapa");
+                matched.add(new AreaVariant(here, whole.variants.get(at).count));
+            }
+            variants = Collections.unmodifiableList(matched);
         }
 
         public String label() {
@@ -145,7 +170,7 @@ public final class RomMapEventInspector {
         var localIndex = RomMapTileUsageIndex.within(map, area);
         List<AreaMetatile> tiles = new ArrayList<>();
         for (var local : localIndex.rows) {
-            tiles.add(new AreaMetatile(local, tileUsage.find(local.metatileId).count));
+            tiles.add(new AreaMetatile(local, tileUsage.find(local.metatileId)));
         }
         return new AreaTerrain(tiles, localIndex.undefinedCells);
     }
