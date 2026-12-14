@@ -555,6 +555,7 @@ public final class EditorActivity extends Activity {
         Button clear=new Button(this);clear.setText("Nueva selección");body.addView(clear);
         Button choose=new Button(this);choose.setText("Tile de destino");body.addView(choose);
         var matching=new android.widget.CheckBox(this);matching.setText("Solo el tile de la primera esquina");body.addView(matching);
+        var contiguous=new android.widget.CheckBox(this);contiguous.setText("Solo casillas conectadas por lados");contiguous.setVisibility(View.GONE);body.addView(contiguous);
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         AlertDialog panel=new AlertDialog.Builder(this).setTitle(scene.label()).setView(scroll)
@@ -591,8 +592,11 @@ public final class EditorActivity extends Activity {
             if(area[0]==null){updateBackground.accept(draft.raster(scene));return;}
             try{
                 Integer filter=source.get();
-                int edits=draft.preview(scene,area[0],tile[0],filter);
-                updateBackground.accept(draft.rasterSelection(scene,area[0],tile[0],filter));
+                boolean connected=matching.isChecked()&&contiguous.isChecked();
+                int edits=connected?draft.previewConnected(scene,area[0],tile[0],corner[0],corner[1])
+                        :draft.preview(scene,area[0],tile[0],filter);
+                updateBackground.accept(connected?draft.rasterConnected(scene,area[0],tile[0],corner[0],corner[1])
+                        :draft.rasterSelection(scene,area[0],tile[0],filter));
                 detail.setText("Vista previa: "+edits+" casillas · "+draft.count()+" cambios ya añadidos.");
                 save.setEnabled(true);
             }catch(IOException denied){
@@ -600,6 +604,10 @@ public final class EditorActivity extends Activity {
             }
         };
         matching.setOnCheckedChangeListener((view,checked)->{
+            contiguous.setVisibility(checked?View.VISIBLE:View.GONE);
+            if(terrainCurrent(terrain)&&panel.isShowing()&&area[0]!=null)refresh.run();
+        });
+        contiguous.setOnCheckedChangeListener((view,checked)->{
             if(terrainCurrent(terrain)&&panel.isShowing()&&area[0]!=null)refresh.run();
         });
         canvas.setRomMap(map,null,cell->{
@@ -645,7 +653,9 @@ public final class EditorActivity extends Activity {
         save.setOnClickListener(v->{
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
             try{
-                draft.add(scene,area[0],tile[0],source.get());
+                if(matching.isChecked()&&contiguous.isChecked())
+                    draft.addConnected(scene,area[0],tile[0],corner[0],corner[1]);
+                else draft.add(scene,area[0],tile[0],source.get());
                 corner[0]=corner[1]=-1;area[0]=null;refresh.run();
                 detail.setText(draft.count()+" cambios en el borrador. Elige otra zona o vuelve a Mapas.");
             }catch(IOException denied){detail.setText(denied.getMessage());save.setEnabled(false);}

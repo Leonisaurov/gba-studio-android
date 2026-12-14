@@ -232,14 +232,44 @@ public final class StudioRomTerrain {
             return preview(scene,area,tile,null);
         }
         public int preview(Scene scene,TileRectangle area,int tile,Integer source)throws IOException{
-            return selection(scene,area,tile,source).size();
+            return selection(scene,area,tile,source,null).size();
         }
-        private Map<Integer,Byte> selection(Scene scene,TileRectangle area,int tile,Integer source)throws IOException{
+        public int previewConnected(Scene scene,TileRectangle area,int tile,int x,int y)throws IOException{
+            return connectedSelection(scene,area,tile,x,y).size();
+        }
+        private Map<Integer,Byte> connectedSelection(Scene scene,TileRectangle area,int target,int x,int y)throws IOException{
+            requireArea(scene,area,target);
+            if(x<area.left||x>area.right||y<area.top||y>area.bottom)
+                throw new IOException("La primera esquina queda fuera de la zona.");
+            int source=tile(scene,x,y);
+            int width=area.columns(),height=area.rows();
+            boolean[] connected=new boolean[width*height];
+            int seed=(y-area.top)*width+x-area.left;
+            ArrayDeque<Integer> pending=new ArrayDeque<>();
+            connected[seed]=true;pending.add(seed);
+            while(!pending.isEmpty()){
+                int at=pending.remove(),col=at%width,row=at/width;
+                if(col>0)visit(scene,area,source,at-1,width,connected,pending);
+                if(col+1<width)visit(scene,area,source,at+1,width,connected,pending);
+                if(row>0)visit(scene,area,source,at-width,width,connected,pending);
+                if(row+1<height)visit(scene,area,source,at+width,width,connected,pending);
+            }
+            return selection(scene,area,target,source,connected);
+        }
+        private void visit(Scene scene,TileRectangle area,int source,int at,int width,
+                boolean[] connected,ArrayDeque<Integer> pending){
+            if(!connected[at]&&tile(scene,area.left+at%width,area.top+at/width)==source){
+                connected[at]=true;pending.add(at);
+            }
+        }
+        private Map<Integer,Byte> selection(Scene scene,TileRectangle area,int tile,Integer source,
+                boolean[] connected)throws IOException{
             requireArea(scene,area,tile);
             if(source!=null&&(source<0||source>tileCount()))throw new IOException("Tile de origen fuera del atlas.");
             Map<Integer,Byte> selected=new HashMap<>();
             int total=changes.size();
             for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
+                if(connected!=null&&!connected[(y-area.top)*area.columns()+x-area.left])continue;
                 int original=scene.tile(x,y),key=scene.start+y*scene.width+x;
                 Byte override=changes.get(key);
                 int old=override==null?original:override&255;
@@ -264,7 +294,12 @@ public final class StudioRomTerrain {
             add(scene,area,tile,null);
         }
         public void add(Scene scene,TileRectangle area,int tile,Integer source)throws IOException{
-            Map<Integer,Byte> selected=selection(scene,area,tile,source);
+            applySelection(selection(scene,area,tile,source,null));
+        }
+        public void addConnected(Scene scene,TileRectangle area,int tile,int x,int y)throws IOException{
+            applySelection(connectedSelection(scene,area,tile,x,y));
+        }
+        private void applySelection(Map<Integer,Byte> selected){
             Map<Integer,Byte> before=new HashMap<>();
             selected.forEach((key,value)->{
                 before.put(key,changes.get(key));
@@ -292,7 +327,12 @@ public final class StudioRomTerrain {
             return rasterSelection(scene,area,tile,null);
         }
         public RasterPlan rasterSelection(Scene scene,TileRectangle area,int tile,Integer source)throws IOException{
-            Map<Integer,Byte> selected=selection(scene,area,tile,source);
+            return rasterWith(scene,selection(scene,area,tile,source,null));
+        }
+        public RasterPlan rasterConnected(Scene scene,TileRectangle area,int tile,int x,int y)throws IOException{
+            return rasterWith(scene,connectedSelection(scene,area,tile,x,y));
+        }
+        private RasterPlan rasterWith(Scene scene,Map<Integer,Byte> selected){
             Map<Integer,Byte> shown=new HashMap<>(changes);
             selected.forEach((key,value)->replace(shown,key,value));
             return new RasterPlan(scene,Map.copyOf(shown));

@@ -22,6 +22,8 @@ public final class StudioRomTerrainHarness {
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
         a.setTileAt(2,4,1);a.setTileAt(3,4,1);
         b.setTileAt(31,37,1);b.setTileAt(32,37,1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
+        for(int[] xy:new int[][]{{8,8},{9,8},{9,9},{10,10},{11,10},{8,7},{10,9}})
+            b.setTileAt(xy[0],xy[1],xy[0]==10&&xy[1]==9?2:1);
         GameObject actor=GameObject.create(GameObject.Kind.HERO,16,24);
         a.getObjects().add(actor);
         b.getObjects().add(GameObject.create(GameObject.Kind.HERO,256,272));
@@ -151,6 +153,34 @@ public final class StudioRomTerrainHarness {
         require(selective.preview(scene,mixed,1,2)==3,"matching uses current draft, not original");
         require(selective.undo()&&selective.count()==0&&selective.tile(scene,31,38)==1,"selective fill undoes at once");
         System.out.println("STUDIO_SELECTIVE_TERRAIN_FILL_PREVIEW_EXACT_BPS_AND_UNDO_OK");
+        var connected=terrain.newDraft();
+        var region=TileRectangle.inside(65,41,11,10,8,8);
+        require(connected.preview(scene,region,2,1)==5&&connected.previewConnected(scene,region,2,8,8)==3,
+                "diagonal-only matches excluded from seed component");
+        require(connected.previewConnected(scene,region,2,11,10)==2,"opposite seed finds separate island");
+        reject(()->connected.addConnected(scene,region,2,8,7),"outside seed");
+        reject(()->connected.addConnected(scene,region,3,8,8),"physical flags immutable");
+        reject(()->connected.addConnected(scene,region,1,8,8),"no-op");
+        int[] connectedRaster=connected.rasterConnected(scene,region,2,8,8).render();
+        require(connectedRaster[8*8*520+8*8]==0xff00ff00
+                &&connectedRaster[10*8*520+10*8]==0xffff0000
+                &&connectedRaster[7*8*520+8*8]==0xffff0000
+                &&connected.count()==0&&!connected.canUndo(),"preview shows bounded fill without changing draft");
+        var bridge=TileRectangle.inside(65,41,10,9,10,9);
+        connected.add(scene,bridge,1);
+        require(connected.previewConnected(scene,region,2,8,8)==6,"fill follows current draft through edited bridge");
+        require(connected.undo(),"bridge restored before patch export");
+        connected.addConnected(scene,region,2,8,8);
+        var connectedPatch=root.resolve("connected.bps");
+        var connectedReplay=root.resolve("connected.gba");
+        connected.prepare().export(connectedPatch.toFile());
+        BpsPatch.apply(base.toFile(),connectedPatch.toFile(),connectedReplay.toFile());
+        byte[] connectedExpected=raw.clone();
+        connectedExpected[map+8*65+8]=connectedExpected[map+8*65+9]=connectedExpected[map+9*65+9]=2;
+        require(Arrays.equals(connectedExpected,Files.readAllBytes(connectedReplay))
+                &&Arrays.equals(raw,Files.readAllBytes(base)),"exact three bytes, including unchanged islands");
+        require(connected.undo()&&connected.count()==0&&!connected.canUndo(),"single undo for whole connected region");
+        System.out.println("STUDIO_CONNECTED_TERRAIN_FILL_EXACT_BPS_DRAFT_AND_BOUNDARIES_OK");
         var bounded=terrain.newDraft();
         var unit=TileRectangle.inside(30,20,2,4,2,4);
         for(int k=0;k<24;k++)bounded.add(first,unit,k%2==0?2:1);
