@@ -421,6 +421,41 @@ public final class EditorActivity extends Activity {
     private void showStudioPortals(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft){
         showStudioPortals(terrain,source,draft,null,null);
     }
+    private void moveStudioPortal(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft,
+            StudioRomPortals.Portal portal,Runnable back){
+        if(!portalCurrent(terrain,source,draft))return;
+        var map=terrain.scenes().get(portal.scene);
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(14),dp(8),dp(14),dp(4));
+        body.addView(text("Posición actual: "+draft.x(portal)+", "+draft.y(portal)+" px. El destino no cambia.",14));
+        EditText x=new EditText(this),y=new EditText(this);
+        x.setHint("Columna (0–"+(map.width-1)+")");
+        y.setHint("Fila (0–"+(map.height-1)+")");
+        for(EditText input:new EditText[]{x,y}){
+            input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);body.addView(input);
+        }
+        var builder=new AlertDialog.Builder(this).setTitle("Mover portal a un tile").setView(body)
+                .setNegativeButton("Volver",(d,n)->back.run()).setPositiveButton("Guardar posición",null);
+        if(draft.x(portal)!=portal.x||draft.y(portal)!=portal.y)
+            builder.setNeutralButton("Posición original",(d,n)->{
+                if(!portalCurrent(terrain,source,draft))return;
+                try{draft.restorePosition(portal);back.run();}
+                catch(IOException denied){status.setText(denied.getMessage());}
+            });
+        var panel=builder.create();
+        panel.setOnCancelListener(d->back.run());
+        panel.show();
+        panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!portalCurrent(terrain,source,draft)||!panel.isShowing())return;
+            try{
+                draft.move(portal,Integer.parseInt(x.getText().toString()),Integer.parseInt(y.getText().toString()));
+                panel.dismiss();back.run();
+            }catch(NumberFormatException denied){x.setError("Escribe una columna y fila válidas.");}
+            catch(IOException denied){x.setError(denied.getMessage());}
+        });
+    }
+
     private void showStudioPortals(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft,
             StudioRomTerrain.Scene scene,TileRectangle area){
         if(!portalCurrent(terrain,source,draft))return;
@@ -431,7 +466,9 @@ public final class EditorActivity extends Activity {
             return;
         }
         String[] rows=portals.stream().map(p->p.label()+(draft.destination(p)==p.destination?
-                "":" · Nuevo: escena "+(draft.destination(p)+1))).toArray(String[]::new);
+                "":" · Nuevo: escena "+(draft.destination(p)+1))
+                +(draft.x(p)!=p.x||draft.y(p)!=p.y?" · Nueva posición: ("+draft.x(p)+", "+draft.y(p)+") px":""))
+                .toArray(String[]::new);
         rows=java.util.Arrays.copyOf(rows,rows.length+1);
         rows[rows.length-1]="Ver portales por destino…";
         var dialog=new AlertDialog.Builder(this).setTitle((area==null?"Portales":"Portales de la zona")+" · "+draft.count()+" cambios")
@@ -454,7 +491,9 @@ public final class EditorActivity extends Activity {
                              try{draft.set(portal,destinations.get(n));}
                              catch(IOException denied){status.setText(denied.getMessage());}
                              showStudioPortals(terrain,source,draft,scene,area);
-                         }).setNegativeButton("Volver",(p,n)->showStudioPortals(terrain,source,draft,scene,area)).show();
+                         }).setNeutralButton("Mover portal",(p,n)->moveStudioPortal(terrain,source,draft,portal,
+                                ()->showStudioPortals(terrain,source,draft,scene,area)))
+                         .setNegativeButton("Volver",(p,n)->showStudioPortals(terrain,source,draft,scene,area)).show();
                 })
                 .setNegativeButton("Volver",(d,n)->{if(scene==null)chooseStudioTerrain();})
                 .setNeutralButton("Deshacer",(d,n)->{

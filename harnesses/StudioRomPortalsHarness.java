@@ -35,6 +35,7 @@ public final class StudioRomPortalsHarness {
         var greenTile=GameTile.create("Verde");greenTile.setColor("#00FF00");greenTile.setFriction(0);
         project.getTiles().add(redTile);project.getTiles().add(greenTile);
         a.setTileAt(9,10,1);
+        a.setTileAt(19,12,1);
         b.setTileAt(6,4,1); // perfectly aligned hero only touches the left edge
         c.setTileAt(4,6,2); // perfectly aligned hero only touches the top edge
         blockedX.setTileAt(6,4,1); // one pixel of intersection with lower/right extent
@@ -108,6 +109,38 @@ public final class StudioRomPortalsHarness {
         require(Arrays.equals(rom,Files.readAllBytes(base)),"immutable base");
         var updated=StudioRomTerrain.open(target.toFile()).inspectPortals().portals();
         require(updated.get(0).destination==2&&updated.get(1).destination==1,"reopen both patched routes");
+        var moved=source.newDraft();
+        refuse(()->other.newDraft().move(portal,20,12),"foreign portal");
+        refuse(()->moved.move(portal,near.width-1,near.height-1),"anchor in bounds but footprint overflows");
+        refuse(()->moved.move(portal,18,12),"solid under footprint but not anchor");
+        refuse(()->moved.move(portal,4,4),"overlap hero");
+        refuse(()->moved.move(portal,12,2),"overlap other portal");
+        require(moved.count()==0,"invalid moves do not mutate");
+        require(moved.move(portal,20,12)&&moved.x(portal)==160&&moved.y(portal)==96
+                &&moved.destination(portal)==1,"new tile touches solid edge without overlap");
+        refuse(()->moved.move(east,23,14),"overlap pending position");
+        require(moved.set(portal,2)&&moved.count()==1,"one draft entry can combine route and position");
+        var frozen=moved.freeze();
+        require(moved.restorePosition(portal)&&moved.x(portal)==portal.x&&moved.destination(portal)==2
+                &&moved.undo()&&moved.x(portal)==160,"restore and undo preserve route change");
+        var movedPatch=root.resolve("moved.bps");
+        var movedRom=root.resolve("moved.gba");
+        frozen.export(movedPatch.toFile());
+        BpsPatch.apply(base.toFile(),movedPatch.toFile(),movedRom.toFile());
+        int object=header+GbaRomExporter.SCENE_HEADER_SIZE+GbaRomExporter.OBJECT_SIZE;
+        byte[] exactMove=rom.clone();
+        exactMove[object]=(byte)160;exactMove[object+2]=96;exactMove[record+2]=2;
+        require(Arrays.equals(exactMove,Files.readAllBytes(movedRom))&&Arrays.equals(rom,Files.readAllBytes(base)),
+                "portal movement and destination change only expected bytes");
+        var actual=StudioRomTerrain.open(movedRom.toFile()).inspectPortals().portals().get(0);
+        require(actual.object==portal.object&&actual.x==160&&actual.y==96&&actual.destination==2,"reopen preserves portal identity");
+        int grid=GbaRomExporter.GAME_DATA_OFFSET+java.nio.ByteBuffer.wrap(rom).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .getInt(header+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        byte[] crossed=rom.clone();crossed[grid+12*near.width+20]=1;
+        byte[] originalCrossed=crossed.clone();
+        refuse(()->frozen.apply(crossed),"combined terrain must not overlap relocated portal");
+        require(Arrays.equals(crossed,originalCrossed),"failed final validation writes nothing");
+        System.out.println("STUDIO_AUTHORED_FIXED_PORTAL_MOVE_EXACT_BPS_AND_FOOTPRINT_GUARDS_OK");
         var tiles=terrain.newDraft();var area=terrain.scenes().get(0);
         tiles.add(area,TileRectangle.inside(area.width,area.height,9,10,9,10),2);
         var texts=terrain.inspectDialogues();var captions=texts.draft();

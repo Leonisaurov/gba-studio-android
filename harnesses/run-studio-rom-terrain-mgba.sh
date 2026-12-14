@@ -26,3 +26,4 @@ java -cp "$w/classes" studio.gba.core.StudioRomPortalsHarness "$w/portals"
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal-east
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/three-types.gba" portal
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/three-types.gba" portal-east
+"$w/mgba" "$w/portals/origin.gba" "$w/portals/moved.gba" portal-moved

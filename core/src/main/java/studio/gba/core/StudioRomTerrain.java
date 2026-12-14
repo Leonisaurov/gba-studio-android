@@ -88,6 +88,10 @@ public final class StudioRomTerrain {
 
     /** Checks authored tile collision only; does not promise event or enemy safety. */
     boolean clearSpawnTerrain(Scene scene,int x,int y,int width,int height){
+        return clearSpawnTerrain(scene,x,y,width,height,null);
+    }
+
+    boolean clearSpawnTerrain(Scene scene,int x,int y,int width,int height,byte[] patched){
         int size=GameScene.TILE_SIZE;
         if(!scenes.contains(scene)||x<0||y<0||width<=0||height<=0
                 ||(long)x+width>scene.width*size||(long)y+height>scene.height*size)return false;
@@ -95,7 +99,7 @@ public final class StudioRomTerrain {
         // tile at its outer edge does not make the spawn intersect the tile.
         for(int ty=y/size;ty<=(y+height-1)/size;ty++)
             for(int tx=x/size;tx<=(x+width-1)/size;tx++)
-                if((flags[scene.tile(tx,ty)]&1)!=0)return false;
+                if((flags[patched==null?scene.tile(tx,ty):patched[scene.start+ty*scene.width+tx]&255]&1)!=0)return false;
         return true;
     }
 

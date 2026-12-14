@@ -24,6 +24,11 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
         if(interact==2){
             c->setKeys(c,1u<<4);
             for(int i=0;i<38;i++)c->runFrame(c);
+        }else if(interact==3){
+            c->setKeys(c,1u<<4);
+            for(int i=0;i<68;i++)c->runFrame(c);
+            c->setKeys(c,1u<<7);
+            for(int i=0;i<36;i++)c->runFrame(c);
         }
         c->setKeys(c,1);
         for(int i=0;i<12;i++)c->runFrame(c);
@@ -32,6 +37,22 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
     return 1;
 }
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"portal-moved")){
+        color_t base=0,patched=0;
+        const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
+        if(!render(argv[1],one,1,&base)||!render(argv[2],two,1,&patched)||base!=patched||
+           (one[0]&0xffffff)!=red||two[0]!=patched){
+            fprintf(stderr,"old portal position: expected red and neutral; got %x/%x\n",(unsigned)one[0],(unsigned)two[0]);
+            return 12;
+        }
+        if(!render(argv[1],one,3,&base)||!render(argv[2],two,3,&patched)||base!=patched||
+           one[0]!=base||(two[0]&0xffffff)!=green){
+            fprintf(stderr,"new portal position: expected neutral and green; got %x/%x\n",(unsigned)one[0],(unsigned)two[0]);
+            return 13;
+        }
+        puts("STUDIO_MOVED_PORTAL_OLD_POSITION_INACTIVE_AND_NEW_POSITION_WORKS_IN_STOCK_MGBA_OK");
+        return 0;
+    }
     int portal=argc==4&&!strcmp(argv[3],"portal")?1:
                argc==4&&!strcmp(argv[3],"portal-east")?2:0;
     color_t beforeA=0,beforeB=0;
