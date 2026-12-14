@@ -446,7 +446,61 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_MUSIC_SEQUENCE_GROW_SHRINK_CONDITION_EXACT_BPS_OK");
     }
 
+    private static void itemActions(Path work,boolean retain)throws Exception{
+        var project=GameProject.blank("Inventario propio");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,
+                "","0","","llave"));
+        var grant=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GIVE_ITEM,"A","2","","pocion");
+        grant.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(grant);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GIVE_ITEM,"SELECT","99","","bolsa"));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.OPEN_INVENTORY,"B","",""));
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("item-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var grants=source.lines().stream().filter(line->line.item!=null).toList();
+        require(grants.size()==2&&grants.get(0).item.equals("POCION")&&grants.get(0).original.equals("2")
+                &&grants.get(1).item.equals("BOLSA")&&grants.get(1).original.equals("99"),"guarded and plain item quantity typed");
+        var line=grants.get(0);
+        var draft=source.draft();
+        for(String bad:new String[]{"0","100","-1","7.0","02","+"})
+            refuse(()->draft.plan(line,bad),"quantity bounds/no-op");
+        require(draft.plan(line,"99").replacement.equals("99"),"upper bound");
+        draft.add(draft.plan(line,"07"));
+        var batch=draft.snapshot();
+        draft.undo();
+        require(draft.count()==0&&draft.text(line).equals("2"),"undo only the intended item");
+        var patch=work.resolve("item.bps");
+        var output=work.resolve("item-patched.gba");
+        batch.export(patch.toFile());
+        BpsPatch.apply(origin.toFile(),patch.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET
+                +GbaRomExporter.EVENT_DATA_SIZE;
+        byte[] expected=original.clone();
+        expected[row+8]=7;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "only item amount byte changed, retaining item hash, label, condition, trigger and neighboring inventory");
+        require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream()
+                .anyMatch(l->"POCION".equals(l.item)&&l.original.equals("7")),"read back exact quantity");
+        if(!retain){
+            for(int field:new int[]{row+2,row+8,row+22,row+100}){
+                byte[] invalid=original.clone();invalid[field]=(byte)(field==row+2?3:0);
+                if(field==row+100)invalid[field]=1;
+                Files.write(origin,invalid);
+                var again=StudioRomTerrain.open(origin.toFile()).inspectDialogues().lines();
+                require(again.stream().noneMatch(l->"POCION".equals(l.item))
+                        &&again.stream().anyMatch(l->"BOLSA".equals(l.item)),"malformed item hidden independently");
+            }
+            Files.delete(origin);Files.delete(output);
+        }
+        Files.delete(patch);
+        System.out.println("STUDIO_AUTHORED_ITEM_QUANTITY_CONDITION_EXACT_BPS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("item-native")){itemActions(Path.of(args[0]),true);return;}
+        if(args.length==1)itemActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("music-only")){musicActions(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("whole-menu")){wholeMenu(Path.of(args[0]));return;}
         if(args.length==1){wholeMenu(Path.of(args[0]));musicActions(Path.of(args[0]));}

@@ -186,7 +186,37 @@ static int verifyWholeMenu(const char* origin,const char* patched,int resume){
             :"STUDIO_AUTHORED_WHOLE_MENU_NATIVE_GLYPHS_ALL_CHOICES_CANCEL_AND_ACTIVATION_OK");
     return status;
 }
+static int inventoryFrame(const char* path,color_t* pixels,int getItem){
+    struct mCore* c=startCore(path,pixels);
+    if(!c)return 0;
+    if(getItem)menuKey(c,1u); // A grants the item once.
+    menuKey(c,2u); // B opens the inventory.
+    for(int halted=0;halted<10;halted++)c->runFrame(c);
+    endCore(c);
+    return 1;
+}
+static int verifyItemQuantity(const char* origin,const char* patched){
+    if(!inventoryFrame(origin,one,0)||!inventoryFrame(patched,two,0)||memcmp(one,two,sizeof(one)))return 26;
+    const color_t fg=mColorFrom555(0x7fff)&0xffffff;
+    static const unsigned vGlyph[]={5,5,5,5,2}; // "OBJETOS: VACIO"
+    for(int y=0;y<5;y++)for(int x=0;x<3;x++)
+        if((one[(120+y)*W+50+x]&0xffffff)!=((vGlyph[y]&(1u<<(2-x)))?fg:0))return 26;
+    if(!inventoryFrame(origin,one,1)||!inventoryFrame(patched,two,1))return 27;
+    const int col=14+4*17, row=120; // "OBJETOS: POCION X" precedes the count.
+    static const unsigned twoGlyph[]={6,1,2,4,7}, sevenGlyph[]={7,1,2,2,2};
+    for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+        int i=y*W+x;
+        if(x>=col&&x<col+3&&y>=row&&y<row+5){
+            unsigned bit=1u<<(col+2-x);
+            if((one[i]&0xffffff)!=((twoGlyph[y-row]&bit)?fg:0)
+                    ||(two[i]&0xffffff)!=((sevenGlyph[y-row]&bit)?fg:0))return 28;
+        }else if(one[i]!=two[i])return 29;
+    }
+    puts("STUDIO_AUTHORED_ITEM_BPS_NATIVE_INVENTORY_COUNT_ONLY_OK");
+    return 0;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"item-quantity"))return verifyItemQuantity(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2],0);
     if(argc==4&&!strcmp(argv[3],"menu-resume"))return verifyWholeMenu(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"manual-jump"))return verifyManualJump(argv[1],argv[2]);

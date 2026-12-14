@@ -46,23 +46,24 @@ public final class StudioRomDialogue {
         public final Movement movement;
         private final SceneJump jump;
         public final int musicLimit;
+        public final String item;
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction,ToneField tone){
             this(scene,event,start,original,trigger,maxChars,choice,field,conditionOperator,availableButtons,
-                    variableAction,tone,null,null,0);
+                    variableAction,tone,null,null,0,null);
         }
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,
-                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,SceneJump jump,int musicLimit){
+                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,SceneJump jump,int musicLimit,String item){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;this.musicLimit=musicLimit;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;this.musicLimit=musicLimit;this.item=item;
         }
         public boolean sceneJump(){return jump!=null;}
-        public boolean numeric(){return signedNumber()||tone!=null;}
+        public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
         public boolean signedNumber(){return conditionOperator!=null||variableAction!=null;}
         public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(item!=null?" · Entregar "+item:musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     public record Movement(int object,int maxX,int maxY) {}
@@ -139,7 +140,7 @@ public final class StudioRomDialogue {
                     }
                     String spec=StudioMusicSequence.canonical(bpm,sequence);
                     if(spec!=null)bindings.add(new Line(s,e,data,spec,triggers[trigger],200,null,0,null,-1,
-                            null,null,null,null,max));
+                            null,null,null,null,max,null));
                     continue;
                 }
                 if(action==GameEvent.Action.GO_TO_SCENE.ordinal()){
@@ -152,7 +153,7 @@ public final class StudioRomDialogue {
                         var choices=new ArrayList<Integer>();
                         for(int candidate:entries)if(candidate!=s&&candidate!=target)choices.add(candidate+1);
                         if(!choices.isEmpty())bindings.add(new Line(s,e,at+5,Integer.toString(target+1),
-                                triggers[trigger],3,null,0,null,-1,null,null,null,new SceneJump(List.copyOf(choices)),0));
+                                triggers[trigger],3,null,0,null,-1,null,null,null,new SceneJump(List.copyOf(choices)),0,null));
                     }
                     continue;
                 }
@@ -169,7 +170,7 @@ public final class StudioRomDialogue {
                             &&(trigger!=GameEvent.Trigger.INTERACT.ordinal()||(rom[at+3]&255)==255||(rom[at+3]&255)<objects)
                             &&allZero(rom,at+16+(conditions[condition].comparesVariable()?2:0),tail)){
                         bindings.add(new Line(s,e,at+8,dx+","+dy,triggers[trigger],13,null,0,null,-1,null,null,
-                                new Movement(target,maxX,maxY),null,0));
+                                new Movement(target,maxX,maxY),null,0,null));
                     }
                     continue;
                 }
@@ -184,6 +185,26 @@ public final class StudioRomDialogue {
                                 4,null,0,null,-1,null,ToneField.FREQUENCY));
                         bindings.add(new Line(s,e,at+10,Integer.toString(duration),triggers[trigger],
                                 2,null,0,null,-1,null,ToneField.DURATION));
+                    }
+                    continue;
+                }
+                if(action==GameEvent.Action.GIVE_ITEM.ordinal()){
+                    int amount=u16(rom,at+8);
+                    int data=at+16+(conditions[condition].comparesVariable()?2:0);
+                    boolean unconditional=condition==GameEvent.Condition.NONE.ordinal();
+                    int key=unconditional?u32(rom,at+12):u32(rom,data);
+                    int label=unconditional?data:data+4;
+                    int end=terminatedAscii(rom,label,tail,63);
+                    if(amount>=1&&amount<=99&&u16(rom,at+10)==0&&key!=0&&key!=EMPTY_KEY&&end>label
+                            &&(unconditional||u32(rom,at+12)!=0&&u32(rom,at+12)!=EMPTY_KEY)
+                            &&(trigger!=GameEvent.Trigger.BUTTON.ordinal()||Integer.bitCount(rom[at+2]&255)==1)
+                            &&(trigger!=GameEvent.Trigger.INTERACT.ordinal()||(rom[at+3]&255)==255
+                                    ||(rom[at+3]&255)<u16(rom,scene+2))
+                            &&(rom[at+4]&255)==255&&(rom[at+5]&255)==255
+                            &&allZero(rom,end+1,tail)){
+                        String item=new String(rom,label,end-label,StandardCharsets.US_ASCII);
+                        if(!item.isBlank())bindings.add(new Line(s,e,at+8,Integer.toString(amount),triggers[trigger],
+                                2,null,0,null,-1,null,null,null,null,0,item));
                     }
                     continue;
                 }
@@ -288,6 +309,14 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.item!=null){
+            String amount=entered==null?"":entered.trim();
+            if(!amount.matches("[0-9]{1,2}")||Integer.parseInt(amount)<1)
+                throw new IOException("Escribe una cantidad entre 1 y 99.");
+            String value=Integer.toString(Integer.parseInt(amount));
+            if(value.equals(line.original))throw new IOException("La cantidad no cambió.");
+            return new Edit(line,value);
+        }
         if(line.musicLimit>0){
             var music=entered==null||entered.length()>200?null:GbaRomExporter.musicParameters(entered.trim());
             if(music==null||music.notes.length>line.musicLimit)
