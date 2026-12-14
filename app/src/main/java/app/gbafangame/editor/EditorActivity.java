@@ -689,15 +689,10 @@ public final class EditorActivity extends Activity {
     }
     private void showStudioDialogues(StudioRomTerrain terrain,StudioRomDialogue source,StudioRomDialogue.Draft draft){
         if(!terrainCurrent(terrain))return;
-        var lines=source.lines();
-        String[] labels=new String[lines.size()];
-        for(int i=0;i<labels.length;i++){
-            var line=lines.get(i);
-            String current=draft.text(line);
-            labels[i]=current.equals(line.original)?line.label():line.label()+" → "+current;
-        }
+        var rows=source.editorRows();
+        String[] labels=rows.stream().map(draft::editorLabel).toArray(String[]::new);
         var panel=new AlertDialog.Builder(this).setTitle("Eventos de Studio · "+draft.count()+" cambios")
-                .setItems(labels,(d,i)->editStudioDialogue(terrain,source,draft,lines.get(i)))
+                .setItems(labels,(d,i)->editStudioDialogue(terrain,source,draft,rows.get(i)))
                 .setNegativeButton("Cerrar",null)
                 .setNeutralButton("Deshacer",(d,n)->{draft.undo();showStudioDialogues(terrain,source,draft);})
                 .setPositiveButton("Exportar BPS",(d,n)->{
@@ -789,7 +784,7 @@ public final class EditorActivity extends Activity {
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
-        if(line.choicePrompt()||line.optionNumber()>0){editStudioMenu(terrain,source,draft,line);return;}
+        if(line.choicePrompt()){editStudioMenu(terrain,source,draft,line);return;}
         if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
         if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}
         LinearLayout body=new LinearLayout(this);
@@ -810,7 +805,7 @@ public final class EditorActivity extends Activity {
         if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?"Desplazamiento X, Y":line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Mover objeto "+(line.movement.object()+1):line.tone!=null?line.tone.label:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":line.choicePrompt()?"Editar encabezado":line.optionNumber()>0?"Editar opción "+line.optionNumber():"Editar diálogo").setView(body)
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Mover objeto "+(line.movement.object()+1):line.tone!=null?line.tone.label:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));

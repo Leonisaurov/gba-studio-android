@@ -6,7 +6,7 @@
 #define W 240
 #define H 160
 static color_t one[W*H], two[W*H];
-static int render(const char* path,color_t* pixels,int interact,color_t* before){
+static struct mCore* startCore(const char* path,color_t* pixels){
     struct mCore* c=GBACoreCreate();
     if(!c)return 0;
     c->opts.useBios=false;c->opts.skipBios=true;
@@ -19,6 +19,15 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
     if(!f||!c->loadROM(c,f)){if(f)f->close(f);mCoreConfigDeinit(&c->config);c->deinit(c);return 0;}
     c->reset(c);
     for(int i=0;i<12;i++)c->runFrame(c);
+    return c;
+}
+static void endCore(struct mCore* c){
+    mCoreConfigDeinit(&c->config);
+    c->deinit(c);
+}
+static int render(const char* path,color_t* pixels,int interact,color_t* before){
+    struct mCore* c=startCore(path,pixels);
+    if(!c)return 0;
     if(before)*before=pixels[0];
     if(interact){
         if(interact==2){
@@ -33,7 +42,7 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
         c->setKeys(c,interact==5?4:interact==4?2:1);
         for(int i=0;i<12;i++)c->runFrame(c);
     }
-    mCoreConfigDeinit(&c->config);c->deinit(c);
+    endCore(c);
     return 1;
 }
 static int box8(int x,int y,int left,int top) {
@@ -82,7 +91,78 @@ static int verifyManualJump(const char* origin,const char* patched){
     puts("STUDIO_AUTHORED_MANUAL_SCENE_JUMP_BPS_NATIVE_BUTTON_AND_DESTINATION_OK");
     return 0;
 }
+static void menuKey(struct mCore* c,unsigned key){
+    c->setKeys(c,key);
+    for(int i=0;i<3;i++)c->runFrame(c);
+    c->setKeys(c,0);
+    for(int i=0;i<3;i++)c->runFrame(c);
+}
+static int menuText(const color_t* pixels,const char* text,int x0,int y0,int limit){
+    // Independent expected rows for the eight letters in this synthetic witness.
+    static const unsigned font[][5]={{2,5,7,5,5},{6,5,6,5,6},{3,4,4,4,3},{6,5,5,5,6},
+                                    {7,4,6,4,7},{7,4,6,4,4},{3,4,5,5,3},{5,5,7,5,5}};
+    size_t count=strlen(text);
+    const color_t fg=mColorFrom555(0x7fff)&0xffffff, bg=mColorFrom555(0)&0xffffff;
+    for(int i=0;i<limit;i++)for(int row=0;row<5;row++)for(int col=0;col<3;col++){
+        unsigned bits=i<(int)count?font[text[i]-'A'][row]:0;
+        color_t color=(bits&(1u<<(2-col)))?fg:bg;
+        if((pixels[(y0+row)*W+x0+4*i+col]&0xffffff)!=color)return 0;
+    }
+    return 1;
+}
+static int choiceCursor(const color_t* pixels,int selected){
+    const color_t fg=mColorFrom555(0x7fff)&0xffffff, bg=0;
+    for(int j=0;j<3;j++){
+        for(int y=0;y<3;y++)for(int x=10;x<13;x++)
+            if((pixels[(126+9*j+y)*W+x]&0xffffff)!=(selected==j?fg:bg))return 0;
+    }
+    return 1;
+}
+static int verifyMenuVariant(const char* path,int patched,color_t* pixels){
+    static color_t initial[W*H];
+    const char* const base[]={"AAAA","BB","CCCC","DDD"};
+    const char* const edited[]={"EE","FFFFF","G","HHHHHH"};
+    const char* const* expected=patched?edited:base;
+    for(int choice=-1;choice<3;choice++){
+        struct mCore* c=startCore(path,pixels);
+        if(!c)return 24;
+        memcpy(initial,pixels,sizeof(initial));
+        menuKey(c,1u<<3); // START cannot open a menu triggered by A.
+        int ok=memcmp(initial,pixels,sizeof(initial))==0;
+        menuKey(c,1u);
+        ok=ok&&menuText(pixels,expected[0],14,114,52)&&choiceCursor(pixels,0);
+        for(int j=0;j<3;j++)ok=ok&&menuText(pixels,expected[j+1],17,125+9*j,51);
+        if(choice<0){
+            menuKey(c,1u<<1); // B cancels rather than selecting the highlighted row.
+            menuKey(c,1u<<2); // SELECT tries to route using the selected index.
+            ok=ok&&memcmp(initial,pixels,sizeof(initial))==0;
+        }else{
+            for(int j=1;j<=choice;j++){
+                menuKey(c,1u<<7); // Down documents each newly selected index.
+                ok=ok&&choiceCursor(pixels,j);
+            }
+            menuKey(c,1u);
+            menuKey(c,1u<<2); // Independent event proves the result survives the menu.
+            color_t dest=mColorFrom555(31u<<(choice*5))&0xffffff;
+            for(int y=0;y<16;y++)for(int x=0;x<16;x++)
+                if((pixels[y*W+x]&0xffffff)!=dest)ok=0;
+        }
+        endCore(c);
+        if(!ok){
+            fprintf(stderr,"Whole menu screen or choice route differs (patched=%d, choice=%d, pixel=%x)\n",patched,choice,(unsigned)pixels[0]);
+            return 25;
+        }
+    }
+    return 0;
+}
+static int verifyWholeMenu(const char* origin,const char* patched){
+    int status=verifyMenuVariant(origin,0,one);
+    if(!status)status=verifyMenuVariant(patched,1,two);
+    if(!status)puts("STUDIO_AUTHORED_WHOLE_MENU_NATIVE_GLYPHS_ALL_CHOICES_CANCEL_AND_ACTIVATION_OK");
+    return status;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"manual-jump"))return verifyManualJump(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"movement"))return verifyMove(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"variables")){

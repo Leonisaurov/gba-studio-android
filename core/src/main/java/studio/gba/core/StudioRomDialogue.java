@@ -279,6 +279,8 @@ public final class StudioRomDialogue {
     }
 
     public List<Line> lines(){return lines;}
+    /** One picker entry for each complete menu; its fields still exist in the draft. */
+    public List<Line> editorRows(){return lines.stream().filter(line->line.optionNumber()==0).toList();}
 
     public Edit plan(Line line,String entered)throws IOException{
         if(!lines.contains(line))throw new IOException("Este evento no pertenece a esta ROM.");
@@ -425,6 +427,17 @@ public final class StudioRomDialogue {
         }
         private void put(Line line,Edit edit){
             if(edit==null)changes.remove(line);else changes.put(line,edit);
+        }
+        public String editorLabel(Line line){
+            if(!lines.contains(line))throw new IllegalArgumentException("Evento de otra ROM.");
+            String current=text(line);
+            if(!line.choicePrompt())return current.equals(line.original)?line.label():line.label()+" → "+current;
+            var fields=menuFields(line);
+            int edited=0;
+            for(var field:fields)if(changes.containsKey(field))edited++;
+            return "Escena "+(line.scene+1)+" · Evento "+(line.event+1)+" · "+line.trigger
+                    +" · Menú de "+(fields.size()-1)+" opciones"+(edited==0?"":" · "+edited+" cambios")
+                    +"\n"+current;
         }
         public List<Line> menuFields(Line line){
             if(!lines.contains(line)||line.choice==null)return List.of();

@@ -3,17 +3,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${MGBA_SRC:?mGBA source matching the supplied CMake build}"
 : "${MGBA_BUILD:?matching mGBA CMake static build}"
+fixture_class=StudioRomDialogueHarness
 case "${1:-movement}" in
     movement) fixture=movement-native; stem=move; mode=movement ;;
     jump) fixture=jump-native; stem=jump; mode=manual-jump ;;
-    *) echo "Usage: $0 [movement|jump]" >&2; exit 2 ;;
+    menu) fixture=unused; stem=menu; mode=whole-menu; fixture_class=StudioRomMenuNativeFixture ;;
+    *) echo "Usage: $0 [movement|jump|menu]" >&2; exit 2 ;;
 esac
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 mkdir "$out/roms"
 find core/src/main/java -name '*.java' >"$out/sources"
-java -XX:-UsePerfData -m jdk.compiler/com.sun.tools.javac.Main -d "$out/classes" @"$out/sources" harnesses/StudioRomDialogueHarness.java
+java -XX:-UsePerfData -m jdk.compiler/com.sun.tools.javac.Main -d "$out/classes" @"$out/sources" "harnesses/$fixture_class.java"
 cp -R core/src/main/resources/. "$out/classes/"
-java -XX:-UsePerfData -cp "$out/classes" studio.gba.core.StudioRomDialogueHarness "$out/roms" "$fixture"
+java -XX:-UsePerfData -cp "$out/classes" "studio.gba.core.$fixture_class" "$out/roms" "$fixture"
 # mCore layout depends on the exact CMake feature definitions.
 defs=$(sed -n 's/^C_DEFINES = //p' "$MGBA_BUILD/CMakeFiles/mgba.dir/flags.make")
 test -n "$defs"

@@ -140,10 +140,21 @@ public final class StudioRomDialogueHarness {
             var draft=source.draft();
             var fields=draft.menuFields(anchor);
             require(fields.size()==(three?4:3)&&fields.get(0).choicePrompt(),"menu order incl. heading");
+            var rows=source.editorRows();
+            require(rows.stream().filter(x->x.choicePrompt()).count()==1
+                    &&rows.stream().noneMatch(x->x.optionNumber()>0)
+                    &&rows.stream().anyMatch(x->x.conditionOperator!=null)
+                    &&rows.stream().anyMatch(x->x.event==1&&x.original.equals("NO CAMBIA")),
+                    "picker groups only menu text, not its independent condition or neighboring event");
+            var heading=fields.get(0);
+            require(draft.editorLabel(heading).contains("Menú de "+(fields.size()-1)+" opciones")
+                    &&!draft.editorLabel(heading).contains("cambios"),"picker shows menu kind and option count, no false dirty flag");
             var values=three?java.util.List.of("A","A".repeat(51),"B","C"):java.util.List.of("A","A".repeat(51),"B");
             require(draft.limit(anchor)<51,"original long options temporarily prevent first field growth");
             draft.replaceMenu(anchor,values);
             require(draft.count()==fields.size()&&draft.text(anchor).length()==51,"joint replace uses final byte budget");
+            require(draft.editorLabel(heading).contains(" · "+fields.size()+" cambios\nA"),
+                    "summary reflects grouped draft and current heading");
             var snapshot=draft.snapshot();
             var tooLong=three?java.util.List.of("PREPARADO","A".repeat(51),"B","C"):java.util.List.of("PREPARADO","A".repeat(51),"B");
             refuse(()->draft.replaceMenu(anchor,tooLong),"reject combined overflow without changing draft");
@@ -152,6 +163,7 @@ public final class StudioRomDialogueHarness {
             draft.replaceMenu(anchor,values);
             draft.undo();
             require(draft.count()==0&&!draft.canUndo()&&draft.text(anchor).equals("PRIMERO"),"one undo; no failed/no-op history steps");
+            require(!draft.editorLabel(heading).contains("cambios"),"undo clears the menu's draft badge");
             var patch=work.resolve("whole.bps");var replay=work.resolve("whole.gba");
             snapshot.export(patch.toFile());BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
             int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
