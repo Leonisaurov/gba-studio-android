@@ -498,7 +498,77 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_ITEM_QUANTITY_CONDITION_EXACT_BPS_OK");
     }
 
+    private static void itemEffectActions(Path work,boolean retain)throws Exception{
+        var project=GameProject.blank("Usar objeto propio");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,
+                "","0","","llave"));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GIVE_ITEM,
+                "A","1","","pocion"));
+        var use=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.USE_ITEM,"B","2","salud","pocion");
+        use.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(use);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.OPEN_INVENTORY,"START","",""));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.USE_ITEM,
+                "RIGHT","4","","bolsa")); // no effect variable; do not expose an unused operand.
+        String[] colors={"#FF0000","#00FF00"};
+        for(int i=0;i<colors.length;i++){
+            var target=new GameScene("test-health-"+i,"Destino",colors[i]);
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var event=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            event.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"salud",i==0?2:-3);
+            scene.getEvents().add(event);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("use-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var effects=source.lines().stream().filter(line->line.itemEffect).toList();
+        require(effects.size()==1&&effects.get(0).item.equals("POCION")&&effects.get(0).signedNumber()
+                &&effects.get(0).original.equals("2"),"only a real item effect is eligible");
+        var line=effects.get(0);
+        var draft=source.draft();
+        for(String bad:new String[]{"32768","-32769","2","2.0","+"})
+            refuse(()->draft.plan(line,bad),"reject invalid signed effect");
+        require(draft.plan(line,"-32768").replacement.equals("-32768")
+                &&draft.plan(line,"32767").replacement.equals("32767")
+                &&draft.plan(line,"0").replacement.equals("0"),"exact signed range and zero");
+        draft.add(draft.plan(line,"-3"));
+        var batch=draft.snapshot();
+        draft.undo();
+        require(draft.count()==0&&draft.text(line).equals("2"),"undo the item effect");
+        var patch=work.resolve("use.bps");
+        var output=work.resolve("use-patched.gba");
+        batch.export(patch.toFile());
+        BpsPatch.apply(origin.toFile(),patch.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET
+                +2*GbaRomExporter.EVENT_DATA_SIZE;
+        byte[] expected=original.clone();
+        expected[row+8]=(byte)253;expected[row+9]=(byte)255;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "only signed item effect changed; preserving object key, effect key, trigger, condition and event neighbors");
+        require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream()
+                .anyMatch(l->l.itemEffect&&l.original.equals("-3")),"negative effect reopens exactly");
+        if(!retain){
+            for(int offset:new int[]{row+2,row+22,row+26,row+100}){
+                var malformed=original.clone();
+                if(offset==row+22)Arrays.fill(malformed,offset,offset+4,(byte)0);
+                else malformed[offset]=(byte)(offset==row+2?3:offset==row+26?0:1);
+                Files.write(origin,malformed);
+                var lines=StudioRomTerrain.open(origin.toFile()).inspectDialogues().lines();
+                require(lines.stream().noneMatch(l->l.itemEffect)
+                        &&lines.stream().anyMatch(l->"POCION".equals(l.item)&&!l.itemEffect),
+                        "unrecognized used-item event cannot affect the separate grant");
+            }
+            Files.delete(origin);Files.delete(output);
+        }
+        Files.delete(patch);
+        System.out.println("STUDIO_AUTHORED_USE_ITEM_SIGNED_EFFECT_EXACT_BPS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("use-native")){itemEffectActions(Path.of(args[0]),true);return;}
+        if(args.length==1)itemEffectActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("item-native")){itemActions(Path.of(args[0]),true);return;}
         if(args.length==1)itemActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("music-only")){musicActions(Path.of(args[0]));return;}

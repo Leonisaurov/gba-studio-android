@@ -10,7 +10,8 @@ case "${1:-movement}" in
     menu) fixture=unused; stem=menu; mode=whole-menu; fixture_class=StudioRomMenuNativeFixture ;;
     menu-resume) fixture=resume; stem=menu; mode=menu-resume; fixture_class=StudioRomMenuNativeFixture ;;
     item) fixture=item-native; stem=item; mode=item-quantity ;;
-    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item]" >&2; exit 2 ;;
+    use) fixture=use-native; stem=use; mode=item-use ;;
+    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use]" >&2; exit 2 ;;
 esac
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 mkdir "$out/roms"

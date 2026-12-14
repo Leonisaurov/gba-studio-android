@@ -215,7 +215,45 @@ static int verifyItemQuantity(const char* origin,const char* patched){
     puts("STUDIO_AUTHORED_ITEM_BPS_NATIVE_INVENTORY_COUNT_ONLY_OK");
     return 0;
 }
+static int itemGlyph(const color_t* pixels,int x0,const unsigned rows[5]){
+    color_t fg=mColorFrom555(0x7fff)&0xffffff;
+    for(int y=0;y<5;y++)for(int x=0;x<3;x++)
+        if((pixels[(120+y)*W+x0+x]&0xffffff)!=((rows[y]&(1u<<(2-x)))?fg:0))return 0;
+    return 1;
+}
+static int useItemVariant(const char* path,color_t* pixels,int patched){
+    static const unsigned oneGlyph[]={2,6,2,2,7}, vGlyph[]={5,5,5,5,2};
+    struct mCore* c=startCore(path,pixels);
+    if(!c)return 30;
+    color_t initial=pixels[0];
+    menuKey(c,1u<<2); // SELECT without any effect cannot enter either destination.
+    int ok=pixels[0]==initial;
+    menuKey(c,1u); // A grants one consumable.
+    menuKey(c,1u<<3); // START opens the inventory.
+    ok=ok&&itemGlyph(pixels,14+4*17,oneGlyph);
+    menuKey(c,1u<<6); // UP dismisses the inventory.
+    menuKey(c,1u<<1); // B consumes the item.
+    menuKey(c,1u<<3);
+    ok=ok&&itemGlyph(pixels,50,vGlyph); // "VACIO": both variants consumed the same one item.
+    menuKey(c,1u<<6);
+    menuKey(c,1u<<2); // SELECT enters the destination matching the observed signed variable.
+    color_t expected=mColorFrom555(patched?(31u<<5):31u)&0xffffff;
+    ok=ok&&waitForMenuDestination(c,pixels,expected)>=0;
+    endCore(c);
+    if(!ok){
+        fprintf(stderr,"Item consumption/effect witness differs (patched=%d, pixel=%x)\n",patched,(unsigned)pixels[0]);
+        return 31;
+    }
+    return 0;
+}
+static int verifyUseItemEffect(const char* origin,const char* patched){
+    int result=useItemVariant(origin,one,0);
+    if(!result)result=useItemVariant(patched,two,1);
+    if(!result)puts("STUDIO_AUTHORED_USE_ITEM_NATIVE_CONSUMPTION_AND_SIGNED_EFFECT_OK");
+    return result;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"item-use"))return verifyUseItemEffect(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-quantity"))return verifyItemQuantity(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2],0);
     if(argc==4&&!strcmp(argv[3],"menu-resume"))return verifyWholeMenu(argv[1],argv[2],1);
