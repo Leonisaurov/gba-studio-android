@@ -1062,6 +1062,8 @@ public final class EditorActivity extends Activity {
         else if(line.tone!=null)
             body.addView(text(line.tone.min+"–"+line.tone.max+" "+line.tone.unit+". El activador y la condición se conservan."
                     +(line.tone==StudioRomDialogue.ToneField.FREQUENCY?" La vista previa muestra la frecuencia nominal del tono codificado.":""),14));
+        else if(line.classicBattle)
+            body.addView(text("Vida rival (1–99), ataque propio (1–30), ataque rival (1–99). Escribe los tres separados por comas.",14));
         else if(line.itemEffect)
             body.addView(text("Al usar "+line.item+" se consume una unidad y se suma este valor a su variable (−32768 a 32767).",14));
         else if(line.item!=null)
@@ -1075,8 +1077,8 @@ public final class EditorActivity extends Activity {
         input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null||line.item!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?"Desplazamiento X, Y":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Desplazamiento del objeto":line.tone!=null?line.tone.label:line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
+        input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?"Desplazamiento X, Y":line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Desplazamiento del objeto":line.tone!=null?line.tone.label:line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
@@ -1090,7 +1092,7 @@ public final class EditorActivity extends Activity {
             if(!terrainCurrent(terrain)||!editor.isShowing())return;
             try{
                 StudioRomDialogue.Edit edit=draft.plan(line,input.getText().toString());
-                new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Secuencia propuesta":line.movement!=null?"Desplazamiento propuesto":line.numeric()?"Valor propuesto":"Así se verá el texto")
+                new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Secuencia propuesta":line.movement!=null?"Desplazamiento propuesto":(line.numeric()||line.classicBattle)?"Valor propuesto":"Así se verá el texto")
                         .setMessage(line.movement!=null?edit.replacement+" px":line.tone!=null?edit.replacement+" "+line.tone.unit:line.itemEffect?line.item+" · cambio de variable: "+edit.replacement:line.item!=null?line.item+" × "+edit.replacement:line.variableAction!=null?line.variableAction+": "+edit.replacement
                                 :line.conditionOperator==null?edit.replacement:"Variable "+line.conditionOperator+" "+edit.replacement)
                         .setNegativeButton("Volver",null)

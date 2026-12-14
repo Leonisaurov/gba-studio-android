@@ -97,6 +97,36 @@ static void menuKey(struct mCore* c,unsigned key){
     c->setKeys(c,0);
     for(int i=0;i<3;i++)c->runFrame(c);
 }
+static int battleFrame(const char* path,color_t* pixels,unsigned attacks){
+    struct mCore* c=startCore(path,pixels);
+    if(!c)return 0;
+    // Wait long enough for the software renderer to finish drawing with the
+    // GBA clock, then issue a fresh button edge for each turn.
+    for(unsigned i=0;i<=attacks;i++){
+        menuKey(c,1);
+        for(int settle=0;settle<60;settle++)c->runFrame(c);
+    }
+    endCore(c);
+    return 1;
+}
+static int battleBar(const color_t* pixels,int y,int fill){
+    for(int x=0;x<176;x++){
+        color_t expected=mColorFrom555(x<fill?0x2CF5:0x38EA)&0xffffff;
+        if((pixels[y*W+32+x]&0xffffff)!=expected)return 0;
+    }
+    return 1;
+}
+static int verifyClassicBattle(const char* origin,const char* patched){
+    if(!render(origin,one,0,NULL)||!render(patched,two,0,NULL)||memcmp(one,two,sizeof(one))
+            ||!battleFrame(origin,one,0)||!battleFrame(patched,two,0)
+            ||!battleBar(one,48,176)||!battleBar(two,48,176)
+            ||!battleBar(one,69,176)||!battleBar(two,69,176)
+            ||!battleFrame(origin,one,1)||!battleFrame(patched,two,1))return 51;
+    if(!battleBar(one,48,176*16/20)||!battleBar(one,69,176*18/20)
+            ||!battleBar(two,48,176*21/28)||!battleBar(two,69,176*15/20))return 52;
+    puts("STUDIO_AUTHORED_CLASSIC_BATTLE_NATIVE_FIRST_TURN_BARS_OK");
+    return 0;
+}
 static int menuText(const color_t* pixels,const char* text,int x0,int y0,int limit){
     // Independent expected rows for the eight letters in this synthetic witness.
     static const unsigned font[][5]={{2,5,7,5,5},{6,5,6,5,6},{3,4,4,4,3},{6,5,5,5,6},
@@ -350,6 +380,7 @@ static int verifyMoveTarget(const char* origin,const char* patched){
     return 0;
 }
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"classic-battle"))return verifyClassicBattle(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"move-target"))return verifyMoveTarget(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"flag")){
         int result=nativeFlagVariant(argv[1],one,0);

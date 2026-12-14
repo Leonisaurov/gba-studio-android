@@ -883,7 +883,55 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_EVENT_BUTTONS_SHARED_GUARDS_AND_EXACT_BPS_OK");
     }
 
+    private static void classicBattleActions(Path work)throws Exception{
+        var project=GameProject.blank("Combate propio");
+        var scene=project.getStartScene();
+        scene.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,"","4","","llave"));
+        var event=new GameEvent(null,GameEvent.Trigger.INTERACT,GameEvent.Action.START_BATTLE,
+                "","20,4,2","","RIVAL");
+        event.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",3);
+        scene.getEvents().add(event);
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("classic-battle-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var field=source.editorRows().stream().filter(l->l.classicBattle).findFirst().orElseThrow();
+        var draft=source.draft();
+        require(field.original.equals("20,4,2"),"classic battle parameters");
+        for(String invalid:java.util.List.of("0,4,2","20,31,2","20,4,100","20,4", " 20, 04, 02 ","20,-1,2"))
+            refuse(()->draft.plan(field,invalid),"unsupported battle values and normalized no-op");
+        draft.add(draft.plan(field,"28,7,5"));
+        var snapshot=draft.snapshot();
+        draft.undo();
+        require(draft.count()==0&&draft.text(field).equals("20,4,2"),"atomic undo keeps original battle");
+        var bps=work.resolve("classic-battle.bps");
+        var output=work.resolve("classic-battle-patched.gba");
+        snapshot.export(bps.toFile());
+        BpsPatch.apply(origin.toFile(),bps.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET
+                +GbaRomExporter.EVENT_DATA_SIZE;
+        byte[] expected=original.clone();
+        expected[row+4]=5;expected[row+8]=28;expected[row+10]=7;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "three stat bytes only; gate, action-key prefix, title and source remain unchanged");
+        require(StudioRomTerrain.open(output.toFile()).inspectDialogues().editorRows().stream()
+                .anyMatch(l->l.classicBattle&&l.original.equals("28,7,5")),"BPS result opens as classic battle");
+        for(int offset:new int[]{4,8,12,18,50}){
+            byte[] bad=original.clone();
+            bad[row+offset]=0;
+            if(offset==8){bad[row+8]=1;bad[row+9]=0x7D;}
+            if(offset==12)Arrays.fill(bad,row+12,row+16,(byte)0);
+            if(offset==50)bad[row+offset]=1;
+            var badFile=Files.write(work.resolve("classic-battle-opaque.gba"),bad);
+            require(StudioRomTerrain.open(badFile.toFile()).inspectDialogues().editorRows().stream()
+                    .noneMatch(l->l.classicBattle),"opaque battle ABI must not be editable: "+offset);
+            Files.delete(badFile);
+        }
+        System.out.println("STUDIO_AUTHORED_CLASSIC_BATTLE_EXACT_BPS_GUARDS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("classic-battle-native")){classicBattleActions(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("target-native")){targetActions(Path.of(args[0]),true);return;}
         if(args.length==1)targetActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("flag-native")){flagActions(Path.of(args[0]),true);return;}

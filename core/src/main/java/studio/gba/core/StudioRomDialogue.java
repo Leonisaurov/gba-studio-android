@@ -86,6 +86,7 @@ public final class StudioRomDialogue {
         public final boolean itemEffect;
         public final FlagMode flagMode;
         public final List<MovableObject> moveObjects;
+        public final boolean classicBattle;
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction,ToneField tone){
             this(scene,event,start,original,trigger,maxChars,choice,field,conditionOperator,availableButtons,
                     variableAction,tone,null,null,0,null,false);
@@ -104,6 +105,14 @@ public final class StudioRomDialogue {
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,
                      String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,
                      SceneJump jump,int musicLimit,String item,boolean itemEffect,FlagMode flagMode,List<MovableObject> moveObjects){
+            this(scene,event,start,original,trigger,maxChars,choice,field,conditionOperator,
+                    availableButtons,variableAction,tone,movement,jump,musicLimit,item,itemEffect,flagMode,moveObjects,false);
+        }
+        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,
+                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,
+                     SceneJump jump,int musicLimit,String item,boolean itemEffect,FlagMode flagMode,
+                     List<MovableObject> moveObjects,boolean classicBattle){
+            this.classicBattle=classicBattle;
             this.flagMode=flagMode;this.moveObjects=moveObjects;
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
             this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;this.musicLimit=musicLimit;this.item=item;this.itemEffect=itemEffect;
@@ -124,7 +133,7 @@ public final class StudioRomDialogue {
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     public record Movement(int object,int maxX,int maxY) {}
@@ -242,6 +251,25 @@ public final class StudioRomDialogue {
                         if(!choices.isEmpty())bindings.add(new Line(s,e,at+5,Integer.toString(target+1),
                                 triggers[trigger],3,null,0,null,-1,null,null,null,new SceneJump(List.copyOf(choices)),0,null,false));
                         if(target!=s&&entries.contains(target))addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,"Cambiar escena");
+                    }
+                    continue;
+                }
+                if(action==GameEvent.Action.START_BATTLE.ordinal()){
+                    int hp=u16(rom,at+8),player=u16(rom,at+10),enemy=rom[at+4]&255;
+                    boolean unconditional=condition==GameEvent.Condition.NONE.ordinal();
+                    int data=at+16+(conditions[condition].comparesVariable()?2:0);
+                    int label=data+(unconditional?0:4);
+                    int end=terminatedAscii(rom,label,tail,63);
+                    // This is only the fixed-stat ABI. The table marker, noncanonical
+                    // bindings and unrecognized payload variants remain untouched.
+                    if(trigger==GameEvent.Trigger.INTERACT.ordinal()&&(rom[at+2]&255)==0
+                            &&((rom[at+3]&255)==255||(rom[at+3]&255)<u16(rom,scene+2))
+                            &&(rom[at+5]&255)==255&&hp>=1&&hp<=99&&player>=1&&player<=30&&enemy>=1&&enemy<=99
+                            &&(unconditional?u32(rom,at+12)==EMPTY_KEY:
+                                u32(rom,at+12)!=0&&u32(rom,at+12)!=EMPTY_KEY&&u32(rom,data)==EMPTY_KEY)
+                            &&end>=label&&allZero(rom,end+1,tail)){
+                        bindings.add(new Line(s,e,at,hp+","+player+","+enemy,triggers[trigger],8,
+                                null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),true));
                     }
                     continue;
                 }
@@ -442,6 +470,19 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.classicBattle){
+            String spec=entered==null?"":entered.trim();
+            if(spec.length()>32||!spec.matches("[0-9]{1,2} *, *[0-9]{1,2} *, *[0-9]{1,2}"))
+                throw new IOException("Escribe tres enteros: vida rival, ataque propio, ataque rival.");
+            String[] parts=spec.split(",");
+            int hp=Integer.parseInt(parts[0].trim()),player=Integer.parseInt(parts[1].trim()),
+                    enemy=Integer.parseInt(parts[2].trim());
+            if(hp<1||hp>99||player<1||player>30||enemy<1||enemy>99)
+                throw new IOException("Usa vida rival y ataque rival de 1 a 99, y ataque propio de 1 a 30.");
+            String value=hp+","+player+","+enemy;
+            if(value.equals(line.original))throw new IOException("Los valores no cambiaron.");
+            return new Edit(line,value);
+        }
         if(line.flagMode!=null){
             for(var mode:FlagMode.values())
                 if(mode!=line.flagMode&&mode.label.equals(entered))return new Edit(line,mode.label);
@@ -748,6 +789,13 @@ public final class StudioRomDialogue {
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
+            if(line.classicBattle){
+                String[] stats=replacement.split(",");
+                rom[line.start+8]=(byte)Integer.parseInt(stats[0]);
+                rom[line.start+10]=(byte)Integer.parseInt(stats[1]);
+                rom[line.start+4]=(byte)Integer.parseInt(stats[2]);
+                return;
+            }
             if(line.flagMode!=null){
                 for(var mode:FlagMode.values())if(mode.label.equals(replacement)){
                     rom[line.start]=(byte)mode.action.ordinal();return;

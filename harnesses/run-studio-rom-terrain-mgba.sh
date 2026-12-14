@@ -52,6 +52,11 @@ java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue" tar
 negative=0
 "$w/mgba" "$w/dialogue/target-origin.gba" "$w/dialogue/target-origin.gba" move-target || negative=$?
 test "$negative" -eq 50
+java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue" classic-battle-native
+"$w/mgba" "$w/dialogue/classic-battle-origin.gba" "$w/dialogue/classic-battle-patched.gba" classic-battle
+negative=0
+"$w/mgba" "$w/dialogue/classic-battle-origin.gba" "$w/dialogue/classic-battle-origin.gba" classic-battle || negative=$?
+test "$negative" -eq 52
 rm -r "$w/dialogue"
 java -cp "$w/classes" studio.gba.core.StudioRomPortalsHarness "$w/portals"
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal
