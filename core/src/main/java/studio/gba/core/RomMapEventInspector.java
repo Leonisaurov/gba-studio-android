@@ -192,6 +192,40 @@ public final class RomMapEventInspector {
         return Collections.unmodifiableList(cells);
     }
 
+    public static final class UnplacedGroup {
+        public final RomMapEventIndex.Location reason;
+        public final List<String> rows;
+
+        private UnplacedGroup(RomMapEventIndex.Location reason, List<String> rows) {
+            this.reason = reason;
+            this.rows = rows;
+        }
+
+        public String label() {
+            String name;
+            switch (reason) {
+                case UNDEFINED_CELL: name = "Terreno sin definir"; break;
+                case OUTSIDE_LAYOUT: name = "Fuera del mapa"; break;
+                case DISAGREES_WITH_MAP: name = "Ubicación contradictoria"; break;
+                default: throw new AssertionError(reason);
+            }
+            return name + " (" + rows.size() + ")";
+        }
+    }
+
+    /** Split static records by reason; an area never borrows coordinates outside the rectangle. */
+    public List<UnplacedGroup> unplacedGroups(TileRectangle area) {
+        var source = area == null ? index.unplaced
+                : index.footprint(area.left, area.top, area.right, area.bottom).unresolvedInSelection;
+        var groups = new ArrayList<UnplacedGroup>();
+        for (var reason : RomMapEventIndex.Location.values()) {
+            List<RomMapEventIndex.Entry> matching = new ArrayList<>();
+            for (var row : source) if (row.location == reason) matching.add(row);
+            if (!matching.isEmpty()) groups.add(new UnplacedGroup(reason, format(matching, true)));
+        }
+        return Collections.unmodifiableList(groups);
+    }
+
     public List<String> unresolved() {
         return format(index.unplaced, true);
     }

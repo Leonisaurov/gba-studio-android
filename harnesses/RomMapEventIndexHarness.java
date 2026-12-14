@@ -227,6 +227,23 @@ public final class RomMapEventIndexHarness {
         check(index.entries.size()==6&&index.at(1,2).size()==2); // Never filters inspection records.
         System.out.println("STUDIO_MAP_MARKER_FILTER_KEEPS_STACKED_ORDER_AND_LEAVES_INDEX_INTACT_OK");
         System.out.println("STUDIO_AUTHORED_EVENT_INDEX_STACKED_UNDEFINED_OUTSIDE_IMMUTABLE_OK");
+        var inspector = new RomMapEventInspector(map);
+        var whole = inspector.unplacedGroups(null);
+        check(whole.size()==3 && whole.get(0).label().equals("Terreno sin definir (1)")
+                && whole.get(1).label().equals("Fuera del mapa (1)")
+                && whole.get(2).label().equals("Ubicación contradictoria (2)"));
+        check(whole.get(2).rows.get(0).startsWith("Acceso · 1, 2")
+                && whole.get(2).rows.get(1).startsWith("Acceso · 4, 1"));
+        var scoped = inspector.unplacedGroups(TileRectangle.inside(4,3,3,2,1,1));
+        check(scoped.size()==2
+                && scoped.get(0).reason==RomMapEventIndex.Location.UNDEFINED_CELL && scoped.get(0).rows.get(0).contains("3, 1")
+                && scoped.get(1).reason==RomMapEventIndex.Location.DISAGREES_WITH_MAP && scoped.get(1).rows.size()==1
+                && scoped.get(1).rows.get(0).contains("1, 2"));
+        check(inspector.unplacedGroups(TileRectangle.inside(4,3,0,0,0,0)).isEmpty());
+        immutable(whole);
+        immutable(whole.get(2).rows);
+        check(inspector.placed(WARP).size()==1 && inspector.unresolvedCount()==4);
+        System.out.println("STUDIO_UNCONFIRMED_LOCATIONS_BY_REASON_GLOBAL_AND_SELECTED_AREA_OK");
         authoredInspector();
         authoredMetadata();
         footprint();

@@ -37,10 +37,27 @@ no ROM, table bytes or private material are required by this documentation.
 
 ## Map projection
 
+### Qué se puede inspeccionar y qué se puede editar
+
+En **Editar una ROM → Explorar mapas**, el perfil exacto permite navegar
+un catálogo de 425 mapas y 309 diseños. Se puede abrir un mapa por su
+grupo e ID, seguir conexiones y accesos registrados, e inspeccionar
+eventos y variantes de terreno. Al seleccionar un área, **Terreno del
+área** separa las variantes por tile, altura y colisión. Si una variante
+aparece más de una vez, se pueden recorrer sus casillas sin salir del
+mapa. Esta pantalla es de **solo lectura**; los destinos registrados no
+demuestran que se pueda acceder a ellos en todos los estados del juego.
+
+La edición de colisión de la ROM importada se abre desde **Vista previa
+del mapa** y sigue limitada al dormitorio descrito abajo. Los editores
+de escenas, diálogos y atlas de las ROM creadas con Studio son una ruta
+distinta: sus herramientas no convierten el catálogo importado en un
+editor general de Rojo Fuego.
+
 Studio's common canvas can display the literal geometry of the bedroom on
 2F in Pallet Town for the exact English FireRed Rev 1 fingerprint above.
 This is a 12×9 layout with 16px metatiles, one warp and three background
-events. Only the explicit collision edit below is enabled.
+events. Only the explicit collision edit below is enabled on this preview.
 
 For this one profile a local reference build of pret at
 [ce6406d](https://github.com/pret/pokefirered/tree/ce6406d8c2eaf46d543c8a2606de0c3cb1951982)

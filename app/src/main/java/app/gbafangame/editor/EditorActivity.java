@@ -1513,19 +1513,30 @@ public final class EditorActivity extends Activity {
                     }
                     if(events.unresolvedCount()>0){
                         Button unresolved=new Button(this);
-                        unresolved.setText("Eventos sin ubicación confirmada ("+events.unresolvedCount()+")");
+                        unresolved.setText("Revisar ubicaciones sin confirmar");
                         unresolved.setOnClickListener(v->{
-                            if(closed||base!=original)return;
-                            ScrollView list=new ScrollView(this);
-                            TextView rows=new TextView(this);
-                            rows.setText("• "+String.join("\n• ",events.unresolved()));
-                            rows.setPadding(dp(16),dp(8),dp(16),dp(8));
-                            // Dialog appearance is theme-provided; unlike the map surface,
-                            // its background need not be dark.
-                            rows.setTextAppearance(android.R.style.TextAppearance_Material_Body1);
-                            list.addView(rows);
-                            new AlertDialog.Builder(this).setTitle("Ubicaciones sin confirmar")
-                                .setView(list).setPositiveButton("Volver al mapa",null).show();
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            var captured=selection.complete()?selection.preview():null;
+                            var groupsByReason=events.unplacedGroups(captured);
+                            var report = new AlertDialog.Builder(this)
+                                .setTitle(captured==null?"Ubicaciones sin confirmar":"Ubicaciones sin confirmar del área")
+                                .setNegativeButton("Volver al mapa",null);
+                            if(groupsByReason.isEmpty()){
+                                report.setMessage("No hay registros sin ubicación confirmada dentro de esta área.");
+                            }else{
+                                String[] reasonLabels=new String[groupsByReason.size()];
+                                for(int i=0;i<reasonLabels.length;i++)reasonLabels[i]=groupsByReason.get(i).label();
+                                report.setItems(reasonLabels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing()
+                                            ||(selection.complete()?selection.preview():null)!=captured)return;
+                                    var group=groupsByReason.get(i);
+                                    // Text only: an uncertain record is never focused or followed on the map.
+                                    new AlertDialog.Builder(this).setTitle(group.label())
+                                        .setItems(group.rows.toArray(new String[0]),null)
+                                        .setNegativeButton("Volver al mapa",null).show();
+                                });
+                            }
+                            report.show();
                         });
                         body.addView(unresolved);
                     }
