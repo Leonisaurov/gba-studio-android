@@ -40,6 +40,23 @@ public final class StudioRomDialogue {
         VariableMode(String label,GameEvent.Action action){this.label=label;this.opcode=action.ordinal();}
     }
 
+    /** Only comparisons with the same signed operand and variable-key ABI. */
+    public enum Comparison {
+        EQUAL("=",GameEvent.Condition.VARIABLE_EQUALS),
+        DIFFERENT("≠",GameEvent.Condition.VARIABLE_NOT_EQUALS),
+        GREATER(">",GameEvent.Condition.VARIABLE_GREATER),
+        LESS("<",GameEvent.Condition.VARIABLE_LESS),
+        AT_LEAST("≥",GameEvent.Condition.VARIABLE_AT_LEAST),
+        AT_MOST("≤",GameEvent.Condition.VARIABLE_AT_MOST);
+        public final String symbol;
+        private final GameEvent.Condition condition;
+        Comparison(String symbol,GameEvent.Condition condition){this.symbol=symbol;this.condition=condition;}
+        static Comparison forCondition(GameEvent.Condition condition){
+            for(var candidate:values())if(candidate.condition==condition)return candidate;
+            return null;
+        }
+    }
+
     public static final class Line {
         public final int scene,event;
         public final String original,trigger;
@@ -66,6 +83,11 @@ public final class StudioRomDialogue {
         }
         public VariableMode variableMode(){
             return variableAction==null?null:variableAction.equals("Asignar variable")?VariableMode.ASSIGN:VariableMode.ADD;
+        }
+        public Comparison comparison(){
+            if(conditionOperator!=null)for(var candidate:Comparison.values())
+                if(candidate.symbol.equals(conditionOperator))return candidate;
+            return null;
         }
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
@@ -281,17 +303,9 @@ public final class StudioRomDialogue {
                         lines.add(new Line(s,e,start,fields[i],triggers[trigger],
                                 Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i,null,-1,null,null));
                 }
-                String comparison=switch(conditions[condition]){
-                    case VARIABLE_EQUALS -> "=";
-                    case VARIABLE_NOT_EQUALS -> "≠";
-                    case VARIABLE_GREATER -> ">";
-                    case VARIABLE_LESS -> "<";
-                    case VARIABLE_AT_LEAST -> "≥";
-                    case VARIABLE_AT_MOST -> "≤";
-                    default -> null;
-                };
-                if(comparison!=null)lines.add(new Line(s,e,at+16,
-                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison,-1,null,null));
+                var comparison=Comparison.forCondition(conditions[condition]);
+                if(comparison!=null&&u32(rom,at+12)!=0&&u32(rom,at+12)!=EMPTY_KEY)lines.add(new Line(s,e,at+16,
+                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison.symbol,-1,null,null));
                 addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,
                         choice?"Menú":"Diálogo");
             }
@@ -449,6 +463,7 @@ public final class StudioRomDialogue {
         public Edit plan(Line line,String entered)throws IOException{
             if(!lines.contains(line))throw new IOException("Este evento no pertenece a esta ROM.");
             if(line.variableMode()!=null)return planVariable(line,variableMode(line),entered);
+            if(line.comparison()!=null)return planComparison(line,comparison(line),entered);
             return StudioRomDialogue.this.plan(line,entered,limit(line));
         }
         public VariableMode variableMode(Line line){
@@ -462,6 +477,20 @@ public final class StudioRomDialogue {
             String value=signedValue(entered);
             if(mode==line.variableMode()&&value.equals(line.original))throw new IOException("La variable no cambió.");
             return new Edit(line,value,mode);
+        }
+        public Comparison comparison(Line line){
+            if(line==null||!lines.contains(line)||line.comparison()==null)
+                throw new IllegalArgumentException("No es una comparación de esta ROM.");
+            var edit=changes.get(line);
+            return edit==null?line.comparison():edit.comparison;
+        }
+        public Edit planComparison(Line line,Comparison operation,String entered)throws IOException{
+            if(line==null||!lines.contains(line)||line.comparison()==null||operation==null)
+                throw new IOException("Selecciona un operador de comparación válido.");
+            String value=signedValue(entered);
+            if(operation==line.comparison()&&value.equals(line.original))
+                throw new IOException("La condición no cambió.");
+            return new Edit(line,value,null,operation);
         }
         public List<Integer> sceneChoices(Line line){
             if(!lines.contains(line)||!line.sceneJump())return List.of();
@@ -496,7 +525,7 @@ public final class StudioRomDialogue {
         private void set(Line line,Edit next)throws IOException{
             Edit old=changes.get(line);
             if(old==next||old!=null&&next!=null&&old.replacement.equals(next.replacement)
-                    &&old.variableMode==next.variableMode)return;
+                    &&old.variableMode==next.variableMode&&old.comparison==next.comparison)return;
             if(next!=null&&old==null&&changes.size()==MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
             if(line.buttonBinding()&&next!=null&&occupiedInDraft(line,next.replacement))
                 throw new IOException("Otro evento del borrador ya usa ese botón.");
@@ -512,6 +541,7 @@ public final class StudioRomDialogue {
             if(!lines.contains(line))throw new IllegalArgumentException("Evento de otra ROM.");
             String current=text(line);
             if(line.variableMode()!=null&&changes.containsKey(line))return line.label()+" → "+variableMode(line).label+" "+current;
+            if(line.comparison()!=null&&changes.containsKey(line))return line.label()+" → "+comparison(line).symbol+" "+current;
             if(!line.choicePrompt())return current.equals(line.original)?line.label():line.label()+" → "+current;
             var fields=menuFields(line);
             int edited=0;
@@ -590,9 +620,11 @@ public final class StudioRomDialogue {
         private final Line line;
         public final String replacement;
         private final VariableMode variableMode;
-        private Edit(Line line,String replacement){this(line,replacement,line.variableMode());}
-        private Edit(Line line,String replacement,VariableMode variableMode){
-            this.line=line;this.replacement=replacement;this.variableMode=variableMode;
+        private final Comparison comparison;
+        private Edit(Line line,String replacement){this(line,replacement,line.variableMode(),line.comparison());}
+        private Edit(Line line,String replacement,VariableMode variableMode){this(line,replacement,variableMode,null);}
+        private Edit(Line line,String replacement,VariableMode variableMode,Comparison comparison){
+            this.line=line;this.replacement=replacement;this.variableMode=variableMode;this.comparison=comparison;
         }
         public void export(File path)throws IOException{
             Draft draft=draft();
@@ -636,6 +668,7 @@ public final class StudioRomDialogue {
             if(line.numeric()){
                 // Variable actions share the same signed value, key, and optional condition prefix ABI.
                 if(variableMode!=null)rom[line.start-7]=(byte)variableMode.opcode;
+                if(comparison!=null)rom[line.start-10]=(byte)comparison.condition.ordinal();
                 int threshold=Integer.parseInt(replacement);
                 if(line.tone!=null)threshold=line.tone.encode(threshold);
                 rom[line.start]=(byte)threshold;

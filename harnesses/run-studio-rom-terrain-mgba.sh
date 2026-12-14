@@ -37,6 +37,11 @@ java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue"
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/batch.gba" dialogue
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/mixed.gba" mixed
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/three-types.gba" mixed
+java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue" comparison-native
+"$w/mgba" "$w/dialogue/comparison-origin.gba" "$w/dialogue/comparison-patched.gba" condition-operator
+negative=0
+"$w/mgba" "$w/dialogue/comparison-origin.gba" "$w/dialogue/comparison-origin.gba" condition-operator || negative=$?
+test "$negative" -eq 46
 rm -r "$w/dialogue"
 java -cp "$w/classes" studio.gba.core.StudioRomPortalsHarness "$w/portals"
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal

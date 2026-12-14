@@ -566,6 +566,60 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_USE_ITEM_SIGNED_EFFECT_EXACT_BPS_OK");
     }
 
+    private static void comparisonActions(Path work,boolean nativeWitness)throws Exception{
+        var project=GameProject.blank("Comparación propia");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,"","-8","","estado"));
+        var event=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"B","","AAA");
+        event.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"estado",-7);
+        scene.getEvents().add(event);
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("comparison-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var line=source.lines().stream().filter(l->l.comparison()!=null).findFirst().orElseThrow();
+        var draft=source.draft();
+        var least=StudioRomDialogue.Comparison.AT_LEAST;
+        var less=StudioRomDialogue.Comparison.LESS;
+        require(draft.comparison(line)==least&&draft.text(line).equals("-7"),"source operator and signed operand");
+        refuse(()->draft.planComparison(line,least,"-07"),"no-op after normalization");
+        refuse(()->draft.planComparison(line,less,"-32769"),"signed underflow");
+        refuse(()->draft.planComparison(line,null,"-7"),"unsupported operator");
+        for(var operator:StudioRomDialogue.Comparison.values()){
+            draft.add(draft.planComparison(line,operator,"-32768"));
+            require(draft.comparison(line)==operator&&draft.text(line).equals("-32768"),"all supported operators");
+            draft.undo();
+        }
+        draft.add(draft.planComparison(line,less,"-7"));
+        require(draft.count()==1&&draft.editorLabel(line).contains("< -7"),"operator-only edit is listed");
+        draft.add(draft.plan(line,"12"));
+        require(draft.comparison(line)==less&&draft.text(line).equals("12"),"operand edit keeps staged operator");
+        draft.undo();
+        var snapshot=draft.snapshot();
+        draft.undo();
+        require(draft.count()==0&&draft.comparison(line)==least&&!draft.canUndo(),"comparison restores atomically");
+        var bps=work.resolve("comparison.bps");
+        var output=work.resolve("comparison-patched.gba");
+        snapshot.export(bps.toFile());
+        BpsPatch.apply(origin.toFile(),bps.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+GbaRomExporter.EVENT_DATA_SIZE;
+        byte[] expected=original.clone();
+        expected[row+6]=(byte)GameEvent.Condition.VARIABLE_LESS.ordinal();
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "only comparison opcode changes; key, operand, action and text stay byte-exact");
+        var reopen=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        require(reopen.lines().stream().anyMatch(l->l.comparison()==less&&l.original.equals("-7")),"reopen patched operator");
+        Files.delete(bps);
+        if(!nativeWitness){
+            byte[] corrupt=original.clone();
+            Arrays.fill(corrupt,row+12,row+16,(byte)0);
+            Files.write(origin,corrupt);
+            require(StudioRomTerrain.open(origin.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(l->l.comparison()!=null),"no write to a comparison with missing variable key");
+            Files.delete(origin);Files.delete(output);
+        }
+        System.out.println("STUDIO_AUTHORED_COMPARISON_OPERATOR_OPERAND_ATOMIC_EXACT_BPS_OK");
+    }
+
     private static void variableModeActions(Path work,boolean nativeWitness)throws Exception{
         var project=GameProject.blank("Operación propia");
         var scene=project.getStartScene();
@@ -700,6 +754,8 @@ public final class StudioRomDialogueHarness {
     }
 
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("comparison-native")){comparisonActions(Path.of(args[0]),true);return;}
+        if(args.length==1)comparisonActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("event-key-native")){eventButtonActions(Path.of(args[0]),true);return;}
         if(args.length==1)eventButtonActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("variable-mode-native")){variableModeActions(Path.of(args[0]),true);return;}

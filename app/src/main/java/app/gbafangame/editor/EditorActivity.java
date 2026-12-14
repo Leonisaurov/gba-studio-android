@@ -959,10 +959,55 @@ public final class EditorActivity extends Activity {
         });
     }
 
+    private void editStudioComparison(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
+        body.addView(text("Cambia la comparación y su valor sin cambiar la variable ni el evento.",14));
+        var modes=StudioRomDialogue.Comparison.values();
+        var options=new android.widget.Spinner(this);
+        options.setContentDescription("Operador de comparación");
+        String[] names={"Igual (=)","Distinto (≠)","Mayor (>)","Menor (<)","Al menos (≥)","Como máximo (≤)"};
+        var adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,names);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        options.setAdapter(adapter);options.setSelection(draft.comparison(line).ordinal());body.addView(options);
+        EditText value=new EditText(this);
+        value.setSingleLine(true);
+        value.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+        value.setText(draft.text(line));value.setContentDescription("Valor de la condición");
+        body.addView(value);
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var builder=new AlertDialog.Builder(this).setTitle("Editar condición").setView(body)
+                .setNegativeButton("Volver",(d,n)->back.run()).setPositiveButton("Vista previa",null);
+        if(draft.comparison(line)!=line.comparison()||!draft.text(line).equals(line.original))
+            builder.setNeutralButton("Restaurar original",(d,n)->{
+                if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                try{draft.restore(line);back.run();}
+                catch(IOException denied){status.setText(denied.getMessage());}
+            });
+        var dialog=builder.create();
+        dialog.setOnCancelListener(d->back.run());dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||draft!=dialogueDraft||!dialog.isShowing())return;
+            try{
+                var mode=modes[options.getSelectedItemPosition()];
+                var edit=draft.planComparison(line,mode,value.getText().toString());
+                new AlertDialog.Builder(this).setTitle("Condición propuesta")
+                        .setMessage("Variable "+mode.symbol+" "+edit.replacement)
+                        .setNegativeButton("Volver",null).setPositiveButton("Añadir al borrador",(d,n)->{
+                            if(!terrainCurrent(terrain)||draft!=dialogueDraft||!dialog.isShowing())return;
+                            try{draft.add(edit);dialog.dismiss();back.run();}
+                            catch(IOException denied){value.setError(denied.getMessage());}
+                        }).show();
+            }catch(IOException denied){value.setError(denied.getMessage());}
+        });
+    }
+
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
         if(line.variableMode()!=null){editStudioVariable(terrain,source,draft,line);return;}
+        if(line.comparison()!=null){editStudioComparison(terrain,source,draft,line);return;}
         if(line.choicePrompt()){editStudioMenu(terrain,source,draft,line);return;}
         if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
         if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}

@@ -292,7 +292,27 @@ static int verifyEventButton(const char* origin,const char* patched){
     if(!result)puts("STUDIO_AUTHORED_EVENT_BUTTON_NATIVE_OLD_OFF_NEW_ON_OK");
     return result;
 }
+static int compareDialogVariant(const char* path,color_t* pixels,int patched){
+    static color_t initial[W*H];
+    struct mCore* c=startCore(path,pixels);
+    if(!c)return 45;
+    memcpy(initial,pixels,sizeof(initial));
+    menuKey(c,1u<<2); // A different button cannot activate the event.
+    int ok=memcmp(initial,pixels,sizeof(initial))==0;
+    menuKey(c,1u<<1); // -8 >= -7 is false; -8 < -7 is true.
+    for(int i=0;i<10;i++)c->runFrame(c);
+    if(patched)ok=ok&&menuText(pixels,"AAA",14,120,3);
+    else ok=ok&&memcmp(initial,pixels,sizeof(initial))==0;
+    endCore(c);
+    return ok?0:46;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"condition-operator")){
+        int result=compareDialogVariant(argv[1],one,0);
+        if(!result)result=compareDialogVariant(argv[2],two,1);
+        if(!result)puts("STUDIO_AUTHORED_CONDITION_OPERATOR_SIGNED_NATIVE_DIALOGUE_OK");
+        return result;
+    }
     if(argc==4&&!strcmp(argv[3],"event-key"))return verifyEventButton(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"variable-mode"))return verifyVariableMode(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-use"))return verifyUseItemEffect(argv[1],argv[2]);
