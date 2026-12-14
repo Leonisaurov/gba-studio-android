@@ -324,7 +324,33 @@ static int nativeFlagVariant(const char* path,color_t* pixels,int toggle){
     }
     return 0;
 }
+static int verifyMoveTarget(const char* origin,const char* patched){
+    static color_t initial[W*H], check[W*H];
+    if(!render(origin,initial,5,NULL)||!render(patched,check,5,NULL)
+            ||memcmp(initial,check,sizeof(initial))
+            ||!render(origin,one,4,NULL)||!render(patched,two,4,NULL))return 49;
+    const color_t first=mColorFrom555(31u|(31u<<10))&0xffffff;
+    const color_t second=mColorFrom555(31u<<10)&0xffffff;
+    for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+        int i=y*W+x, old1=box8(x,y,72,40), old2=box8(x,y,104,72);
+        int new1=box8(x,y,88,32), new2=box8(x,y,120,64);
+        if(((initial[i]&0xffffff)==first)!=old1
+                ||((initial[i]&0xffffff)==second)!=old2
+                ||((one[i]&0xffffff)==first)!=new1
+                ||((one[i]&0xffffff)==second)!=old2
+                ||((two[i]&0xffffff)==first)!=old1
+                ||((two[i]&0xffffff)==second)!=new2
+                ||(!old1&&!new1&&one[i]!=initial[i])
+                ||(!old2&&!new2&&two[i]!=initial[i])){
+            fprintf(stderr,"Retarget pixel %d,%d: %x / %x / %x\n",x,y,(unsigned)initial[i],(unsigned)one[i],(unsigned)two[i]);
+            return 50;
+        }
+    }
+    puts("STUDIO_AUTHORED_MOVEMENT_TARGET_NATIVE_SECOND_OBJECT_ONLY_OK");
+    return 0;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"move-target"))return verifyMoveTarget(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"flag")){
         int result=nativeFlagVariant(argv[1],one,0);
         if(!result)result=nativeFlagVariant(argv[2],two,1);

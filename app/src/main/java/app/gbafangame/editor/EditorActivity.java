@@ -1022,11 +1022,34 @@ public final class EditorActivity extends Activity {
         dialog.show();
     }
 
+    private void chooseStudioMovementTarget(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        var objects=line.moveObjects;
+        int selected=0;
+        int number=Integer.parseInt(draft.text(line));
+        for(int i=0;i<objects.size();i++)if(objects.get(i).number()==number)selected=i;
+        String[] labels=objects.stream().map(StudioRomDialogue.MovableObject::label).toArray(String[]::new);
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var dialog=new AlertDialog.Builder(this).setTitle("Objeto que se mueve")
+                .setSingleChoiceItems(labels,selected,(picker,i)->{
+                    if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                    String chosen=Integer.toString(objects.get(i).number());
+                    try{
+                        if(chosen.equals(line.original))draft.restore(line);
+                        else if(!chosen.equals(draft.text(line)))draft.add(draft.plan(line,chosen));
+                        picker.dismiss();back.run();
+                    }catch(IOException denied){status.setText(denied.getMessage());}
+                }).setNegativeButton("Volver",(d,i)->back.run()).create();
+        dialog.setOnCancelListener(d->back.run());
+        dialog.show();
+    }
+
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
         if(line.variableMode()!=null){editStudioVariable(terrain,source,draft,line);return;}
         if(line.flagMode!=null){chooseStudioFlagMode(terrain,source,draft,line);return;}
+        if(line.movementTarget()){chooseStudioMovementTarget(terrain,source,draft,line);return;}
         if(line.comparison()!=null){editStudioComparison(terrain,source,draft,line);return;}
         if(line.choicePrompt()){editStudioMenu(terrain,source,draft,line);return;}
         if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
@@ -1053,7 +1076,7 @@ public final class EditorActivity extends Activity {
         if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null||line.item!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?"Desplazamiento X, Y":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Mover objeto "+(line.movement.object()+1):line.tone!=null?line.tone.label:line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Desplazamiento del objeto":line.tone!=null?line.tone.label:line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
@@ -1234,6 +1257,22 @@ public final class EditorActivity extends Activity {
                     resources.setText("Recursos gráficos compartidos");
                     resources.setOnClickListener(v->showMapTilesetUses(base,navigation,mapDialog));
                     body.addView(resources);
+                    var eventOverlaps=navigation.eventOverlaps();
+                    if(!eventOverlaps.isEmpty()){
+                        Button sharedEvents=new Button(this);
+                        sharedEvents.setText("Tablas de eventos compartidas ("+eventOverlaps.size()+")");
+                        sharedEvents.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=new String[eventOverlaps.size()];
+                            for(int i=0;i<labels.length;i++)labels[i]=eventOverlaps.get(i).label();
+                            new AlertDialog.Builder(this).setTitle("Bytes de eventos · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    showMapStructure(base,navigation.inspectEventOverlap(eventOverlaps.get(i)),mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(sharedEvents);
+                    }
                     var selection=new studio.gba.core.RomMapEventAreaSelection(events,incoming);
                     Button outgoingReport=new Button(this);
                     var connections=navigation.connections();

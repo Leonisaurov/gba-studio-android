@@ -53,6 +53,18 @@ apuntan al mismo conjunto de gráficos principal o secundario. Compartir
 un conjunto no significa compartir el diseño, verse igual ni estar
 conectados dentro del juego.
 
+**Tablas de eventos compartidas** aparece cuando el catálogo valida que
+dos mapas comparten algún tramo de sus tablas de eventos. Indica las
+filas correspondientes y si el tramo coincide por completo o solo en
+parte. El listado no ejecuta scripts ni permite editar esos datos.
+
+**Tablas de eventos compartidas** aparece si los registros de dos mapas
+ocupan parte de los mismos bytes. El informe distingue tramos completos
+de solapes parciales, e indica las filas implicadas en ambos mapas aunque
+sean de tipos diferentes. Solo navega entre mapas del catálogo: no abre
+un acceso del juego, no prueba que un evento se ejecute y no permite editar
+esos bytes.
+
 La edición de colisión de la ROM importada se abre desde **Vista previa
 del mapa** y sigue limitada al dormitorio descrito abajo. Los editores
 de escenas, diálogos y atlas de las ROM creadas con Studio son una ruta

@@ -47,6 +47,11 @@ java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue" fla
 negative=0
 "$w/mgba" "$w/dialogue/flag-origin.gba" "$w/dialogue/flag-origin.gba" flag || negative=$?
 test "$negative" -eq 48
+java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue" target-native
+"$w/mgba" "$w/dialogue/target-origin.gba" "$w/dialogue/target-patched.gba" move-target
+negative=0
+"$w/mgba" "$w/dialogue/target-origin.gba" "$w/dialogue/target-origin.gba" move-target || negative=$?
+test "$negative" -eq 50
 rm -r "$w/dialogue"
 java -cp "$w/classes" studio.gba.core.StudioRomPortalsHarness "$w/portals"
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal

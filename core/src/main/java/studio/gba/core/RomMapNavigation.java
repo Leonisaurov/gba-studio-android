@@ -315,6 +315,50 @@ public final class RomMapNavigation {
         return moveTo(peer.map, null);
     }
 
+    public static final class EventOverlap {
+        public final FireRedMapCatalog.Entry map;
+        public final long bytes;
+        public final boolean sameSpan;
+        private final Object origin;
+        private final String localRows, otherRows;
+
+        private EventOverlap(FireRedMapCatalog.Entry map, Object origin, FireRedMapCatalog.EventSpan source,
+                             FireRedMapCatalog.EventSpan target, long lo, long hi) {
+            this.map = map; this.origin = origin;
+            this.bytes = hi - lo;
+            this.sameSpan = source.start == target.start && source.end == target.end;
+            this.localRows = source.label(lo, hi);
+            this.otherRows = target.label(lo, hi);
+        }
+
+        public String label() {
+            return map.label() + "\n" + localRows + " → " + otherRows
+                    + " · " + bytes + " bytes · " + (sameSpan ? "Mismo tramo" : "Solape parcial");
+        }
+    }
+
+    /** Compare validated, non-empty table spans without interpreting or executing an event. */
+    public List<EventOverlap> eventOverlaps() {
+        if (current.eventSpans.isEmpty()) return List.of();
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var result = new ArrayList<EventOverlap>();
+        for (var candidate : maps) {
+            if (candidate == current || candidate.catalogIdentity != current.catalogIdentity) continue;
+            for (var source : current.eventSpans) for (var target : candidate.eventSpans) {
+                long lo = Math.max(source.start, target.start), hi = Math.min(source.end, target.end);
+                if (lo < hi) result.add(new EventOverlap(candidate, stamp, source, target, lo, hi));
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    public RomMapNavigation inspectEventOverlap(EventOverlap overlap) {
+        if (overlap == null || overlap.origin != stamp || catalog.get(id(overlap.map.group, overlap.map.map)) != overlap.map)
+            throw new IllegalArgumentException("El solape no pertenece a este mapa abierto");
+        return moveTo(overlap.map, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {

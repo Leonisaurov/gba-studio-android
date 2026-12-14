@@ -34,6 +34,22 @@ public final class FireRedMapCatalog {
         }
     }
 
+    static final class EventSpan {
+        private static final String[] NAMES = {"Objetos", "Accesos", "Disparadores", "Eventos de fondo"};
+        final int kind, stride;
+        final long start, end;
+
+        EventSpan(int kind, long start, int count, int stride) {
+            this.kind = kind; this.stride = stride; this.start = start;
+            this.end = start + (long) count * stride;
+        }
+
+        String label(long lo, long hi) {
+            long first = (lo - start) / stride, last = (hi - 1 - start) / stride;
+            return NAMES[kind] + (first == last ? " · Fila " + first : " · Filas " + first + "–" + last);
+        }
+    }
+
     public static final class Entry {
         public final int group, map, width, height, layoutId;
         public final int objects, warps, coordinateEvents, backgroundEvents;
@@ -43,10 +59,11 @@ public final class FireRedMapCatalog {
         final long layoutRecord, gridStart, gridEnd, primaryTileset, secondaryTileset;
         final Object catalogIdentity;
         final List<StaticWarp> staticWarps;
+        final List<EventSpan> eventSpans;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
                       boolean mapScripts, List<Link> links, long anchor, long layoutRecord, long gridStart,
                       long primaryTileset, long secondaryTileset,
-                      Object catalogIdentity, List<StaticWarp> staticWarps) {
+                      Object catalogIdentity, List<StaticWarp> staticWarps, List<EventSpan> eventSpans) {
             this.group = group; this.map = map; this.width = width; this.height = height;
             this.layoutId = layoutId;
             this.objects = counts[0]; this.warps = counts[1];
@@ -60,6 +77,7 @@ public final class FireRedMapCatalog {
             this.secondaryTileset = secondaryTileset;
             this.catalogIdentity = catalogIdentity;
             this.staticWarps = Collections.unmodifiableList(staticWarps);
+            this.eventSpans = Collections.unmodifiableList(eventSpans);
         }
         public String label() { return "Mapa " + group + " · " + map + " (" + width + " × " + height + ")"; }
     }
@@ -173,13 +191,18 @@ public final class FireRedMapCatalog {
         if (scripts != 0) range(file, scripts, 1, 1); // No script decoding or execution.
         int[] eventCounts = new int[4];
         List<StaticWarp> staticWarps = new ArrayList<>();
+        List<EventSpan> eventSpans = new ArrayList<>();
         long events = u32(header, 4);
         if (events != 0) {
             byte[] rows = read(file, events, 20, 4);
             int[] stride = {24, 8, 16, 12};
             for (int i = 0; i < 4; i++) {
                 int n = eventCounts[i] = u8(rows, i);
-                if (n != 0) range(file, u32(rows, 4 + 4 * i), (long)n * stride[i], i == 1 ? 2 : 4);
+                if (n != 0) {
+                    long address = u32(rows, 4 + 4 * i);
+                    range(file, address, (long)n * stride[i], i == 1 ? 2 : 4);
+                    eventSpans.add(new EventSpan(i, address, n, stride[i]));
+                }
             }
             if (eventCounts[1] != 0) {
                 byte[] warps = read(file, u32(rows, 8), eventCounts[1] * 8, 2);
@@ -210,7 +233,7 @@ public final class FireRedMapCatalog {
             }
         }
         return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, scripts != 0,
-                links, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps);
+                links, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, eventSpans);
     }
 
     private static boolean validId(int group, int map, int[] limits) {

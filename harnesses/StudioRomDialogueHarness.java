@@ -332,6 +332,71 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_MOVEMENT_VECTOR_ATOMIC_BPS_AND_IDENTITY_OK");
     }
 
+    private static void targetActions(Path work,boolean nativeWitness)throws Exception{
+        var project=GameProject.blank("Objetivo propio");
+        var scene=project.getStartScene();
+        scene.setBackgroundColor("#101820");
+        scene.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+        GameObject first=null;
+        for(int i=0;i<2;i++){
+            var obj=GameObject.create(GameObject.Kind.DECORATION,i==0?72:104,i==0?40:72);
+            obj.setWidth(8);obj.setHeight(8);obj.setColor(i==0?"#FF00FF":"#0000FF");
+            obj.setSpritePixels("c".repeat(64));scene.getObjects().add(obj);
+            if(i==0)first=obj;
+        }
+        var event=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.MOVE_OBJECT,"B","16,-8","",first.getId());
+        event.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(event);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,"","0","","llave"));
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("target-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var target=source.lines().stream().filter(l->l.movementTarget()).findFirst().orElseThrow();
+        var vector=source.lines().stream().filter(l->l.movement!=null).findFirst().orElseThrow();
+        var draft=source.draft();
+        require(target.moveObjects.size()==2&&target.original.equals("2")
+                &&target.moveObjects.get(1).label().contains("104, 72"),"both verified objects; no hero or arbitrary index");
+        for(String denied:new String[]{"1","2","4","03","-1","256"})
+            refuse(()->draft.plan(target,denied),"reject hero, unknown, unsigned overflow or no-op retarget");
+        draft.add(draft.plan(target,"3"));
+        require(draft.editorLabel(target).contains("104, 72"),"draft labels actual new target");
+        var snapshot=draft.snapshot();
+        draft.add(draft.plan(vector,"-2,3"));
+        require(draft.count()==2,"moving target and vector compose");
+        var bps=work.resolve("target.bps");
+        var output=work.resolve("target-patched.gba");
+        draft.snapshot().export(bps.toFile());
+        BpsPatch.apply(origin.toFile(),bps.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        byte[] expected=original.clone();
+        expected[row+4]=2;
+        expected[row+8]=(byte)254;expected[row+9]=(byte)255;expected[row+10]=3;expected[row+11]=0;
+        require(Arrays.equals(expected,Files.readAllBytes(output)),"exact combined target and vector edit");
+        draft.undo();
+        require(draft.count()==1&&draft.text(vector).equals("16,-8"),"undo vector retains target");
+        draft.undo();
+        require(draft.count()==0&&draft.text(target).equals("2"),"undo target is independent");
+        snapshot.export(bps.toFile());
+        BpsPatch.apply(origin.toFile(),bps.toFile(),output.toFile());
+        expected=original.clone();expected[row+4]=2;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "pure target edit changes only object index");
+        var reopen=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        require(reopen.lines().stream().anyMatch(l->l.movementTarget()&&l.original.equals("3")),"reopens as selected object");
+        Files.delete(bps);
+        if(!nativeWitness){
+            for(int bad:new int[]{row+2,row+4,row+28}){
+                byte[] malformed=original.clone();
+                malformed[bad]=(byte)(bad==row+4?0:3);
+                Files.write(origin,malformed);
+                require(StudioRomTerrain.open(origin.toFile()).inspectDialogues().lines().stream()
+                        .noneMatch(l->l.movementTarget()),"ambiguous button, hero target or opaque tail refused");
+            }
+            Files.delete(origin);Files.delete(output);
+        }
+        System.out.println("STUDIO_AUTHORED_MOVEMENT_TARGET_ONLY_EXACT_BPS_AND_UNDO_OK");
+    }
+
     private static void sceneJumpActions(Path work,boolean keepNativeWitnesses)throws Exception{
         var project=GameProject.blank("Salto propio");
         var from=project.getStartScene();
@@ -819,6 +884,8 @@ public final class StudioRomDialogueHarness {
     }
 
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("target-native")){targetActions(Path.of(args[0]),true);return;}
+        if(args.length==1)targetActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("flag-native")){flagActions(Path.of(args[0]),true);return;}
         if(args.length==1)flagActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("comparison-native")){comparisonActions(Path.of(args[0]),true);return;}

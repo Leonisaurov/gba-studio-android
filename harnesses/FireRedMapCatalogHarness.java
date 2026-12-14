@@ -77,6 +77,38 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_STATIC_MAP_FILTERS_KEEP_FULL_CATALOG_NAVIGATION_OK");
     }
 
+    private static void eventStorage(File path)throws IOException{
+        var bytes=fixture();
+        bytes.put(0x300,(byte)2); // Two object rows [0x380,0x3b0).
+        bytes.putInt(ONE+4,pointer(0x3e0));
+        bytes.put(0x3e1,(byte)6).putInt(0x3e8,pointer(0x380)); // Same span, different row type.
+        bytes.put(0x3e2,(byte)1).putInt(0x3ec,pointer(0x390)); // Crosses the object row boundary.
+        bytes.put(0x3e3,(byte)1).putInt(0x3f0,pointer(0x3b0)); // Adjacent, not overlapping.
+        bytes.putInt(TWO+4,pointer(0x3c0));
+        bytes.putInt(0x3c4,pointer(0x380)); // A zero-count pointer must not be used.
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(0),maps.get(1)),maps.get(0));
+        var overlap=nav.eventOverlaps();
+        check(overlap.size()==2&&overlap.stream().allMatch(o->o.map==maps.get(1)),
+                "adjacent ranges and empty arrays cannot create overlaps");
+        check(overlap.get(0).sameSpan&&overlap.get(0).bytes==48&&overlap.get(0).label().contains(
+                "Objetos · Filas 0–1 → Accesos · Filas 0–5"),"exact byte span despite different row strides");
+        check(!overlap.get(1).sameSpan&&overlap.get(1).bytes==16&&overlap.get(1).label().contains(
+                "Objetos · Filas 0–1 → Disparadores · Fila 0"),"partial overlap crosses an exact row boundary");
+        var destination=nav.inspectEventOverlap(overlap.get(1));
+        check(destination.current==maps.get(1)&&destination.back().current==maps.get(0)
+                &&nav.connections().isEmpty(),"read-only catalog travel only");
+        try{destination.inspectEventOverlap(overlap.get(1));throw new AssertionError("stale link accepted");}
+        catch(IllegalArgumentException expected){}
+        try{overlap.clear();throw new AssertionError("mutable report");}
+        catch(UnsupportedOperationException expected){}
+        var reread=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),reread.get(1)),maps.get(0)).eventOverlaps().isEmpty(),
+                "same addresses across catalog snapshots never alias");
+        rejects(path,bytes.putInt(0x3ec,pointer(0x7f8)),"out-of-ROM nonempty array rejected");
+        System.out.println("STUDIO_EVENT_STORAGE_EXACT_PARTIAL_ADJACENT_AND_FOREIGN_SNAPSHOT_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -586,6 +618,7 @@ public final class FireRedMapCatalogHarness {
             directMapLookup(p);
             catalogFilters(p);
             tilesetReferences(p);
+            eventStorage(p);
             navigation(p);
             incomingConnections(p);
             edgeGeometry(p);
