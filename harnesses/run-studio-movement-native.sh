@@ -1,23 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${MGBA_SRC:?mGBA 0.11 source with mColor}"
+: "${MGBA_SRC:?mGBA source matching the supplied CMake build}"
 : "${MGBA_BUILD:?matching mGBA CMake static build}"
+case "${1:-movement}" in
+    movement) fixture=movement-native; stem=move; mode=movement ;;
+    jump) fixture=jump-native; stem=jump; mode=manual-jump ;;
+    *) echo "Usage: $0 [movement|jump]" >&2; exit 2 ;;
+esac
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 mkdir "$out/roms"
 find core/src/main/java -name '*.java' >"$out/sources"
 java -XX:-UsePerfData -m jdk.compiler/com.sun.tools.javac.Main -d "$out/classes" @"$out/sources" harnesses/StudioRomDialogueHarness.java
 cp -R core/src/main/resources/. "$out/classes/"
-java -XX:-UsePerfData -cp "$out/classes" studio.gba.core.StudioRomDialogueHarness "$out/roms" movement-native
+java -XX:-UsePerfData -cp "$out/classes" studio.gba.core.StudioRomDialogueHarness "$out/roms" "$fixture"
 # mCore layout depends on the exact CMake feature definitions.
 defs=$(sed -n 's/^C_DEFINES = //p' "$MGBA_BUILD/CMakeFiles/mgba.dir/flags.make")
 test -n "$defs"
 read -r -a abi_flags <<<"$defs"
-"${CC:-cc}" -Dcolor_t=mColor -std=gnu11 -O1 "${abi_flags[@]}" -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
+color_flags=()
+if grep -Eq 'setVideoBuffer.*mColor' "$MGBA_SRC/include/mgba/core/core.h"; then
+    color_flags=(-Dcolor_t=mColor)
+fi
+"${CC:-cc}" "${color_flags[@]}" -std=gnu11 -O1 "${abi_flags[@]}" -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
     harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_BUILD/libmgba.a" -lm -lpthread -ldl -lz -o "$out/mgba"
-base="$out/roms/move-origin.gba"
-if "$out/mgba" "$base" "$base" movement; then
-    echo "The movement differential accepted an unchanged ROM" >&2
+base="$out/roms/$stem-origin.gba"
+if "$out/mgba" "$base" "$base" "$mode"; then
+    echo "The event differential accepted an unchanged ROM" >&2
     exit 1
 fi
-"$out/mgba" "$base" "$out/roms/move-patched.gba" movement
+"$out/mgba" "$base" "$out/roms/$stem-patched.gba" "$mode"

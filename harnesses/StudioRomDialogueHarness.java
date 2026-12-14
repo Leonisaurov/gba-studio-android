@@ -274,7 +274,7 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_MOVEMENT_VECTOR_ATOMIC_BPS_AND_IDENTITY_OK");
     }
 
-    private static void sceneJumpActions(Path work)throws Exception{
+    private static void sceneJumpActions(Path work,boolean keepNativeWitnesses)throws Exception{
         var project=GameProject.blank("Salto propio");
         var from=project.getStartScene();
         var oldScene=new GameScene("old","Vieja","#FF0000");
@@ -290,7 +290,9 @@ public final class StudioRomDialogueHarness {
         go.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
         from.getEvents().add(go);
         from.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","OTRO"));
-        from.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.GO_TO_SCENE,"",oldScene.getId(),""));
+        noHero.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.GO_TO_SCENE,"",oldScene.getId(),""));
+        from.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,
+                "","0","","llave"));
         var original=new GbaRomExporter().exportProject(project);
         var input=Files.write(work.resolve("jump-origin.gba"),original);
         var source=StudioRomTerrain.open(input.toFile()).inspectDialogues();
@@ -319,13 +321,14 @@ public final class StudioRomDialogueHarness {
                 "only intended scene byte and neighboring selected text changed");
         var patched=StudioRomTerrain.open(output.toFile()).inspectDialogues();
         require(patched.lines().stream().anyMatch(l->l.sceneJump()&&l.original.equals("3")),"reopen edited destination");
-        for(int altered:new int[]{row+2,row+5,row+22}){
+        if(!keepNativeWitnesses)for(int altered:new int[]{row+2,row+5,row+22}){
             byte[] malformed=original.clone();malformed[altered]=(byte)255;
             Files.write(input,malformed);
             require(StudioRomTerrain.open(input.toFile()).inspectDialogues().lines().stream().noneMatch(StudioRomDialogue.Line::sceneJump),
                     "ambiguous mask, invalid scene or opaque suffix fails closed");
         }
-        Files.delete(input);Files.delete(output);Files.delete(patch);
+        if(!keepNativeWitnesses){Files.delete(input);Files.delete(output);}
+        Files.delete(patch);
         System.out.println("STUDIO_AUTHORED_MANUAL_SCENE_JUMP_SAFE_ENTRY_AND_EXACT_BPS_OK");
     }
 
@@ -334,8 +337,10 @@ public final class StudioRomDialogueHarness {
             toneActions(Path.of(args[0]),args[1].equals("tone-pcm"));return;
         }
         if(args.length>1&&args[1].equals("movement-native")){movementActions(Path.of(args[0]),true);return;}
-        if(args.length>1&&args[1].equals("jumps-only")){sceneJumpActions(Path.of(args[0]));return;}
-        if(args.length==1){sceneJumpActions(Path.of(args[0]));movementActions(Path.of(args[0]),false);toneActions(Path.of(args[0]),false);}
+        if(args.length>1&&(args[1].equals("jumps-only")||args[1].equals("jump-native"))){
+            sceneJumpActions(Path.of(args[0]),args[1].equals("jump-native"));return;
+        }
+        if(args.length==1){sceneJumpActions(Path.of(args[0]),false);movementActions(Path.of(args[0]),false);toneActions(Path.of(args[0]),false);}
         choicePrompt(Path.of(args[0]));
         if(args.length>1&&args[1].equals("variables-only")){variableActions(Path.of(args[0]));return;}
         variableActions(Path.of(args[0]));

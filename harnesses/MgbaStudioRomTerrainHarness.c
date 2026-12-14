@@ -30,7 +30,7 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
             c->setKeys(c,1u<<7);
             for(int i=0;i<36;i++)c->runFrame(c);
         }
-        c->setKeys(c,interact==4?2:1);
+        c->setKeys(c,interact==5?4:interact==4?2:1);
         for(int i=0;i<12;i++)c->runFrame(c);
     }
     mCoreConfigDeinit(&c->config);c->deinit(c);
@@ -61,7 +61,29 @@ static int verifyMove(const char* origin,const char* patched){
     puts("STUDIO_AUTHORED_MOVEMENT_BPS_EXACT_NATIVE_OBJECT_RECTANGLES_OK");
     return 0;
 }
+static int verifyManualJump(const char* origin,const char* patched){
+    static color_t initial[W*H], current[W*H];
+    if(!render(origin,initial,0,NULL)||!render(patched,current,0,NULL)
+            ||memcmp(initial,current,sizeof(initial)))return 20;
+    // SELECT is unrelated to the authored B event. It must not affect either scene.
+    if(!render(origin,current,5,NULL)||memcmp(initial,current,sizeof(initial))
+            ||!render(patched,current,5,NULL)||memcmp(initial,current,sizeof(initial)))return 21;
+    if(!render(origin,one,4,NULL)||!render(patched,two,4,NULL))return 22;
+    const color_t red=mColorFrom555(31u)&0xffffff, green=mColorFrom555(31u<<5)&0xffffff;
+    for(int y=0;y<16;y++)for(int x=0;x<16;x++){
+        int i=y*W+x;
+        if((one[i]&0xffffff)!=red||(two[i]&0xffffff)!=green
+                ||initial[i]==one[i]||initial[i]==two[i]){
+            fprintf(stderr,"unexpected scene pixel %d,%d: %x / %x / %x\n",
+                    x,y,(unsigned)initial[i],(unsigned)one[i],(unsigned)two[i]);
+            return 23;
+        }
+    }
+    puts("STUDIO_AUTHORED_MANUAL_SCENE_JUMP_BPS_NATIVE_BUTTON_AND_DESTINATION_OK");
+    return 0;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"manual-jump"))return verifyManualJump(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"movement"))return verifyMove(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"variables")){
         if(!render(argv[1],one,0,NULL)||!render(argv[2],two,0,NULL))return 14;
