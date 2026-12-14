@@ -949,6 +949,8 @@ public final class EditorActivity extends Activity {
 
                     var selection=new studio.gba.core.RomMapEventAreaSelection(events,incoming);
                     Button outgoingReport=new Button(this);
+                    Button common=new Button(this);
+                    common.setText("Terreno compartido ("+sharedTerrain.size()+")");
                     Button inspectArea=new Button(this);inspectArea.setText("Inspeccionar área");
                     Button areaEvents=new Button(this);areaEvents.setVisibility(View.GONE);
                     Button areaTerrain=new Button(this);areaTerrain.setVisibility(View.GONE);
@@ -960,6 +962,7 @@ public final class EditorActivity extends Activity {
                         areaTerrain.setVisibility(View.GONE);
                         areaIncoming.setVisibility(View.GONE);
                         outgoingReport.setText("Inspeccionar salidas ("+outgoing.size()+")");
+                        common.setText("Terreno compartido ("+sharedTerrain.size()+")");
                     };
                     inspectArea.setOnClickListener(v->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
@@ -1072,6 +1075,12 @@ public final class EditorActivity extends Activity {
                                 int departures=0;
                                 for(var row:outgoing)if(row.inside(rectangle))departures++;
                                 outgoingReport.setText("Inspeccionar salidas del área ("+departures+")");
+                                if(!sharedTerrain.isEmpty()){
+                                    int aliases=navigation.layoutPeers(rectangle).size();
+                                    common.setText("Terreno compartido del área ("+aliases+")");
+                                }
+                            }else{
+                                common.setText("Terreno compartido ("+sharedTerrain.size()+")");
                             }
                             return;
                         }
@@ -1082,19 +1091,25 @@ public final class EditorActivity extends Activity {
                             (localEvents.isEmpty()?"":"\n• "+String.join("\n• ",localEvents)));
                     });
                     if(!sharedTerrain.isEmpty()){
-                        Button common=new Button(this);
-                        common.setText("Terreno compartido ("+sharedTerrain.size()+")");
                         common.setOnClickListener(v->{
                             if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                            String[] aliases=new String[sharedTerrain.size()];
-                            for(int i=0;i<aliases.length;i++)aliases[i]=sharedTerrain.get(i).label();
-                            new AlertDialog.Builder(this).setTitle("Terreno compartido · solo lectura")
-                                .setItems(aliases,(d,i)->{
-                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                                    clearSelection.run();
+                            var captured=selection.complete()?selection.preview():null;
+                            var peers=captured==null?sharedTerrain:navigation.layoutPeers(captured);
+                            var report=new AlertDialog.Builder(this)
+                                .setTitle(captured==null?"Terreno compartido":"Terreno compartido del área")
+                                .setNegativeButton("Volver",null);
+                            if(peers.isEmpty()){
+                                report.setMessage("Ningún otro mapa usa los bytes de esta selección. Esto no autoriza una edición.");
+                            }else{
+                                String[] aliases=new String[peers.size()];
+                                for(int i=0;i<aliases.length;i++)aliases[i]=peers.get(i).label();
+                                report.setItems(aliases,(d,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing()
+                                            ||(captured!=null&&selection.preview()!=captured))return;
                                     detail.setText(aliases[i]+"\nNo implica eventos ni rutas iguales.");
-                                })
-                                .setNegativeButton("Volver",null).show();
+                                });
+                            }
+                            report.show();
                         });
                         body.addView(common);
                     }

@@ -59,13 +59,33 @@ public final class RomMapLayoutIndex {
      * Identical bytes do not imply identical row shape, script, events or movement.
      */
     public List<Peer> peers(FireRedMapCatalog.Entry source) {
+        return peers(source, null);
+    }
+
+    /**
+     * Restricts overlap to the selected rows. The gap between successive rows
+     * is not part of the selection, even when a peer range spans the gap.
+     */
+    public List<Peer> peers(FireRedMapCatalog.Entry source, TileRectangle area) {
         if (source == null || byId.get(id(source)) != source)
             throw new IllegalArgumentException("Mapa ajeno a este catálogo");
+        if (area != null && TileRectangle.inside(source.width, source.height,
+                area.left, area.top, area.right, area.bottom) == null)
+            throw new IllegalArgumentException("Área ajena a este mapa");
         List<Peer> peers = new ArrayList<>();
         for (var map : ordered) {
             if (map == source) continue;
             long shared = Math.min(source.gridEnd, map.gridEnd) - Math.max(source.gridStart, map.gridStart);
             if (shared <= 0) continue; // Half-open intervals; touching is not overlap.
+            if (area != null) {
+                shared = 0;
+                for (int y = area.top; y <= area.bottom; y++) {
+                    long start = source.gridStart + 2L * (y * source.width + area.left);
+                    long end = start + 2L * area.columns();
+                    shared += Math.max(0, Math.min(end, map.gridEnd) - Math.max(start, map.gridStart));
+                }
+                if (shared == 0) continue;
+            }
             Relation relation;
             if (source.layoutRecord == map.layoutRecord) relation = Relation.SHARED_LAYOUT_RECORD;
             else if (source.gridStart == map.gridStart && source.gridEnd == map.gridEnd)

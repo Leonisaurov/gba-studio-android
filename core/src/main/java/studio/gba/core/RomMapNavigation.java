@@ -194,7 +194,11 @@ public final class RomMapNavigation {
     }
 
     public List<RomMapLayoutIndex.Peer> layoutPeers() {
-        return new RomMapLayoutIndex(new ArrayList<>(catalog.values())).peers(current);
+        return layoutPeers(null);
+    }
+
+    public List<RomMapLayoutIndex.Peer> layoutPeers(TileRectangle area) {
+        return new RomMapLayoutIndex(new ArrayList<>(catalog.values())).peers(current, area);
     }
 
     public List<Connection> connections() {

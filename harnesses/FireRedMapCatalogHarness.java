@@ -255,6 +255,34 @@ public final class FireRedMapCatalogHarness {
         check(partial.size() == 2 && partial.get(0).sharedBytes == 4
                 && partial.get(0).relation == RomMapLayoutIndex.Relation.OVERLAPPING_GRID_BYTES,
                 "partial byte range overlap");
+        var areaIndex = new RomMapLayoutIndex(overlap);
+        var source = overlap.get(0);
+        int checks = 0;
+        for (int top=0;top<source.height;top++) for (int bottom=top;bottom<source.height;bottom++)
+            for (int left=0;left<source.width;left++) for (int right=left;right<source.width;right++) {
+                var rect=TileRectangle.inside(source.width,source.height,right,bottom,left,top);
+                var scoped=areaIndex.peers(source,rect);
+                long expectedPartial=0;
+                for (int y=top;y<=bottom;y++) for (int x=left;x<=right;x++)
+                    if (y==8 && x>=10) expectedPartial+=2; // Tail of the final 12-cell row.
+                check(scoped.get(0).map==overlap.get(1)
+                        && scoped.get(0).sharedBytes==2L*rect.rows()*rect.columns(),
+                        "same record counts only selected cells");
+                check(scoped.size()==(expectedPartial==0?1:2)
+                        && (expectedPartial==0 || scoped.get(1).sharedBytes==expectedPartial),
+                        "partial sharing uses actual selected row spans");
+                checks++;
+            }
+        // A peer in the gap between two selected rows must not count as shared.
+        var gap = read(p, fixture().putInt(0x240,2).putInt(0x244,1).putInt(0x24c,pointer(0x504)));
+        var gapSource = gap.get(0);
+        var narrow = TileRectangle.inside(12,9,0,0,0,1);
+        var gapRows = RomMapNavigation.start(gap,gapSource).layoutPeers(narrow);
+        check(gapRows.size()==1 && gapRows.get(0).sharedBytes==4,"bounding byte span would falsely include the gap");
+        var foreign=TileRectangle.inside(13,9,12,8,12,8);
+        try { areaIndex.peers(source,foreign); throw new AssertionError("foreign bounds accepted"); }
+        catch (IllegalArgumentException expected) {}
+        System.out.println("STUDIO_AREA_SHARED_TERRAIN_EXACT_RECTANGLES="+checks);
         var boundary = read(p, fixture().putInt(0x24c,pointer(0x5d8)));
         check(new RomMapLayoutIndex(boundary).peers(boundary.get(2)).isEmpty(),
                 "adjacent ranges are not aliases");
