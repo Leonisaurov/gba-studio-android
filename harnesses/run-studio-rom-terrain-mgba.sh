@@ -5,9 +5,9 @@ cd "$(dirname "$0")/.."
 MGBA_LIB=${MGBA_LIB:-"$MGBA_BUILD/libmgba.a"}
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/classes" "$w/artifacts" "$w/dialogue" "$w/portals"
+mkdir -p "$w/classes" "$w/artifacts" "$w/dialogue" "$w/portals" "$w/menus"
 find core/src/main/java -name '*.java' >"$w/sources"
-java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java harnesses/StudioRomMenuNativeFixture.java
 cp -R core/src/main/resources/. "$w/classes/"
 cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
   harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_LIB" -lm -lpthread -ldl -o "$w/mgba"
@@ -49,3 +49,15 @@ java -cp "$w/classes" studio.gba.core.StudioRomPortalsHarness "$w/portals"
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/three-types.gba" portal
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/three-types.gba" portal-east
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/moved.gba" portal-moved
+
+# The fixture runs the chosen action both through SELECT and automatically after A.
+for mode in whole-menu menu-resume; do
+  profile=select
+  if [[ "$mode" == menu-resume ]]; then profile=resume; fi
+  java -cp "$w/classes" studio.gba.core.StudioRomMenuNativeFixture "$w/menus" "$profile"
+  base="$w/menus/menu-origin.gba"
+  "$w/mgba" "$base" "$w/menus/menu-patched.gba" "$mode"
+  negative=0
+  "$w/mgba" "$base" "$base" "$mode" || negative=$?
+  test "$negative" -eq 25
+done
