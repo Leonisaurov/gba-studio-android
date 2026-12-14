@@ -195,10 +195,31 @@ public final class FireRedMapCatalogHarness {
                     check(horizontal?from.top==(direction==1?src.height-1:0)&&from.bottom==from.top
                         :from.left==(direction==4?src.width-1:0)&&from.right==from.left,"exact corresponding source border");
                 }
+                for(int y=0;y<src.height;y++)for(int x=0;x<src.width;x++){
+                    var cell=TileRectangle.inside(src.width,src.height,x,y,x,y);
+                    var projected=edge.targetBorderFor(cell);
+                    boolean on=from!=null&&x>=from.left&&x<=from.right&&y>=from.top&&y<=from.bottom;
+                    check(on==(projected!=null),"area includes only exact source edge");
+                    if(on){
+                        int px=horizontal?x-offset:direction==3?dst.width-1:0;
+                        int py=horizontal?(direction==2?dst.height-1:0):y-offset;
+                        check(projected.left==px&&projected.right==px&&projected.top==py&&projected.bottom==py,
+                            "selected area maps one source cell to its corresponding destination");
+                    }
+                }
+                if(covered>1){
+                    var local=TileRectangle.inside(src.width,src.height,
+                        from.left+(horizontal?1:0),from.top+(horizontal?0:1),from.right,from.bottom);
+                    var projected=edge.targetBorderFor(local);
+                    check(projected.left==to.left+(horizontal?1:0)&&projected.top==to.top+(horizontal?0:1)
+                        &&projected.right==to.right&&projected.bottom==to.bottom,"partial source stripe maps only its suffix");
+                }
+                var outside=TileRectangle.inside(src.width+1,src.height,0,0,src.width,0);
+                check(edge.targetBorderFor(outside)==null,"foreign area rejected");
                 checked++;
             }
         }
-        System.out.println("STUDIO_MAP_CONNECTION_BORDER_CELLS_OK "+checked);
+        System.out.println("STUDIO_MAP_CONNECTION_BORDER_AND_AREA_CELLS_OK "+checked);
     }
 
     private static void returnRow(ByteBuffer b, int i, int direction, int offset, int group, int map) {

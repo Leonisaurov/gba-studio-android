@@ -1011,6 +1011,9 @@ public final class EditorActivity extends Activity {
 
                     var selection=new studio.gba.core.RomMapEventAreaSelection(events,incoming);
                     Button outgoingReport=new Button(this);
+                    var connections=navigation.connections();
+                    Button travel=new Button(this);
+                    travel.setText("Mapas conectados ("+connections.size()+")");
                     Button common=new Button(this);
                     common.setText("Terreno compartido ("+sharedTerrain.size()+")");
                     Button inspectArea=new Button(this);inspectArea.setText("Inspeccionar área");
@@ -1024,6 +1027,7 @@ public final class EditorActivity extends Activity {
                         areaTerrain.setVisibility(View.GONE);
                         areaIncoming.setVisibility(View.GONE);
                         outgoingReport.setText("Inspeccionar salidas ("+outgoing.size()+")");
+                        travel.setText("Mapas conectados ("+connections.size()+")");
                         common.setText("Terreno compartido ("+sharedTerrain.size()+")");
                     };
                     inspectArea.setOnClickListener(v->{
@@ -1138,6 +1142,9 @@ public final class EditorActivity extends Activity {
                                 int departures=0;
                                 for(var row:outgoing)if(row.inside(rectangle))departures++;
                                 outgoingReport.setText("Inspeccionar salidas del área ("+departures+")");
+                                int crossing=0;
+                                for(var edge:connections)if(edge.targetBorderFor(rectangle)!=null)crossing++;
+                                travel.setText("Conexiones del área ("+crossing+")");
                                 if(!sharedTerrain.isEmpty()){
                                     int aliases=navigation.layoutPeers(rectangle).size();
                                     common.setText("Terreno compartido del área ("+aliases+")");
@@ -1178,26 +1185,33 @@ public final class EditorActivity extends Activity {
                         });
                         body.addView(common);
                     }
-                    List<RomMapNavigation.Connection> connections=navigation.connections();
                     if(!connections.isEmpty()){
-                        Button travel=new Button(this);
-                        travel.setText("Mapas conectados ("+connections.size()+")");
                         travel.setOnClickListener(v->{
                             if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                            CharSequence[] destinations=new CharSequence[connections.size()];
-                            for(int i=0;i<destinations.length;i++)destinations[i]=connections.get(i).label();
-                            new AlertDialog.Builder(this).setTitle("Conexiones del mapa")
-                                .setItems(destinations,(picker,i)->{
-                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                                    var edge=connections.get(i);
+                            var captured=selection.complete()?selection.preview():null;
+                            List<RomMapNavigation.Connection> edges=new ArrayList<>();
+                            for(var edge:connections)if(captured==null||edge.targetBorderFor(captured)!=null)edges.add(edge);
+                            var picker=new AlertDialog.Builder(this).setTitle(captured==null?"Conexiones del mapa":"Conexiones del área");
+                            if(edges.isEmpty()){
+                                picker.setMessage("La selección no toca el borde de una conexión lateral confirmada.");
+                            }else{
+                                String[] destinations=new String[edges.size()];
+                                for(int i=0;i<destinations.length;i++)destinations[i]=edges.get(i).label();
+                                picker.setItems(destinations,(dialog,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing()
+                                            ||(captured!=null&&selection.preview()!=captured))return;
+                                    var edge=edges.get(i);
+                                    var boundary=edge.targetBorderFor(captured);
                                     RomMapNavigation next=navigation.follow(edge);
                                     if(next==navigation){
                                         clearSelection.run();
-                                        canvas.setRomAreaPreview(edge.targetBorder());
+                                        canvas.setRomAreaPreview(boundary);
                                         detail.setText("Conexión al mismo mapa · "+edge.edgeSummary());
                                         area.smoothScrollTo(0,0);
-                                    }else showMapStructure(base,next,mapDialog,null,null,edge.targetBorder());
-                                }).setNegativeButton("Cancelar",null).show();
+                                    }else showMapStructure(base,next,mapDialog,null,null,boundary);
+                                });
+                            }
+                            picker.setNegativeButton("Volver",null).show();
                         });
                         body.addView(travel);
                     }

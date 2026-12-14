@@ -105,6 +105,20 @@ public final class RomMapNavigation {
         public TileRectangle sourceBorder() { return border(false); }
         public TileRectangle targetBorder() { return border(true); }
 
+        /** Project only the cartographic overlap of a selected source area into the destination. */
+        public TileRectangle targetBorderFor(TileRectangle selection) {
+            if (selection == null) return targetBorder();
+            var from = sourceBorder();
+            var to = targetBorder();
+            if (from == null || to == null || selection.left < 0 || selection.top < 0
+                    || selection.right >= source.width || selection.bottom >= source.height) return null;
+            int x0 = Math.max(selection.left, from.left), y0 = Math.max(selection.top, from.top);
+            int x1 = Math.min(selection.right, from.right), y1 = Math.min(selection.bottom, from.bottom);
+            if (x0 > x1 || y0 > y1) return null;
+            return TileRectangle.inside(target.width, target.height, to.left + x0 - from.left,
+                    to.top + y0 - from.top, to.left + x1 - from.left, to.top + y1 - from.top);
+        }
+
         private TileRectangle border(boolean destination) {
             if (direction < 1 || direction > 4) return null;
             long start = edgeStart(), end = edgeEnd();
