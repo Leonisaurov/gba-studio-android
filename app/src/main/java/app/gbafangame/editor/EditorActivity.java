@@ -956,28 +956,52 @@ public final class EditorActivity extends Activity {
     }
 
     private void presentMapCatalog(File base,List<FireRedMapCatalog.Entry> all) {
+        presentMapCatalog(base,all,FireRedMapCatalog.Filter.ALL);
+    }
+
+    private void presentMapCatalog(File base,List<FireRedMapCatalog.Entry> all,FireRedMapCatalog.Filter filter) {
         if(closed||busy||base!=original)return;
+        var visible=filter.select(all);
         java.util.LinkedHashMap<Integer,List<FireRedMapCatalog.Entry>> byGroup=new java.util.LinkedHashMap<>();
-        for(FireRedMapCatalog.Entry e:all)
+        for(FireRedMapCatalog.Entry e:visible)
             byGroup.computeIfAbsent(e.group,key->new ArrayList<>()).add(e);
         List<Integer> groups=new ArrayList<>(byGroup.keySet());
         CharSequence[] rows=new CharSequence[groups.size()];
         for(int i=0;i<groups.size();i++){
             int g=groups.get(i); rows[i]="Grupo "+g+" · "+byGroup.get(g).size()+" mapas";
         }
-        new AlertDialog.Builder(this).setTitle(all.size()+" mapas · Rojo Fuego")
-            .setItems(rows,(d,i)->{
+        String heading=filter==FireRedMapCatalog.Filter.ALL?all.size()+" mapas · Rojo Fuego":
+                visible.size()+" de "+all.size()+" mapas · "+filter.label;
+        var dialog=new AlertDialog.Builder(this).setTitle(heading);
+        if(rows.length==0)dialog.setMessage("No hay mapas con ese tipo de registro estático.");
+        else dialog.setItems(rows,(d,i)->{
+            if(closed||busy||base!=original)return;
+            List<FireRedMapCatalog.Entry> maps=byGroup.get(groups.get(i));
+            CharSequence[] labels=new CharSequence[maps.size()];
+            for(int j=0;j<maps.size();j++)labels[j]=maps.get(j).label();
+            new AlertDialog.Builder(this).setTitle(rows[i]).setItems(labels,(mapDialog,j)->{
                 if(closed||busy||base!=original)return;
-                List<FireRedMapCatalog.Entry> maps=byGroup.get(groups.get(i));
-                CharSequence[] labels=new CharSequence[maps.size()];
-                for(int j=0;j<maps.size();j++)labels[j]=maps.get(j).label();
-                new AlertDialog.Builder(this).setTitle(rows[i]).setItems(labels,(dialog,j)->{
-                    if(closed||busy||base!=original)return;
-                    FireRedMapCatalog.Entry e=maps.get(j);
-                    showMapStructure(base,RomMapNavigation.start(all,e),null);
-                }).setNegativeButton("Cerrar",null).show();
-            }).setNeutralButton("Ir a mapa por ID",(d,i)->showMapIdLookup(base,all))
+                FireRedMapCatalog.Entry e=maps.get(j);
+                // Browse the whole catalog after opening a filtered map.
+                showMapStructure(base,RomMapNavigation.start(all,e),null);
+            }).setNegativeButton("Volver",(mapDialog,n)->presentMapCatalog(base,all,filter)).show();
+        });
+        dialog.setNeutralButton("Ir a mapa por ID",(d,i)->showMapIdLookup(base,all))
+            .setPositiveButton("Filtrar",(d,i)->chooseMapCatalogFilter(base,all,filter))
             .setNegativeButton("Cerrar",null).show();
+    }
+
+    private void chooseMapCatalogFilter(File base,List<FireRedMapCatalog.Entry> all,FireRedMapCatalog.Filter active) {
+        if(closed||busy||base!=original)return;
+        var filters=FireRedMapCatalog.Filter.values();
+        CharSequence[] labels=new CharSequence[filters.length];
+        for(int i=0;i<labels.length;i++)labels[i]=filters[i].label+" · "+filters[i].select(all).size();
+        new AlertDialog.Builder(this).setTitle("Filtrar por registros estáticos")
+            .setSingleChoiceItems(labels,active.ordinal(),(choice,i)->{
+                if(closed||busy||base!=original){choice.dismiss();return;}
+                choice.dismiss();
+                presentMapCatalog(base,all,filters[i]);
+            }).setNegativeButton("Volver",(choice,n)->presentMapCatalog(base,all,active)).show();
     }
 
     private void showMapIdLookup(File base,List<FireRedMapCatalog.Entry> all) {

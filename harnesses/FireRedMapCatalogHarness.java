@@ -49,6 +49,34 @@ public final class FireRedMapCatalogHarness {
     private static void rejects(File path,ByteBuffer b,String why)throws IOException{
         try{read(path,b);throw new AssertionError(why);}catch(IOException expected){}
     }
+    private static void catalogFilters(File path)throws IOException{
+        var all=read(path,fixture());
+        var zero=all.get(0);
+        var one=all.get(1);
+        var two=all.get(2);
+        var filters=FireRedMapCatalog.Filter.values();
+        check(filters.length==7,"all static categories offered");
+        check(FireRedMapCatalog.Filter.ALL.select(all).equals(all),"all maps retain order");
+        check(FireRedMapCatalog.Filter.OBJECTS.select(all).equals(List.of(zero)),
+            "an off-map object row is still a recorded object");
+        check(FireRedMapCatalog.Filter.SCRIPTS.select(all).equals(List.of(zero)),
+            "scripts and scene coordinates are separate");
+        check(FireRedMapCatalog.Filter.CONNECTIONS.select(all).equals(List.of(one)),
+            "connection uses only recorded outgoing data");
+        check(FireRedMapCatalog.Filter.WARPS.select(all).isEmpty()
+            && FireRedMapCatalog.Filter.COORDINATES.select(all).isEmpty()
+            && FireRedMapCatalog.Filter.BACKGROUND.select(all).isEmpty(),
+            "objects and connection do not manufacture other event rows");
+        var nav=RomMapNavigation.start(all,FireRedMapCatalog.Filter.CONNECTIONS.select(all).get(0));
+        check(nav.follow(nav.connections().get(0)).current==two,
+            "navigation still reaches unfiltered destination");
+        try {
+            FireRedMapCatalog.Filter.ALL.select(all).clear();
+            throw new AssertionError("filter result must not mutate the catalog");
+        }catch(UnsupportedOperationException expected){}
+        System.out.println("STUDIO_STATIC_MAP_FILTERS_KEEP_FULL_CATALOG_NAVIGATION_OK");
+    }
+
     private static void directMapLookup(File path) throws IOException {
         var maps=read(path,fixture());
         check(RomMapId.parse(" 001 ")==1&&RomMapId.parse("0")==0&&RomMapId.parse("255")==255,
@@ -522,6 +550,7 @@ public final class FireRedMapCatalogHarness {
             try{FireRedMapCatalog.index(p);throw new AssertionError("synthetic ROM reached production path");}
             catch(IOException expected){}
             directMapLookup(p);
+            catalogFilters(p);
             navigation(p);
             incomingConnections(p);
             edgeGeometry(p);

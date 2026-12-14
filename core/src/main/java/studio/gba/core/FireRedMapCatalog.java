@@ -61,6 +61,34 @@ public final class FireRedMapCatalog {
         public String label() { return "Mapa " + group + " · " + map + " (" + width + " × " + height + ")"; }
     }
 
+    /** Static catalog fields only: a recorded event does not prove it runs in game. */
+    public enum Filter {
+        ALL("Todos los mapas"), CONNECTIONS("Con conexiones registradas"),
+        WARPS("Con accesos registrados"), OBJECTS("Con objetos registrados"),
+        COORDINATES("Con disparadores registrados"), BACKGROUND("Con eventos de fondo"),
+        SCRIPTS("Con scripts de mapa");
+
+        public final String label;
+        Filter(String label) { this.label = label; }
+        public List<Entry> select(List<Entry> all) {
+            List<Entry> result = new ArrayList<>();
+            for (Entry entry : all) if (matches(entry)) result.add(entry);
+            return Collections.unmodifiableList(result);
+        }
+        private boolean matches(Entry entry) {
+            switch (this) {
+                case ALL: return true;
+                case CONNECTIONS: return !entry.links.isEmpty();
+                case WARPS: return entry.warps != 0;
+                case OBJECTS: return entry.objects != 0;
+                case COORDINATES: return entry.coordinateEvents != 0;
+                case BACKGROUND: return entry.backgroundEvents != 0;
+                case SCRIPTS: return entry.mapScripts;
+                default: throw new AssertionError(this);
+            }
+        }
+    }
+
     public static final class MapView {
         public final Entry entry;
         public final RomMapView structure;
