@@ -1003,10 +1003,30 @@ public final class EditorActivity extends Activity {
         });
     }
 
+    private void chooseStudioFlagMode(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        var modes=StudioRomDialogue.FlagMode.values();
+        String[] labels={"Activar · siempre deja la bandera encendida","Alternar · invierte su estado"};
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var dialog=new AlertDialog.Builder(this).setTitle("Bandera del evento")
+                .setSingleChoiceItems(labels,draft.flagMode(line).ordinal(),(picker,i)->{
+                    if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                    try{
+                        var selected=modes[i];
+                        if(selected==line.flagMode)draft.restore(line);
+                        else if(selected!=draft.flagMode(line))draft.add(draft.planFlag(line,selected));
+                        picker.dismiss();back.run();
+                    }catch(IOException denied){status.setText(denied.getMessage());}
+                }).setNegativeButton("Volver",(d,i)->back.run()).create();
+        dialog.setOnCancelListener(d->back.run());
+        dialog.show();
+    }
+
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
         if(line.variableMode()!=null){editStudioVariable(terrain,source,draft,line);return;}
+        if(line.flagMode!=null){chooseStudioFlagMode(terrain,source,draft,line);return;}
         if(line.comparison()!=null){editStudioComparison(terrain,source,draft,line);return;}
         if(line.choicePrompt()){editStudioMenu(terrain,source,draft,line);return;}
         if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
@@ -1210,6 +1230,10 @@ public final class EditorActivity extends Activity {
                     AlertDialog mapDialog=new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
                         .setPositiveButton("Cerrar",null).create();
 
+                    Button resources=new Button(this);
+                    resources.setText("Recursos gráficos compartidos");
+                    resources.setOnClickListener(v->showMapTilesetUses(base,navigation,mapDialog));
+                    body.addView(resources);
                     var selection=new studio.gba.core.RomMapEventAreaSelection(events,incoming);
                     Button outgoingReport=new Button(this);
                     var connections=navigation.connections();
@@ -1619,6 +1643,32 @@ public final class EditorActivity extends Activity {
         if(selected==null||!canvas.focusRomCell(arrival.cell.x,arrival.cell.y))return false;
         detail.setText(selected+"\n"+detail.getText());
         return true;
+    }
+
+    private void showMapTilesetUses(File base,RomMapNavigation navigation,AlertDialog origin){
+        if(closed||busy||base!=original||!origin.isShowing())return;
+        var uses=navigation.tilesetUses();
+        String[] labels=new String[uses.size()];
+        for(int i=0;i<labels.length;i++)labels[i]=uses.get(i).label();
+        new AlertDialog.Builder(this).setTitle("Definiciones de tilesets · Solo lectura")
+            .setItems(labels,(picker,i)->{
+                if(closed||busy||base!=original||!origin.isShowing())return;
+                var use=uses.get(i);
+                var matching=new AlertDialog.Builder(this)
+                    .setTitle(use.label()).setNegativeButton("Volver al mapa",null);
+                if(use.peers.isEmpty()){
+                    matching.setMessage("Ningún otro mapa del catálogo apunta a esta definición.");
+                }else{
+                    String[] maps=new String[use.peers.size()];
+                    for(int j=0;j<maps.length;j++)maps[j]=use.peers.get(j).label();
+                    matching.setTitle(use.label()+" · No es una conexión")
+                        .setItems(maps,(dialog,j)->{
+                            if(closed||busy||base!=original||!origin.isShowing())return;
+                            showMapStructure(base,navigation.inspectTilesetPeer(use.peers.get(j)),origin);
+                        });
+                }
+                matching.show();
+            }).setNegativeButton("Volver al mapa",null).show();
     }
 
     private void showRomVariantCells(studio.gba.core.RomMapEventAreaSelection selection,

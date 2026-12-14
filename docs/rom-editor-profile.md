@@ -48,6 +48,11 @@ aparece más de una vez, se pueden recorrer sus casillas sin salir del
 mapa. Esta pantalla es de **solo lectura**; los destinos registrados no
 demuestran que se pueda acceder a ellos en todos los estados del juego.
 
+En **Recursos gráficos compartidos** se pueden abrir otros mapas que
+apuntan al mismo conjunto de gráficos principal o secundario. Compartir
+un conjunto no significa compartir el diseño, verse igual ni estar
+conectados dentro del juego.
+
 La edición de colisión de la ROM importada se abre desde **Vista previa
 del mapa** y sigue limitada al dormitorio descrito abajo. Los editores
 de escenas, diálogos y atlas de las ROM creadas con Studio son una ruta

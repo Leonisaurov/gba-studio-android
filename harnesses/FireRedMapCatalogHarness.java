@@ -77,6 +77,40 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_STATIC_MAP_FILTERS_KEEP_FULL_CATALOG_NAVIGATION_OK");
     }
 
+    private static void tilesetReferences(File path)throws IOException{
+        var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
+        var maps=read(path,crossed);
+        var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(0),maps.get(1)),maps.get(0));
+        var uses=nav.tilesetUses();
+        check(uses.size()==2&&uses.get(0).label().equals("Principal · Otros mapas: 1")
+                &&uses.get(1).label().equals("Secundario · Otros mapas: 2"),"split exact records, not image identity");
+        var first=uses.get(0).peers.get(0);
+        var cross=uses.get(1).peers.get(1);
+        check(first.map==maps.get(1)&&first.label().endsWith("Principal")
+                &&uses.get(1).peers.get(0).label().endsWith("Secundario")
+                &&cross.map==maps.get(2)&&cross.label().endsWith("Principal"),
+                "stable map-ID sort and cross-role shared definition");
+        check(nav.layoutPeers().size()==1,"tileset may be shared even when grid is not");
+        var moved=nav.inspectTilesetPeer(cross);
+        check(moved.current==maps.get(2)&&moved.back().current==maps.get(0)&&nav.connections().isEmpty(),
+                "catalog navigation retains history without inventing a connection");
+        try{moved.inspectTilesetPeer(cross);throw new AssertionError("stale peer used");}
+        catch(IllegalArgumentException expected){}
+        try{uses.get(0).peers.clear();throw new AssertionError("mutable peers");}
+        catch(UnsupportedOperationException expected){}
+        var duplicate=read(path,fixture().putInt(0x220+20,pointer(0x420)).putInt(0x240+16,pointer(0x420))
+                .putInt(0x240+20,pointer(0x420)));
+        var roles=RomMapNavigation.start(duplicate,duplicate.get(0)).tilesetUses();
+        check(roles.size()==1&&roles.get(0).label().equals("Principal y secundario · Otros mapas: 2")
+                &&roles.get(0).peers.get(1).label().endsWith("Principal y secundario"),
+                "same physical record in both roles not double-counted");
+        var foreign=RomMapNavigation.start(List.of(maps.get(0),duplicate.get(2)),maps.get(0));
+        check(foreign.tilesetUses().stream().allMatch(use->use.peers.isEmpty()),
+                "same numeric pointer from a foreign snapshot proves nothing");
+        rejects(path,fixture().putInt(0x240+16,pointer(0x7f8)),"tileset record spills beyond file");
+        System.out.println("STUDIO_MAP_TILESET_RECORDS_DISTINGUISH_GRID_ROLES_AND_FOREIGN_SNAPSHOTS_OK");
+    }
+
     private static void directMapLookup(File path) throws IOException {
         var maps=read(path,fixture());
         check(RomMapId.parse(" 001 ")==1&&RomMapId.parse("0")==0&&RomMapId.parse("255")==255,
@@ -551,6 +585,7 @@ public final class FireRedMapCatalogHarness {
             catch(IOException expected){}
             directMapLookup(p);
             catalogFilters(p);
+            tilesetReferences(p);
             navigation(p);
             incomingConnections(p);
             edgeGeometry(p);

@@ -566,6 +566,71 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_USE_ITEM_SIGNED_EFFECT_EXACT_BPS_OK");
     }
 
+    private static void flagActions(Path work,boolean nativeWitness)throws Exception{
+        var project=GameProject.blank("Bandera propia");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,"","5","","llave"));
+        var flag=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SET_FLAG,"B","paso","");
+        flag.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",5);
+        scene.getEvents().add(flag);
+        String[] colors={"#FF0000","#00FF00"};
+        for(int i=0;i<colors.length;i++){
+            var target=new GameScene("flag-probe-"+i,"Resultado",colors[i]);
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(i==0?GameEvent.Condition.FLAG_FALSE:GameEvent.Condition.FLAG_TRUE,"paso");
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("flag-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var line=source.lines().stream().filter(l->l.flagMode!=null&&l.event==1).findFirst().orElseThrow();
+        var draft=source.draft();
+        var set=StudioRomDialogue.FlagMode.SET;
+        var toggle=StudioRomDialogue.FlagMode.TOGGLE;
+        require(draft.flagMode(line)==set,"recognizes authored conditional flag");
+        refuse(()->draft.planFlag(line,set),"refuse no-op");
+        refuse(()->draft.planFlag(line,null),"refuse unsupported operation");
+        refuse(()->draft.plan(line,"activacion arbitraria"),"refuse arbitrary text from UI/API");
+        draft.add(draft.planFlag(line,toggle));
+        require(draft.count()==1&&draft.flagMode(line)==toggle&&draft.editorLabel(line).contains("Alternar"),"reflects selected operation");
+        draft.restore(line);
+        require(draft.count()==0&&draft.flagMode(line)==set,"explicit restore");
+        draft.undo();
+        var snapshot=draft.snapshot();
+        draft.undo();
+        require(draft.count()==0&&!draft.canUndo(),"one undo reverts one action change");
+        var bps=work.resolve("flag.bps");
+        var output=work.resolve("flag-patched.gba");
+        snapshot.export(bps.toFile());
+        BpsPatch.apply(origin.toFile(),bps.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+GbaRomExporter.EVENT_DATA_SIZE;
+        byte[] expected=original.clone();
+        expected[row+1]=(byte)GameEvent.Action.TOGGLE_FLAG.ordinal();
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "only action opcode changes; signed guard, guard key, flag key, trigger and neighbors remain exact");
+        var reopened=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        var reverse=reopened.lines().stream().filter(l->l.flagMode==toggle&&l.event==1).findFirst().orElseThrow();
+        reopened.draft().planFlag(reverse,set).export(bps.toFile());
+        var restored=work.resolve("flag-restored.gba");
+        BpsPatch.apply(output.toFile(),bps.toFile(),restored.toFile());
+        require(Arrays.equals(original,Files.readAllBytes(restored)),"reopened flag reverses to exact original bytes");
+        Files.delete(restored);Files.delete(bps);
+        if(!nativeWitness){
+            for(int at:new int[]{row+2,row+4,row+12,row+18,row+30}){
+                byte[] malformed=original.clone();
+                if(at==row+12||at==row+18)Arrays.fill(malformed,at,at+4,(byte)0);
+                else malformed[at]=(byte)(at==row+2?3:1);
+                Files.write(origin,malformed);
+                require(StudioRomTerrain.open(origin.toFile()).inspectDialogues().lines().stream()
+                        .noneMatch(l->l.event==1&&l.flagMode!=null),"invalid B binding/target/key/opaque suffix cannot expose flag");
+            }
+            Files.delete(origin);Files.delete(output);
+        }
+        System.out.println("STUDIO_AUTHORED_FLAG_SET_TOGGLE_EXACT_BPS_UNDO_AND_GUARDS_OK");
+    }
+
     private static void comparisonActions(Path work,boolean nativeWitness)throws Exception{
         var project=GameProject.blank("Comparación propia");
         var scene=project.getStartScene();
@@ -754,6 +819,8 @@ public final class StudioRomDialogueHarness {
     }
 
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("flag-native")){flagActions(Path.of(args[0]),true);return;}
+        if(args.length==1)flagActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("comparison-native")){comparisonActions(Path.of(args[0]),true);return;}
         if(args.length==1)comparisonActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("event-key-native")){eventButtonActions(Path.of(args[0]),true);return;}

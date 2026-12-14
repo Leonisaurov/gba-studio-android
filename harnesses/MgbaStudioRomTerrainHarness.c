@@ -306,7 +306,31 @@ static int compareDialogVariant(const char* path,color_t* pixels,int patched){
     endCore(c);
     return ok?0:46;
 }
+static int nativeFlagVariant(const char* path,color_t* pixels,int toggle){
+    for(int n=0;n<3;n++){
+        struct mCore* c=startCore(path,pixels);
+        if(!c)return 47;
+        menuKey(c,1u<<3); // START never changes the flag.
+        for(int i=0;i<n;i++)menuKey(c,1u<<1);
+        menuKey(c,1u<<2); // SELECT independently selects destination by flag value.
+        int on=n>0&&(!toggle||n%2==1);
+        color_t want=mColorFrom555(on?(31u<<5):31u)&0xffffff;
+        int ok=waitForMenuDestination(c,pixels,want)>=0;
+        endCore(c);
+        if(!ok){
+            fprintf(stderr,"flag witness toggle=%d count=%d got %x\n",toggle,n,(unsigned)pixels[0]);
+            return 48;
+        }
+    }
+    return 0;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"flag")){
+        int result=nativeFlagVariant(argv[1],one,0);
+        if(!result)result=nativeFlagVariant(argv[2],two,1);
+        if(!result)puts("STUDIO_AUTHORED_FLAG_ACTIVATION_AND_TWICE_TOGGLE_NATIVE_OK");
+        return result;
+    }
     if(argc==4&&!strcmp(argv[3],"condition-operator")){
         int result=compareDialogVariant(argv[1],one,0);
         if(!result)result=compareDialogVariant(argv[2],two,1);

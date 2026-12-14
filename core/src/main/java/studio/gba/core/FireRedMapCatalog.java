@@ -40,11 +40,12 @@ public final class FireRedMapCatalog {
         public final boolean mapScripts;
         public final List<Link> links;
         private final long anchor;
-        final long layoutRecord, gridStart, gridEnd;
+        final long layoutRecord, gridStart, gridEnd, primaryTileset, secondaryTileset;
         final Object catalogIdentity;
         final List<StaticWarp> staticWarps;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
                       boolean mapScripts, List<Link> links, long anchor, long layoutRecord, long gridStart,
+                      long primaryTileset, long secondaryTileset,
                       Object catalogIdentity, List<StaticWarp> staticWarps) {
             this.group = group; this.map = map; this.width = width; this.height = height;
             this.layoutId = layoutId;
@@ -55,6 +56,8 @@ public final class FireRedMapCatalog {
             this.layoutRecord = layoutRecord;
             this.gridStart = gridStart;
             this.gridEnd = gridStart + 2L * width * height;
+            this.primaryTileset = primaryTileset;
+            this.secondaryTileset = secondaryTileset;
             this.catalogIdentity = catalogIdentity;
             this.staticWarps = Collections.unmodifiableList(staticWarps);
         }
@@ -162,8 +165,9 @@ public final class FireRedMapCatalog {
         range(file, u32(geometry, 8), 2L * bw * bh, 2);
         long grid = u32(geometry, 12);
         range(file, grid, 2L * w * h, 2);
-        range(file, u32(geometry, 16), 24, 4);
-        range(file, u32(geometry, 20), 24, 4);
+        long primaryTileset = u32(geometry, 16), secondaryTileset = u32(geometry, 20);
+        range(file, primaryTileset, 24, 4);
+        range(file, secondaryTileset, 24, 4);
 
         long scripts = u32(header, 8);
         if (scripts != 0) range(file, scripts, 1, 1); // No script decoding or execution.
@@ -206,7 +210,7 @@ public final class FireRedMapCatalog {
             }
         }
         return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, scripts != 0,
-                links, anchor, layout, grid, catalogIdentity, staticWarps);
+                links, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps);
     }
 
     private static boolean validId(int group, int map, int[] limits) {

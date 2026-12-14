@@ -42,6 +42,11 @@ java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue" com
 negative=0
 "$w/mgba" "$w/dialogue/comparison-origin.gba" "$w/dialogue/comparison-origin.gba" condition-operator || negative=$?
 test "$negative" -eq 46
+java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue" flag-native
+"$w/mgba" "$w/dialogue/flag-origin.gba" "$w/dialogue/flag-patched.gba" flag
+negative=0
+"$w/mgba" "$w/dialogue/flag-origin.gba" "$w/dialogue/flag-origin.gba" flag || negative=$?
+test "$negative" -eq 48
 rm -r "$w/dialogue"
 java -cp "$w/classes" studio.gba.core.StudioRomPortalsHarness "$w/portals"
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal

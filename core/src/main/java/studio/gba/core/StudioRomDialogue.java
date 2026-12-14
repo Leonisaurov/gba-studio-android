@@ -57,6 +57,18 @@ public final class StudioRomDialogue {
         }
     }
 
+    public enum FlagMode {
+        SET("Activar",GameEvent.Action.SET_FLAG),
+        TOGGLE("Alternar",GameEvent.Action.TOGGLE_FLAG);
+        public final String label;
+        private final GameEvent.Action action;
+        FlagMode(String label,GameEvent.Action action){this.label=label;this.action=action;}
+        static FlagMode forAction(int action){
+            for(var mode:values())if(mode.action.ordinal()==action)return mode;
+            return null;
+        }
+    }
+
     public static final class Line {
         public final int scene,event;
         public final String original,trigger;
@@ -72,12 +84,20 @@ public final class StudioRomDialogue {
         public final int musicLimit;
         public final String item;
         public final boolean itemEffect;
+        public final FlagMode flagMode;
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction,ToneField tone){
             this(scene,event,start,original,trigger,maxChars,choice,field,conditionOperator,availableButtons,
                     variableAction,tone,null,null,0,null,false);
         }
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,
                      String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,SceneJump jump,int musicLimit,String item,boolean itemEffect){
+            this(scene,event,start,original,trigger,maxChars,choice,field,conditionOperator,availableButtons,
+                    variableAction,tone,movement,jump,musicLimit,item,itemEffect,null);
+        }
+        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,
+                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,
+                     SceneJump jump,int musicLimit,String item,boolean itemEffect,FlagMode flagMode){
+            this.flagMode=flagMode;
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
             this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;this.musicLimit=musicLimit;this.item=item;this.itemEffect=itemEffect;
         }
@@ -96,7 +116,7 @@ public final class StudioRomDialogue {
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     public record Movement(int object,int maxX,int maxY) {}
@@ -252,6 +272,25 @@ public final class StudioRomDialogue {
                     }
                     continue;
                 }
+                var flagMode=FlagMode.forAction(action);
+                if(flagMode!=null){
+                    boolean unconditional=condition==GameEvent.Condition.NONE.ordinal();
+                    int data=at+16+(conditions[condition].comparesVariable()?2:0);
+                    int key=u32(rom,unconditional?at+12:data);
+                    int conditionKey=u32(rom,at+12);
+                    if(key!=0&&key!=EMPTY_KEY&&(unconditional||conditionKey!=0&&conditionKey!=EMPTY_KEY)
+                            &&u16(rom,at+8)==0&&u16(rom,at+10)==0
+                            &&(rom[at+4]&255)==255&&(rom[at+5]&255)==255
+                            &&(trigger!=GameEvent.Trigger.BUTTON.ordinal()||Integer.bitCount(rom[at+2]&255)==1)
+                            &&(trigger!=GameEvent.Trigger.INTERACT.ordinal()||(rom[at+3]&255)==255
+                                    ||(rom[at+3]&255)<u16(rom,scene+2))
+                            &&allZero(rom,unconditional?at+16:data+4,tail)){
+                        bindings.add(new Line(s,e,at+1,flagMode.label,triggers[trigger],0,null,0,null,-1,null,null,
+                                null,null,0,null,false,flagMode));
+                        addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,"Bandera");
+                    }
+                    continue;
+                }
                 if(action==GameEvent.Action.SET_VARIABLE.ordinal()||action==GameEvent.Action.ADD_VARIABLE.ordinal()){
                     int data=at+16+(conditions[condition].comparesVariable()?2:0);
                     int key=condition==GameEvent.Condition.NONE.ordinal()?u32(rom,at+12):u32(rom,data);
@@ -356,6 +395,11 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.flagMode!=null){
+            for(var mode:FlagMode.values())
+                if(mode!=line.flagMode&&mode.label.equals(entered))return new Edit(line,mode.label);
+            throw new IOException("Elige otra operación de bandera.");
+        }
         if(line.item!=null&&!line.itemEffect){
             String amount=entered==null?"":entered.trim();
             if(!amount.matches("[0-9]{1,2}")||Integer.parseInt(amount)<1)
@@ -491,6 +535,18 @@ public final class StudioRomDialogue {
             if(operation==line.comparison()&&value.equals(line.original))
                 throw new IOException("La condición no cambió.");
             return new Edit(line,value,null,operation);
+        }
+        public FlagMode flagMode(Line line){
+            if(line==null||!lines.contains(line)||line.flagMode==null)
+                throw new IllegalArgumentException("No es una bandera de esta ROM.");
+            String current=text(line);
+            for(var mode:FlagMode.values())if(mode.label.equals(current))return mode;
+            throw new IllegalStateException("Operación de bandera no reconocida.");
+        }
+        public Edit planFlag(Line line,FlagMode mode)throws IOException{
+            if(line==null||!lines.contains(line)||line.flagMode==null||mode==null)
+                throw new IOException("Selecciona una operación de bandera válida.");
+            return plan(line,mode.label);
         }
         public List<Integer> sceneChoices(Line line){
             if(!lines.contains(line)||!line.sceneJump())return List.of();
@@ -633,6 +689,12 @@ public final class StudioRomDialogue {
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
+            if(line.flagMode!=null){
+                for(var mode:FlagMode.values())if(mode.label.equals(replacement)){
+                    rom[line.start]=(byte)mode.action.ordinal();return;
+                }
+                throw new IllegalStateException("Operación de bandera no reconocida.");
+            }
             if(line.musicLimit>0){
                 var music=GbaRomExporter.musicParameters(replacement);
                 int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET

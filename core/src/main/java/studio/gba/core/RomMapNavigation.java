@@ -255,6 +255,66 @@ public final class RomMapNavigation {
         return moveTo(peer.map, null);
     }
 
+    public static final class TilesetPeer {
+        public final FireRedMapCatalog.Entry map;
+        private final Object origin;
+        private final int roles;
+
+        private TilesetPeer(FireRedMapCatalog.Entry map, Object origin, int roles) {
+            this.map = map; this.origin = origin; this.roles = roles;
+        }
+
+        public String label() { return map.label() + " · " + tilesetRoles(roles); }
+    }
+
+    public static final class TilesetUse {
+        private final int roles;
+        public final List<TilesetPeer> peers;
+
+        private TilesetUse(int roles, List<TilesetPeer> peers) {
+            this.roles = roles; this.peers = List.copyOf(peers);
+        }
+
+        public String label() { return tilesetRoles(roles) + " · Otros mapas: " + peers.size(); }
+    }
+
+    private static String tilesetRoles(int roles) {
+        switch (roles) {
+            case 1: return "Principal";
+            case 2: return "Secundario";
+            case 3: return "Principal y secundario";
+            default: throw new IllegalArgumentException("Rol no registrado");
+        }
+    }
+
+    /** Exact references to the same validated record, not equal pixels nor shared grid bytes. */
+    public List<TilesetUse> tilesetUses() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        if (current.primaryTileset == current.secondaryTileset)
+            return List.of(tilesetUse(current.primaryTileset, 3, maps));
+        return List.of(tilesetUse(current.primaryTileset, 1, maps),
+                       tilesetUse(current.secondaryTileset, 2, maps));
+    }
+
+    private TilesetUse tilesetUse(long record, int sourceRoles, List<FireRedMapCatalog.Entry> maps) {
+        List<TilesetPeer> peers = new ArrayList<>();
+        for (var candidate : maps) {
+            if (candidate == current || candidate.catalogIdentity != current.catalogIdentity) continue;
+            int roles = (candidate.primaryTileset == record ? 1 : 0) |
+                        (candidate.secondaryTileset == record ? 2 : 0);
+            if (roles != 0) peers.add(new TilesetPeer(candidate, stamp, roles));
+        }
+        return new TilesetUse(sourceRoles, peers);
+    }
+
+    /** Follow a catalog relationship without applying a connection offset or implying travel. */
+    public RomMapNavigation inspectTilesetPeer(TilesetPeer peer) {
+        if (peer == null || peer.origin != stamp || catalog.get(id(peer.map.group, peer.map.map)) != peer.map)
+            throw new IllegalArgumentException("El recurso no pertenece a este mapa abierto");
+        return moveTo(peer.map, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {
