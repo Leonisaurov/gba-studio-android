@@ -252,7 +252,28 @@ static int verifyUseItemEffect(const char* origin,const char* patched){
     if(!result)puts("STUDIO_AUTHORED_USE_ITEM_NATIVE_CONSUMPTION_AND_SIGNED_EFFECT_OK");
     return result;
 }
+static int variableModeVariant(const char* path,color_t* pixels,int patched){
+    struct mCore* c=startCore(path,pixels);
+    if(!c)return 32;
+    color_t initial=pixels[0];
+    menuKey(c,1u<<2); // Initial state is 8; neither outcome should be selected.
+    int ok=pixels[0]==initial;
+    menuKey(c,1u<<1); // One B action: assignment yields -3, addition yields 8 - 5 = 3.
+    menuKey(c,1u<<2);
+    color_t expected=mColorFrom555(patched?(31u<<5):31u)&0xffffff;
+    ok=ok&&waitForMenuDestination(c,pixels,expected)>=0;
+    endCore(c);
+    if(!ok)fprintf(stderr,"Variable operation witness differs (patched=%d, pixel=%x)\n",patched,(unsigned)pixels[0]);
+    return ok?0:33;
+}
+static int verifyVariableMode(const char* origin,const char* patched){
+    int result=variableModeVariant(origin,one,0);
+    if(!result)result=variableModeVariant(patched,two,1);
+    if(!result)puts("STUDIO_AUTHORED_VARIABLE_OPCODE_NATIVE_ASSIGN_VS_ADD_OK");
+    return result;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"variable-mode"))return verifyVariableMode(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-use"))return verifyUseItemEffect(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-quantity"))return verifyItemQuantity(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2],0);

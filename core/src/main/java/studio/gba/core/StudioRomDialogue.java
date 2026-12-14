@@ -33,6 +33,13 @@ public final class StudioRomDialogue {
         int encode(int value){return value;}
     }
 
+    public enum VariableMode {
+        ASSIGN("Asignar",GameEvent.Action.SET_VARIABLE), ADD("Sumar",GameEvent.Action.ADD_VARIABLE);
+        public final String label;
+        private final int opcode;
+        VariableMode(String label,GameEvent.Action action){this.label=label;this.opcode=action.ordinal();}
+    }
+
     public static final class Line {
         public final int scene,event;
         public final String original,trigger;
@@ -56,6 +63,9 @@ public final class StudioRomDialogue {
                      String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,SceneJump jump,int musicLimit,String item,boolean itemEffect){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
             this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;this.musicLimit=musicLimit;this.item=item;this.itemEffect=itemEffect;
+        }
+        public VariableMode variableMode(){
+            return variableAction==null?null:variableAction.equals("Asignar variable")?VariableMode.ASSIGN:VariableMode.ADD;
         }
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
@@ -219,8 +229,11 @@ public final class StudioRomDialogue {
                     int key=condition==GameEvent.Condition.NONE.ordinal()?u32(rom,at+12):u32(rom,data);
                     int padding=condition==GameEvent.Condition.NONE.ordinal()?at+16:data+4;
                     if(u16(rom,at+10)==0&&key!=0&&key!=EMPTY_KEY
-                            &&(condition==GameEvent.Condition.NONE.ordinal()||u32(rom,at+12)!=EMPTY_KEY)
-                            &&(trigger!=GameEvent.Trigger.BUTTON.ordinal()||(rom[at+2]&255)!=0)
+                            &&(condition==GameEvent.Condition.NONE.ordinal()||u32(rom,at+12)!=0&&u32(rom,at+12)!=EMPTY_KEY)
+                            &&(trigger!=GameEvent.Trigger.BUTTON.ordinal()||Integer.bitCount(rom[at+2]&255)==1)
+                            &&(rom[at+4]&255)==255&&(rom[at+5]&255)==255
+                            &&(trigger!=GameEvent.Trigger.INTERACT.ordinal()||(rom[at+3]&255)==255
+                                    ||(rom[at+3]&255)<u16(rom,scene+2))
                             &&allZero(rom,padding,tail)){
                         String operation=action==GameEvent.Action.SET_VARIABLE.ordinal()?"Asignar variable":"Sumar a variable";
                         bindings.add(new Line(s,e,at+8,Integer.toString((short)u16(rom,at+8)),triggers[trigger],
@@ -368,13 +381,7 @@ public final class StudioRomDialogue {
             return new Edit(line,Integer.toString(nominal));
         }
         if(line.signedNumber()){
-            String number=entered==null?"":entered.trim();
-            if(!number.matches("-?[0-9]{1,5}"))
-                throw new IOException("Escribe un entero entre -32768 y 32767.");
-            int value=Integer.parseInt(number);
-            if(value<Short.MIN_VALUE||value>Short.MAX_VALUE)
-                throw new IOException("Escribe un entero entre -32768 y 32767.");
-            String canonical=Integer.toString(value);
+            String canonical=signedValue(entered);
             if(canonical.equals(line.original))throw new IOException("El valor no cambió.");
             return new Edit(line,canonical);
         }
@@ -391,6 +398,16 @@ public final class StudioRomDialogue {
         if(!text.matches("[A-Z0-9 ]{1,"+limit+"}"))
             throw new IOException("El motor visual muestra entre 1 y "+limit+" letras, números o espacios, sin signos.");
         return text;
+    }
+
+    private static String signedValue(String entered)throws IOException{
+        String number=entered==null?"":entered.trim();
+        if(!number.matches("-?[0-9]{1,5}"))
+            throw new IOException("Escribe un entero entre -32768 y 32767.");
+        int value=Integer.parseInt(number);
+        if(value<Short.MIN_VALUE||value>Short.MAX_VALUE)
+            throw new IOException("Escribe un entero entre -32768 y 32767.");
+        return Integer.toString(value);
     }
 
     public Draft draft(){return new Draft();}
@@ -417,7 +434,20 @@ public final class StudioRomDialogue {
         }
         public Edit plan(Line line,String entered)throws IOException{
             if(!lines.contains(line))throw new IOException("Este evento no pertenece a esta ROM.");
+            if(line.variableMode()!=null)return planVariable(line,variableMode(line),entered);
             return StudioRomDialogue.this.plan(line,entered,limit(line));
+        }
+        public VariableMode variableMode(Line line){
+            if(!lines.contains(line)||line.variableMode()==null)throw new IllegalArgumentException("No es una variable de esta ROM.");
+            var edit=changes.get(line);
+            return edit==null?line.variableMode():edit.variableMode;
+        }
+        public Edit planVariable(Line line,VariableMode mode,String entered)throws IOException{
+            if(line==null||!lines.contains(line)||line.variableMode()==null||mode==null)
+                throw new IOException("Selecciona una operación de variable válida.");
+            String value=signedValue(entered);
+            if(mode==line.variableMode()&&value.equals(line.original))throw new IOException("La variable no cambió.");
+            return new Edit(line,value,mode);
         }
         public List<Integer> sceneChoices(Line line){
             if(!lines.contains(line)||!line.sceneJump())return List.of();
@@ -451,7 +481,8 @@ public final class StudioRomDialogue {
         }
         private void set(Line line,Edit next)throws IOException{
             Edit old=changes.get(line);
-            if(old==next||old!=null&&next!=null&&old.replacement.equals(next.replacement))return;
+            if(old==next||old!=null&&next!=null&&old.replacement.equals(next.replacement)
+                    &&old.variableMode==next.variableMode)return;
             if(next!=null&&old==null&&changes.size()==MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
             if(line.buttonBinding()&&next!=null&&occupiedInDraft(line,next.replacement))
                 throw new IOException("Otro evento del borrador ya usa ese botón.");
@@ -466,6 +497,7 @@ public final class StudioRomDialogue {
         public String editorLabel(Line line){
             if(!lines.contains(line))throw new IllegalArgumentException("Evento de otra ROM.");
             String current=text(line);
+            if(line.variableMode()!=null&&changes.containsKey(line))return line.label()+" → "+variableMode(line).label+" "+current;
             if(!line.choicePrompt())return current.equals(line.original)?line.label():line.label()+" → "+current;
             var fields=menuFields(line);
             int edited=0;
@@ -543,7 +575,11 @@ public final class StudioRomDialogue {
     public final class Edit {
         private final Line line;
         public final String replacement;
-        private Edit(Line line,String replacement){this.line=line;this.replacement=replacement;}
+        private final VariableMode variableMode;
+        private Edit(Line line,String replacement){this(line,replacement,line.variableMode());}
+        private Edit(Line line,String replacement,VariableMode variableMode){
+            this.line=line;this.replacement=replacement;this.variableMode=variableMode;
+        }
         public void export(File path)throws IOException{
             Draft draft=draft();
             draft.add(this);
@@ -584,6 +620,8 @@ public final class StudioRomDialogue {
                 return;
             }
             if(line.numeric()){
+                // Variable actions share the same signed value, key, and optional condition prefix ABI.
+                if(variableMode!=null)rom[line.start-7]=(byte)variableMode.opcode;
                 int threshold=Integer.parseInt(replacement);
                 if(line.tone!=null)threshold=line.tone.encode(threshold);
                 rom[line.start]=(byte)threshold;

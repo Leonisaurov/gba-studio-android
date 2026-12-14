@@ -566,7 +566,80 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_USE_ITEM_SIGNED_EFFECT_EXACT_BPS_OK");
     }
 
+    private static void variableModeActions(Path work,boolean nativeWitness)throws Exception{
+        var project=GameProject.blank("Operación propia");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,"","8","","estado"));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,"","0","","llave"));
+        var event=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SET_VARIABLE,"B","-3","","estado");
+        event.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(event);
+        String[] colors={"#FF0000","#00FF00"};
+        for(int i=0;i<colors.length;i++){
+            var target=new GameScene("operation-"+i,"Resultado",colors[i]);
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"estado",i==0?-3:3);
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("variable-mode-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var line=source.lines().stream().filter(l->l.variableMode()!=null&&l.event==2).findFirst().orElseThrow();
+        var draft=source.draft();
+        var assign=StudioRomDialogue.VariableMode.ASSIGN;
+        var add=StudioRomDialogue.VariableMode.ADD;
+        require(draft.variableMode(line)==assign&&draft.text(line).equals("-3"),"original assignment retained");
+        refuse(()->draft.planVariable(line,assign,"-03"),"reject fully normalized no-op");
+        refuse(()->draft.planVariable(line,add,"32768"),"reject overflow before staging");
+        draft.add(draft.planVariable(line,add,"-3"));
+        require(draft.count()==1&&draft.editorLabel(line).contains("Sumar -3"),"operation-only change is visible and counted");
+        draft.add(draft.plan(line,"-5"));
+        require(draft.variableMode(line)==add&&draft.text(line).equals("-5"),"operand edits retain staged operation");
+        draft.add(draft.planVariable(line,assign,"-5"));
+        require(draft.variableMode(line)==assign&&draft.text(line).equals("-5"),"same operand can still change operation");
+        draft.undo();draft.undo();draft.undo();
+        require(draft.count()==0&&!draft.canUndo(),"undo restores each pair");
+        draft.add(draft.planVariable(line,add,"-5"));
+        var snapshot=draft.snapshot();
+        draft.undo();
+        require(draft.count()==0&&draft.variableMode(line)==assign&&draft.text(line).equals("-3"),"one undo restores opcode and operand");
+        var bps=work.resolve("variable-mode.bps");
+        var output=work.resolve("variable-mode-patched.gba");
+        snapshot.export(bps.toFile());
+        BpsPatch.apply(origin.toFile(),bps.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET
+                +2*GbaRomExporter.EVENT_DATA_SIZE;
+        byte[] expected=original.clone();
+        expected[row+1]=(byte)GameEvent.Action.ADD_VARIABLE.ordinal();
+        expected[row+8]=(byte)251;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "only opcode and changed operand byte differ");
+        var reopened=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        var swapped=reopened.lines().stream().filter(l->l.variableMode()!=null&&l.event==2).findFirst().orElseThrow();
+        require(swapped.variableMode()==add&&swapped.original.equals("-5"),"patched variable operation reopens");
+        var roundTrip=work.resolve("variable-mode-reverse.bps");
+        reopened.draft().planVariable(swapped,assign,"-3").export(roundTrip.toFile());
+        var reversed=work.resolve("variable-mode-reversed.gba");
+        BpsPatch.apply(output.toFile(),roundTrip.toFile(),reversed.toFile());
+        require(Arrays.equals(original,Files.readAllBytes(reversed)),"switch works in both directions with exact reversal");
+        Files.delete(roundTrip);Files.delete(reversed);Files.delete(bps);
+        if(!nativeWitness){
+            for(int field:new int[]{row+2,row+4,row+24}){
+                byte[] corrupted=original.clone();corrupted[field]=(byte)(field==row+2?3:1);
+                Files.write(origin,corrupted);
+                require(StudioRomTerrain.open(origin.toFile()).inspectDialogues().lines().stream()
+                        .noneMatch(l->l.event==2&&l.variableMode()!=null),"ambiguous trigger, target or opaque suffix is refused");
+            }
+            Files.delete(origin);Files.delete(output);
+        }
+        System.out.println("STUDIO_AUTHORED_VARIABLE_MODE_AND_OPERAND_ATOMIC_EXACT_BPS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("variable-mode-native")){variableModeActions(Path.of(args[0]),true);return;}
+        if(args.length==1)variableModeActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("use-native")){itemEffectActions(Path.of(args[0]),true);return;}
         if(args.length==1)itemEffectActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("item-native")){itemActions(Path.of(args[0]),true);return;}

@@ -781,9 +781,56 @@ public final class EditorActivity extends Activity {
         });
     }
 
+    private void editStudioVariable(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
+        body.addView(text("Asignar reemplaza el valor; sumar lo aumenta o lo reduce. El evento y su condición se conservan.",14));
+        android.widget.RadioGroup options=new android.widget.RadioGroup(this);
+        options.setOrientation(LinearLayout.HORIZONTAL);
+        var modes=StudioRomDialogue.VariableMode.values();
+        for(int i=0;i<modes.length;i++){
+            var button=new android.widget.RadioButton(this);
+            button.setId(i+1);button.setText(modes[i].label);options.addView(button);
+        }
+        options.check(draft.variableMode(line).ordinal()+1);
+        body.addView(options);
+        EditText value=new EditText(this);
+        value.setSingleLine(true);
+        value.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+        value.setText(draft.text(line));value.setContentDescription("Valor de la variable");
+        body.addView(value);
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var builder=new AlertDialog.Builder(this).setTitle("Operación de variable").setView(body)
+                .setNegativeButton("Volver",(d,n)->back.run()).setPositiveButton("Vista previa",null);
+        if(draft.variableMode(line)!=line.variableMode()||!draft.text(line).equals(line.original))
+            builder.setNeutralButton("Restaurar original",(d,n)->{
+                if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                try{draft.restore(line);back.run();}
+                catch(IOException denied){status.setText(denied.getMessage());}
+            });
+        var dialog=builder.create();
+        dialog.setOnCancelListener(d->back.run());dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||draft!=dialogueDraft||!dialog.isShowing())return;
+            try{
+                var mode=modes[options.getCheckedRadioButtonId()-1];
+                var edit=draft.planVariable(line,mode,value.getText().toString());
+                new AlertDialog.Builder(this).setTitle("Operación propuesta")
+                        .setMessage(mode.label+" "+edit.replacement)
+                        .setNegativeButton("Volver",null).setPositiveButton("Añadir al borrador",(d,n)->{
+                            if(!terrainCurrent(terrain)||draft!=dialogueDraft||!dialog.isShowing())return;
+                            try{draft.add(edit);dialog.dismiss();back.run();}
+                            catch(IOException denied){value.setError(denied.getMessage());}
+                        }).show();
+            }catch(IOException denied){value.setError(denied.getMessage());}
+        });
+    }
+
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
+        if(line.variableMode()!=null){editStudioVariable(terrain,source,draft,line);return;}
         if(line.choicePrompt()){editStudioMenu(terrain,source,draft,line);return;}
         if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
         if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}
