@@ -155,6 +155,52 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_DIRECTED_CONNECTION_EDGE_OVERLAP_SIGNED_CLIP_AND_NON_LATERAL_OK");
     }
 
+    private static void connectionBorders(File path) throws IOException {
+        int checked=0;
+        for(int direction=1;direction<=6;direction++) {
+            var offsets=new java.util.ArrayList<Integer>();
+            for(int o=-16;o<=16;o++)offsets.add(o);
+            offsets.add(Integer.MIN_VALUE);
+            offsets.add(Integer.MAX_VALUE);
+            for(int offset:offsets) {
+                var rows=read(path,fixture().put(ROW,(byte)direction).putInt(ROW+4,offset));
+                var src=rows.get(1);
+                var dst=rows.get(2);
+                var origin=RomMapNavigation.start(rows,src);
+                var edge=origin.connections().get(0);
+                var target=origin.follow(edge);
+                var from=edge.sourceBorder();
+                var to=edge.targetBorder();
+                var incoming=target.incomingConnections().get(0).sourceBorder();
+                boolean horizontal=direction==1||direction==2;
+                int sourceLength=horizontal?src.width:src.height;
+                int targetLength=horizontal?dst.width:dst.height;
+                int covered=0;
+                for(int i=0;i<sourceLength;i++) {
+                    long j=(long)i-offset;
+                    boolean paired=direction<=4&&j>=0&&j<targetLength;
+                    var sourceMarked=from!=null&&(horizontal?i>=from.left&&i<=from.right:i>=from.top&&i<=from.bottom);
+                    var incomingMarked=incoming!=null&&(horizontal?i>=incoming.left&&i<=incoming.right:i>=incoming.top&&i<=incoming.bottom);
+                    check(paired==sourceMarked&&paired==incomingMarked,"source cells match their exact paired index");
+                    if(!paired)continue;
+                    covered++;
+                    int x=horizontal?(int)j:direction==3?dst.width-1:0;
+                    int y=horizontal?(direction==2?dst.height-1:0):(int)j;
+                    check(to!=null&&x>=to.left&&x<=to.right&&y>=to.top&&y<=to.bottom,"destination marks actual opposite border");
+                }
+                if(covered==0)check(from==null&&to==null&&incoming==null,"no fictitious cells for empty or non-lateral edge");
+                else {
+                    check(from!=null&&to!=null&&incoming!=null&&from.rows()*from.columns()==covered
+                        &&to.rows()*to.columns()==covered,"exact number of cells, no extraneous rectangle");
+                    check(horizontal?from.top==(direction==1?src.height-1:0)&&from.bottom==from.top
+                        :from.left==(direction==4?src.width-1:0)&&from.right==from.left,"exact corresponding source border");
+                }
+                checked++;
+            }
+        }
+        System.out.println("STUDIO_MAP_CONNECTION_BORDER_CELLS_OK "+checked);
+    }
+
     private static void returnRow(ByteBuffer b, int i, int direction, int offset, int group, int map) {
         final int table = 0x460, rows = 0x470, at = rows + i * 12;
         b.putInt(TWO+12,pointer(table)).putInt(table,i+1).putInt(table+4,pointer(rows));
@@ -436,6 +482,7 @@ public final class FireRedMapCatalogHarness {
             navigation(p);
             incomingConnections(p);
             edgeGeometry(p);
+            connectionBorders(p);
             returnGeometry(p);
             layoutAliases(p);
             warpNavigation(p);

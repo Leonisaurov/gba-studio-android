@@ -919,6 +919,12 @@ public final class EditorActivity extends Activity {
 
     private void showMapStructure(File base,RomMapNavigation navigation,AlertDialog previous,
                                   RomMapNavigation.Warp arrival,studio.gba.core.RomMapLayoutIndex.Peer terrain) {
+        showMapStructure(base,navigation,previous,arrival,terrain,null);
+    }
+
+    private void showMapStructure(File base,RomMapNavigation navigation,AlertDialog previous,
+                                  RomMapNavigation.Warp arrival,studio.gba.core.RomMapLayoutIndex.Peer terrain,
+                                  TileRectangle border) {
         if(closed||base!=original||busy||(previous!=null&&!previous.isShowing()))return;
         FireRedMapCatalog.Entry chosen=navigation.current;
         controls(true);
@@ -978,6 +984,7 @@ public final class EditorActivity extends Activity {
                             detail.setText(originalDetail);
                         }else{
                             selection.begin();
+                            canvas.setRomAreaPreview(null);
                             detail.setText(selection.label());
                             inspectArea.setText("Quitar área");
                         }
@@ -1092,6 +1099,7 @@ public final class EditorActivity extends Activity {
                             return;
                         }
                         if(selection.active())clearSelection.run();
+                        else canvas.setRomAreaPreview(null);
                         List<String> localEvents=events.details(cell.x,cell.y);
                         detail.setText(events.cellLabel(cell.x,cell.y)+"\nMetatile "+cell.metatileId+
                             " · Altura "+cell.elevation+" · Colisión "+cell.collision+
@@ -1132,11 +1140,14 @@ public final class EditorActivity extends Activity {
                             new AlertDialog.Builder(this).setTitle("Conexiones del mapa")
                                 .setItems(destinations,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                                    RomMapNavigation next=navigation.follow(connections.get(i));
+                                    var edge=connections.get(i);
+                                    RomMapNavigation next=navigation.follow(edge);
                                     if(next==navigation){
                                         clearSelection.run();
-                                        detail.setText("La conexión apunta a este mismo mapa.");
-                                    }else showMapStructure(base,next,mapDialog);
+                                        canvas.setRomAreaPreview(edge.targetBorder());
+                                        detail.setText("Conexión al mismo mapa · "+edge.edgeSummary());
+                                        area.smoothScrollTo(0,0);
+                                    }else showMapStructure(base,next,mapDialog,null,null,edge.targetBorder());
                                 }).setNegativeButton("Cancelar",null).show();
                         });
                         body.addView(travel);
@@ -1152,11 +1163,14 @@ public final class EditorActivity extends Activity {
                             new AlertDialog.Builder(this).setTitle("Orígenes de conexión · Solo lectura")
                                 .setItems(rows,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                                    var origin=navigation.inspectOrigin(incomingConnections.get(i));
+                                    var link=incomingConnections.get(i);
+                                    var origin=navigation.inspectOrigin(link);
                                     if(origin==navigation){
                                         clearSelection.run();
-                                        detail.setText("La conexión parte de este mismo mapa.");
-                                    }else showMapStructure(base,origin,mapDialog);
+                                        canvas.setRomAreaPreview(link.sourceBorder());
+                                        detail.setText("Origen en este mapa · Solo geometría");
+                                        area.smoothScrollTo(0,0);
+                                    }else showMapStructure(base,origin,mapDialog,null,null,link.sourceBorder());
                                 }).setNegativeButton("Volver",null).show();
                         });
                         body.addView(origins);
@@ -1266,6 +1280,10 @@ public final class EditorActivity extends Activity {
                         detail.setText("Terreno compartido: "+terrain.sharedBytes/2+" celdas. Primera: "
                             +terrain.sourceX+", "+terrain.sourceY+" → "+terrain.targetX+", "+terrain.targetY
                             +". No es una conexión del juego.");
+                    }
+                    if(border!=null){
+                        canvas.setRomAreaPreview(border);
+                        detail.setText("Borde de la conexión · Solo geometría; no confirma paso.");
                     }
                     if(landing!=null)showMapArrival(landing,events,canvas,detail);
                     if(previous!=null)previous.dismiss();

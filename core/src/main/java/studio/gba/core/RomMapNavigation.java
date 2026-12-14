@@ -101,6 +101,28 @@ public final class RomMapNavigation {
                     + " → " + interval(axis, start - displacement, end - displacement);
         }
 
+        /** In-bounds cells on the recorded sides, without claiming a walkable crossing. */
+        public TileRectangle sourceBorder() { return border(false); }
+        public TileRectangle targetBorder() { return border(true); }
+
+        private TileRectangle border(boolean destination) {
+            if (direction < 1 || direction > 4) return null;
+            long start = edgeStart(), end = edgeEnd();
+            if (start >= end) return null;
+            var map = destination ? target : source;
+            int from = (int) (destination ? start - displacement : start);
+            int to = (int) (destination ? end - 1 - displacement : end - 1);
+            boolean horizontal = direction <= 2;
+            boolean far = destination ? direction == 2 || direction == 3
+                    : direction == 1 || direction == 4;
+            if (horizontal) {
+                int y = far ? map.height - 1 : 0;
+                return TileRectangle.inside(map.width, map.height, from, y, to, y);
+            }
+            int x = far ? map.width - 1 : 0;
+            return TileRectangle.inside(map.width, map.height, x, from, x, to);
+        }
+
         private long edgeStart() {
             return Math.max(0L, displacement);
         }
@@ -139,6 +161,8 @@ public final class RomMapNavigation {
             direction = edge.direction;
             displacement = edge.displacement;
         }
+
+        public TileRectangle sourceBorder() { return edge.sourceBorder(); }
 
         public String label() {
             return source.label() + " → este mapa · " + edge.directionName()
