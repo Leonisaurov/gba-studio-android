@@ -912,6 +912,11 @@ public final class EditorActivity extends Activity {
 
     private void showMapStructure(File base,RomMapNavigation navigation,AlertDialog previous,
                                   RomMapNavigation.Warp arrival) {
+        showMapStructure(base,navigation,previous,arrival,null);
+    }
+
+    private void showMapStructure(File base,RomMapNavigation navigation,AlertDialog previous,
+                                  RomMapNavigation.Warp arrival,studio.gba.core.RomMapLayoutIndex.Peer terrain) {
         if(closed||base!=original||busy||(previous!=null&&!previous.isShowing()))return;
         FireRedMapCatalog.Entry chosen=navigation.current;
         controls(true);
@@ -1106,7 +1111,8 @@ public final class EditorActivity extends Activity {
                                 report.setItems(aliases,(d,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing()
                                             ||(captured!=null&&selection.preview()!=captured))return;
-                                    detail.setText(aliases[i]+"\nNo implica eventos ni rutas iguales.");
+                                    var peer=peers.get(i);
+                                    showMapStructure(base,navigation.inspectLayoutPeer(peer),mapDialog,null,peer);
                                 });
                             }
                             report.show();
@@ -1253,6 +1259,12 @@ public final class EditorActivity extends Activity {
                         body.addView(unresolved);
                     }
                     mapDialog.show();
+                    if(terrain!=null){
+                        canvas.outlineRomCell(terrain.targetX,terrain.targetY);
+                        detail.setText("Terreno compartido: "+terrain.sharedBytes/2+" celdas. Primera: "
+                            +terrain.sourceX+", "+terrain.sourceY+" → "+terrain.targetX+", "+terrain.targetY
+                            +". No es una conexión del juego.");
+                    }
                     if(landing!=null)showMapArrival(landing,events,canvas,detail);
                     if(previous!=null)previous.dismiss();
                 });

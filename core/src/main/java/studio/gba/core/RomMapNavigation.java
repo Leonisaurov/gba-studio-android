@@ -201,6 +201,13 @@ public final class RomMapNavigation {
         return new RomMapLayoutIndex(new ArrayList<>(catalog.values())).peers(current, area);
     }
 
+    /** Inspect the other use of these bytes, not an in-game connection or teleport. */
+    public RomMapNavigation inspectLayoutPeer(RomMapLayoutIndex.Peer peer) {
+        if (peer == null || peer.source != current || catalog.get(id(peer.map.group, peer.map.map)) != peer.map)
+            throw new IllegalArgumentException("El terreno no pertenece a este mapa abierto");
+        return moveTo(peer.map, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {

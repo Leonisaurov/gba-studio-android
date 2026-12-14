@@ -286,6 +286,27 @@ public final class FireRedMapCatalogHarness {
         var boundary = read(p, fixture().putInt(0x24c,pointer(0x5d8)));
         check(new RomMapLayoutIndex(boundary).peers(boundary.get(2)).isEmpty(),
                 "adjacent ranges are not aliases");
+        // The other map can use the exact same bytes with a different row width.
+        var sameSource=sameBytes.get(0);
+        var nav=RomMapNavigation.start(sameBytes,sameSource);
+        var choice=nav.layoutPeers(TileRectangle.inside(12,9,0,1,0,1)).get(1);
+        check(choice.map==sameBytes.get(2) && choice.sharedBytes==2
+                && choice.sourceX==0 && choice.sourceY==1 && choice.targetX==3 && choice.targetY==1,
+                "peer coordinate derives from physical bytes, not source x/y");
+        var viewed=nav.inspectLayoutPeer(choice);
+        check(viewed.current==sameBytes.get(2) && viewed.back().current==sameSource,
+                "consult peer with back history but no inferred game route");
+        try { viewed.inspectLayoutPeer(choice); throw new AssertionError("wrong-source alias opened"); }
+        catch (IllegalArgumentException expected) {}
+        try { RomMapNavigation.start(overlap,overlap.get(0)).inspectLayoutPeer(choice);
+              throw new AssertionError("different catalog alias opened"); }
+        catch (IllegalArgumentException expected) {}
+        var tail=RomMapNavigation.start(overlap,overlap.get(0))
+                .layoutPeers(TileRectangle.inside(12,9,11,8,11,8)).get(1);
+        check(tail.map==overlap.get(2) && tail.sourceX==11 && tail.sourceY==8
+                && tail.targetX==1 && tail.targetY==0 && tail.sharedBytes==2,
+                "partial alias projects only the selected tail byte pair");
+        System.out.println("STUDIO_AREA_PEER_BYTE_COORDINATES_AND_READONLY_NAVIGATION_OK");
         System.out.println("STUDIO_LAYOUT_ALIAS_IDENTITIES_BYTE_SPANS_AND_SNAPSHOT_OWNERSHIP_OK");
     }
 

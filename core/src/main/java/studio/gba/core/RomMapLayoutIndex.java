@@ -17,11 +17,19 @@ public final class RomMapLayoutIndex {
         public final FireRedMapCatalog.Entry map;
         public final Relation relation;
         public final long sharedBytes;
+        public final int sourceX, sourceY, targetX, targetY;
+        final FireRedMapCatalog.Entry source;
 
-        private Peer(FireRedMapCatalog.Entry map, Relation relation, long sharedBytes) {
+        private Peer(FireRedMapCatalog.Entry source, FireRedMapCatalog.Entry map, Relation relation,
+                     long sharedBytes, long firstByte) {
+            this.source = source;
             this.map = map;
             this.relation = relation;
             this.sharedBytes = sharedBytes;
+            int original = (int)((firstByte - source.gridStart) / 2);
+            int destination = (int)((firstByte - map.gridStart) / 2);
+            sourceX = original % source.width; sourceY = original / source.width;
+            targetX = destination % map.width; targetY = destination / map.width;
         }
 
         public String label() {
@@ -75,14 +83,19 @@ public final class RomMapLayoutIndex {
         List<Peer> peers = new ArrayList<>();
         for (var map : ordered) {
             if (map == source) continue;
-            long shared = Math.min(source.gridEnd, map.gridEnd) - Math.max(source.gridStart, map.gridStart);
+            long first = Math.max(source.gridStart, map.gridStart);
+            long shared = Math.min(source.gridEnd, map.gridEnd) - first;
             if (shared <= 0) continue; // Half-open intervals; touching is not overlap.
             if (area != null) {
                 shared = 0;
                 for (int y = area.top; y <= area.bottom; y++) {
                     long start = source.gridStart + 2L * (y * source.width + area.left);
                     long end = start + 2L * area.columns();
-                    shared += Math.max(0, Math.min(end, map.gridEnd) - Math.max(start, map.gridStart));
+                    long rowFirst = Math.max(start, map.gridStart);
+                    long count = Math.min(end, map.gridEnd) - rowFirst;
+                    if (count <= 0) continue;
+                    if (shared == 0) first = rowFirst;
+                    shared += count;
                 }
                 if (shared == 0) continue;
             }
@@ -91,7 +104,7 @@ public final class RomMapLayoutIndex {
             else if (source.gridStart == map.gridStart && source.gridEnd == map.gridEnd)
                 relation = Relation.SAME_GRID_BYTES;
             else relation = Relation.OVERLAPPING_GRID_BYTES;
-            peers.add(new Peer(map, relation, shared));
+            peers.add(new Peer(source, map, relation, shared, first));
         }
         return Collections.unmodifiableList(peers);
     }
