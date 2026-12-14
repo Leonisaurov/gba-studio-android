@@ -171,7 +171,8 @@ public final class FireRedMapCatalogHarness {
                 var target=origin.follow(edge);
                 var from=edge.sourceBorder();
                 var to=edge.targetBorder();
-                var incoming=target.incomingConnections().get(0).sourceBorder();
+                var arrival=target.incomingConnections().get(0);
+                var incoming=arrival.sourceBorder();
                 boolean horizontal=direction==1||direction==2;
                 int sourceLength=horizontal?src.width:src.height;
                 int targetLength=horizontal?dst.width:dst.height;
@@ -214,12 +215,33 @@ public final class FireRedMapCatalogHarness {
                     check(projected.left==to.left+(horizontal?1:0)&&projected.top==to.top+(horizontal?0:1)
                         &&projected.right==to.right&&projected.bottom==to.bottom,"partial source stripe maps only its suffix");
                 }
+                for(int y=0;y<dst.height;y++)for(int x=0;x<dst.width;x++){
+                    var cell=TileRectangle.inside(dst.width,dst.height,x,y,x,y);
+                    var projected=arrival.sourceBorderFor(cell);
+                    boolean on=to!=null&&x>=to.left&&x<=to.right&&y>=to.top&&y<=to.bottom;
+                    check(on==(projected!=null),"only this connection's receiving border maps back");
+                    if(on){
+                        int sx=horizontal?x+offset:direction==4?src.width-1:0;
+                        int sy=horizontal?(direction==1?src.height-1:0):y+offset;
+                        check(projected.left==sx&&projected.right==sx&&projected.top==sy&&projected.bottom==sy,
+                            "selected destination cell maps back to exact origin");
+                    }
+                }
+                if(covered>1){
+                    var area=TileRectangle.inside(dst.width,dst.height,
+                        to.left+(horizontal?1:0),to.top+(horizontal?0:1),to.right,to.bottom);
+                    var inverse=arrival.sourceBorderFor(area);
+                    check(inverse.left==from.left+(horizontal?1:0)&&inverse.top==from.top+(horizontal?0:1)
+                        &&inverse.right==from.right&&inverse.bottom==from.bottom,"partial destination stripe maps its origin suffix");
+                }
+                var outsideTarget=TileRectangle.inside(dst.width,dst.height+1,0,0,0,dst.height);
+                check(arrival.sourceBorderFor(outsideTarget)==null,"out-of-range destination rejected");
                 var outside=TileRectangle.inside(src.width+1,src.height,0,0,src.width,0);
                 check(edge.targetBorderFor(outside)==null,"foreign area rejected");
                 checked++;
             }
         }
-        System.out.println("STUDIO_MAP_CONNECTION_BORDER_AND_AREA_CELLS_OK "+checked);
+        System.out.println("STUDIO_MAP_CONNECTION_BORDER_AND_AREA_BOTH_DIRECTIONS_OK "+checked);
     }
 
     private static void returnRow(ByteBuffer b, int i, int direction, int offset, int group, int map) {

@@ -107,9 +107,13 @@ public final class RomMapNavigation {
 
         /** Project only the cartographic overlap of a selected source area into the destination. */
         public TileRectangle targetBorderFor(TileRectangle selection) {
-            if (selection == null) return targetBorder();
-            var from = sourceBorder();
-            var to = targetBorder();
+            return project(selection, source, sourceBorder(), target, targetBorder());
+        }
+
+        private static TileRectangle project(TileRectangle selection, FireRedMapCatalog.Entry source,
+                                              TileRectangle from, FireRedMapCatalog.Entry target,
+                                              TileRectangle to) {
+            if (selection == null) return to;
             if (from == null || to == null || selection.left < 0 || selection.top < 0
                     || selection.right >= source.width || selection.bottom >= source.height) return null;
             int x0 = Math.max(selection.left, from.left), y0 = Math.max(selection.top, from.top);
@@ -177,6 +181,11 @@ public final class RomMapNavigation {
         }
 
         public TileRectangle sourceBorder() { return edge.sourceBorder(); }
+
+        /** Inspect only the origin cells corresponding to the marked receiving area. */
+        public TileRectangle sourceBorderFor(TileRectangle area) {
+            return Connection.project(area, edge.target, edge.targetBorder(), source, sourceBorder());
+        }
 
         public String label() {
             return source.label() + " → este mapa · " + edge.directionName()

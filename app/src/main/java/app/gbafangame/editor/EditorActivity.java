@@ -1023,6 +1023,10 @@ public final class EditorActivity extends Activity {
                     Button outgoingReport=new Button(this);
                     var connections=navigation.connections();
                     Button travel=new Button(this);
+                    var incomingConnections=navigation.incomingConnections();
+                    Button origins=new Button(this);
+                    String allOrigins="Conexiones hacia aquí ("+incomingConnections.size()+")";
+                    origins.setText(allOrigins);
                     travel.setText("Mapas conectados ("+connections.size()+")");
                     Button common=new Button(this);
                     common.setText("Terreno compartido ("+sharedTerrain.size()+")");
@@ -1038,6 +1042,7 @@ public final class EditorActivity extends Activity {
                         areaIncoming.setVisibility(View.GONE);
                         outgoingReport.setText("Inspeccionar salidas ("+outgoing.size()+")");
                         travel.setText("Mapas conectados ("+connections.size()+")");
+                        origins.setText(allOrigins);
                         common.setText("Terreno compartido ("+sharedTerrain.size()+")");
                     };
                     inspectArea.setOnClickListener(v->{
@@ -1155,6 +1160,9 @@ public final class EditorActivity extends Activity {
                                 int crossing=0;
                                 for(var edge:connections)if(edge.targetBorderFor(rectangle)!=null)crossing++;
                                 travel.setText("Conexiones del área ("+crossing+")");
+                                int entering=0;
+                                for(var link:incomingConnections)if(link.sourceBorderFor(rectangle)!=null)entering++;
+                                origins.setText("Conexiones hacia el área ("+entering+")");
                                 if(!sharedTerrain.isEmpty()){
                                     int aliases=navigation.layoutPeers(rectangle).size();
                                     common.setText("Terreno compartido del área ("+aliases+")");
@@ -1225,26 +1233,35 @@ public final class EditorActivity extends Activity {
                         });
                         body.addView(travel);
                     }
-                    var incomingConnections=navigation.incomingConnections();
                     if(!incomingConnections.isEmpty()){
-                        Button origins=new Button(this);
-                        origins.setText("Conexiones hacia aquí ("+incomingConnections.size()+")");
                         origins.setOnClickListener(v->{
                             if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                            String[] rows=new String[incomingConnections.size()];
-                            for(int i=0;i<rows.length;i++)rows[i]=incomingConnections.get(i).label();
-                            new AlertDialog.Builder(this).setTitle("Orígenes de conexión · Solo lectura")
-                                .setItems(rows,(picker,i)->{
-                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                                    var link=incomingConnections.get(i);
+                            var captured=selection.complete()?selection.preview():null;
+                            List<RomMapNavigation.IncomingConnection> rows=new ArrayList<>();
+                            for(var link:incomingConnections)
+                                if(captured==null||link.sourceBorderFor(captured)!=null)rows.add(link);
+                            var picker=new AlertDialog.Builder(this).setTitle(captured==null
+                                ?"Orígenes de conexión · Solo lectura":"Orígenes del área · Solo lectura");
+                            if(rows.isEmpty()){
+                                picker.setMessage("El área no toca ningún borde lateral de llegada registrado.");
+                            }else{
+                                String[] labels=new String[rows.size()];
+                                for(int i=0;i<labels.length;i++)labels[i]=rows.get(i).label();
+                                picker.setItems(labels,(dialog,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing()
+                                            ||(captured!=null&&selection.preview()!=captured))return;
+                                    var link=rows.get(i);
+                                    var boundary=link.sourceBorderFor(captured);
                                     var origin=navigation.inspectOrigin(link);
                                     if(origin==navigation){
                                         clearSelection.run();
-                                        canvas.setRomAreaPreview(link.sourceBorder());
+                                        canvas.setRomAreaPreview(boundary);
                                         detail.setText("Origen en este mapa · Solo geometría");
                                         area.smoothScrollTo(0,0);
-                                    }else showMapStructure(base,origin,mapDialog,null,null,link.sourceBorder());
-                                }).setNegativeButton("Volver",null).show();
+                                    }else showMapStructure(base,origin,mapDialog,null,null,boundary);
+                                });
+                            }
+                            picker.setNegativeButton("Volver",null).show();
                         });
                         body.addView(origins);
                     }
