@@ -15,10 +15,11 @@ public final class StudioRomDialogueHarness {
         menu.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
         scene.getEvents().add(menu);
         scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"B","","OTRO"));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SAVE_GAME,"START","",""));
         byte[] original=new GbaRomExporter().exportProject(project);
         var base=Files.write(work.resolve("choice-origin.gba"),original);
         var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
-        require(source.lines().size()==5,"choice prompt, both options and independent text are indexed");
+        require(source.lines().size()==7,"choice prompt, both options and independent text are indexed");
         var prompt=source.lines().get(0);
         require(prompt.choicePrompt()&&prompt.maxChars==44&&prompt.original.equals("ELIGE BIEN"),"typed choice prompt");
         refuse(()->source.plan(prompt,"A".repeat(45)),"prompt fits visible width");
@@ -40,6 +41,7 @@ public final class StudioRomDialogueHarness {
             var back=StudioRomTerrain.open(output.toFile()).inspectDialogues();
             require(back.lines().get(0).original.equals(replacement)&&back.lines().get(4).original.equals("OTRO"),"read back");
             require(Arrays.equals(original,Files.readAllBytes(base)),"base untouched");
+            Files.delete(output); Files.delete(patch);
         }
         var first=source.lines().get(1);
         var second=source.lines().get(2);
@@ -80,12 +82,45 @@ public final class StudioRomDialogueHarness {
         expected[row+16]=(byte)255;expected[row+17]=127;
         require(Arrays.equals(expected,Files.readAllBytes(output)),"both options and heading patched atomically; all other bytes unchanged");
         System.out.println("STUDIO_AUTHORED_CHOICE_OPTIONS_COMPOSE_WITHIN_BUDGET_EXACT_BPS_OK");
+        var button=source.lines().get(5);
+        var otherButton=source.lines().get(6);
+        require(button.buttonBinding()&&otherButton.buttonBinding()&&button.original.equals("A")
+                &&otherButton.original.equals("B"),"editable single-key events");
+        for(String key:new String[]{"B","START","L","AB"})
+            refuse(()->source.plan(button,key),"outside free single keys including other action");
+        var bindings=source.draft();
+        require(bindings.buttonChoices(button).contains("UP")&&!bindings.buttonChoices(button).contains("START"),
+                "only free buttons are shown");
+        bindings.add(bindings.plan(button,"UP"));
+        require(!bindings.buttonChoices(otherButton).contains("UP"),"planned binding immediately reserves its key");
+        refuse(()->bindings.add(bindings.plan(otherButton,"UP")),"same-draft overlap");
+        bindings.add(bindings.plan(otherButton,"LEFT"));
+        var keyPatch=work.resolve("keys.bps");
+        var keyRom=work.resolve("keys.gba");
+        var keyBatch=bindings.snapshot();
+        bindings.undo();
+        require(bindings.text(otherButton).equals("B")&&bindings.text(button).equals("UP"),"undo leaves other key staged");
+        keyBatch.export(keyPatch.toFile());
+        BpsPatch.apply(base.toFile(),keyPatch.toFile(),keyRom.toFile());
+        byte[] exactKeys=original.clone();
+        exactKeys[row+2]=64;exactKeys[row+GbaRomExporter.EVENT_DATA_SIZE+2]=32;
+        require(Arrays.equals(exactKeys,Files.readAllBytes(keyRom))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "only supported button mask bytes change");
+        var multi=original.clone();
+        multi[row+2]=3;
+        Files.write(base,multi);
+        require(StudioRomTerrain.open(base.toFile()).inspectDialogues().lines().stream()
+                .noneMatch(candidate->candidate.buttonBinding()&&candidate.event==0),"multikey original remains unchanged");
+        Files.delete(output); Files.delete(patch);
+        Files.delete(keyRom); Files.delete(keyPatch);
+        System.out.println("STUDIO_AUTHORED_DIALOGUE_SINGLE_KEY_REMAP_CONFLICT_GUARD_EXACT_BPS_OK");
         for(int broken:new int[]{row+8,start+"ELIGE BIEN".length()+1,start+120}){
             var unclear=original.clone();unclear[broken]=(byte)(broken==row+8?4:broken==start+120?1:0);
             Files.write(base,unclear);
             var read=StudioRomTerrain.open(base.toFile()).inspectDialogues();
-            require(read.lines().size()==1&&!read.lines().get(0).choicePrompt(),"reject ambiguous menu only");
+            require(read.lines().size()==2&&!read.lines().get(0).choicePrompt(),"reject ambiguous menu only");
         }
+        Files.delete(base);
         System.out.println("STUDIO_AUTHORED_CHOICE_PROMPT_SHORT_LONG_EXACT_BPS_PRESERVES_OPTIONS_OK");
     }
 
@@ -118,7 +153,7 @@ public final class StudioRomDialogueHarness {
         int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
         var terrain=StudioRomTerrain.open(base.toFile());
         var dialogue=terrain.inspectDialogues();
-        require(dialogue.lines().size()==3&&dialogue.lines().get(1).original.equals("LUEGO"),"condition prefix not text");
+        require(dialogue.lines().size()==4&&dialogue.lines().get(1).original.equals("LUEGO"),"condition prefix not text");
         var onStart=dialogue.lines().get(0);
         var limit=dialogue.lines().get(2);
         require("≥".equals(limit.conditionOperator)&&limit.original.equals("-7"),"typed signed dialogue condition");
@@ -130,6 +165,7 @@ public final class StudioRomDialogueHarness {
         int limitStart=at+GbaRomExporter.EVENT_DATA_SIZE+16;
         limitExpected[limitStart]=0;limitExpected[limitStart+1]=(byte)128;
         require(Arrays.equals(limitExpected,Files.readAllBytes(limitRom)),"only signed threshold bytes changed");
+        Files.delete(limitRom); Files.delete(limitPatch);
         System.out.println("STUDIO_AUTHORED_DIALOGUE_SIGNED_CONDITION_ONLY_EXACT_BPS_OK");
         require(onStart.original.equals("A0")&&onStart.trigger.equals("Al entrar"),"typed start event");
         refuse(()->dialogue.plan(onStart,"A0"),"no-op");
@@ -226,7 +262,7 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_THREE_TYPED_DRAFTS_ONE_EXACT_BPS_OK");
         var hidden=rom.clone();hidden[at+300]=1;Files.write(base,hidden);
         var less=StudioRomTerrain.open(base.toFile()).inspectDialogues();
-        require(less.lines().size()==2&&less.lines().get(0).event==1,"unknown suffix refuses only that record");
+        require(less.lines().size()==3&&less.lines().get(0).event==1,"unknown suffix refuses only that record");
         Files.write(base,rom);
         System.out.println("STUDIO_IMPORTED_AUTHORED_DIALOGUE_EXACT_BPS_AND_CONDITION_PREFIX_OK");
     }

@@ -12,6 +12,7 @@ import java.util.Locale;
 /** Inspect supported dialogue fields in a ROM already admitted by Studio's exact visual runtime. */
 public final class StudioRomDialogue {
     private static final int DISPLAY_CHARS=63;
+    private static final List<String> BUTTONS=List.of("A","B","SELECT","START","RIGHT","LEFT","UP","DOWN");
     private final StudioRomTerrain terrain;
     private final File base;
     private final CompiledBpsExport.Reference reference;
@@ -27,14 +28,16 @@ public final class StudioRomDialogue {
         private final Choice choice;
         private final int field;
         public final String conditionOperator;
-        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator){
+        private final int availableButtons;
+        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;
         }
+        public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     private static final class Choice {
@@ -56,7 +59,7 @@ public final class StudioRomDialogue {
 
     // Package-private: only StudioRomTerrain's exact-runtime validated import calls this.
     static StudioRomDialogue inspect(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,int scenes,byte[] rom){
-        List<Line> lines=new ArrayList<>();
+        List<Line> lines=new ArrayList<>(), bindings=new ArrayList<>();
         var conditions=GameEvent.Condition.values();
         String[] triggers={"Al entrar","Al hablar","Al pulsar"};
         for(int s=0;s<scenes;s++){
@@ -94,12 +97,12 @@ public final class StudioRomDialogue {
                 boolean onlyText=true;
                 for(int i=pos;i<end;i++)if(rom[i]!=0){onlyText=false;break;}
                 if(!onlyText)continue;
-                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0,null));
+                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0,null,-1));
                 else{
                     var menu=new Choice(start,64-prefix,fields);
                     for(int i=0;i<fields.length;i++)
                         lines.add(new Line(s,e,start,fields[i],triggers[trigger],
-                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i,null));
+                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i,null,-1));
                 }
                 String comparison=switch(conditions[condition]){
                     case VARIABLE_EQUALS -> "=";
@@ -111,9 +114,21 @@ public final class StudioRomDialogue {
                     default -> null;
                 };
                 if(comparison!=null)lines.add(new Line(s,e,at+16,
-                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison));
+                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison,-1));
+                int button=rom[at+2]&255;
+                if(trigger==GameEvent.Trigger.BUTTON.ordinal()&&Integer.bitCount(button)==1){
+                    int occupied=0;
+                    for(int other=0;other<count;other++)if(other!=e){
+                        int neighbor=scene+GbaRomExporter.EVENTS_OFFSET+other*GbaRomExporter.EVENT_DATA_SIZE;
+                        if((rom[neighbor]&255)==GameEvent.Trigger.BUTTON.ordinal())occupied|=rom[neighbor+2]&255;
+                    }
+                    int alternatives=255&~(occupied|button);
+                    if(alternatives!=0)bindings.add(new Line(s,e,at+2,BUTTONS.get(Integer.numberOfTrailingZeros(button)),
+                            triggers[trigger],0,null,0,null,alternatives));
+                }
             }
         }
+        lines.addAll(bindings);
         return new StudioRomDialogue(terrain,base,ref,lines);
     }
     private static int terminatedAscii(byte[] rom,int start,int end,int max){
@@ -132,6 +147,12 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.buttonBinding()){
+            int button=entered==null?-1:BUTTONS.indexOf(entered);
+            if(button<0||(line.availableButtons&(1<<button))==0)
+                throw new IOException("Elige otro botón libre en esta escena.");
+            return new Edit(line,entered);
+        }
         if(line.conditionOperator!=null){
             String number=entered==null?"":entered.trim();
             if(!number.matches("-?[0-9]{1,5}"))
@@ -178,6 +199,21 @@ public final class StudioRomDialogue {
             if(!lines.contains(line))throw new IOException("Este evento no pertenece a esta ROM.");
             return StudioRomDialogue.this.plan(line,entered,limit(line));
         }
+        public List<String> buttonChoices(Line line){
+            if(!lines.contains(line)||!line.buttonBinding())return List.of();
+            var choices=new ArrayList<String>();
+            for(String button:BUTTONS){
+                if(button.equals(text(line))||button.equals(line.original)
+                        || (line.availableButtons&(1<<BUTTONS.indexOf(button)))!=0&&!occupiedInDraft(line,button))
+                    choices.add(button);
+            }
+            return List.copyOf(choices);
+        }
+        private boolean occupiedInDraft(Line line,String button){
+            for(var other:changes.values())if(other.line!=line&&other.line.buttonBinding()
+                    &&other.line.scene==line.scene&&other.replacement.equals(button))return true;
+            return false;
+        }
         public void add(Edit edit)throws IOException{
             if(edit==null||edit.source()!=StudioRomDialogue.this)throw new IOException("Diálogo de otra ROM.");
             set(edit.line,edit);
@@ -190,6 +226,8 @@ public final class StudioRomDialogue {
             Edit old=changes.get(line);
             if(old==next||old!=null&&next!=null&&old.replacement.equals(next.replacement))return;
             if(next!=null&&old==null&&changes.size()==MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
+            if(line.buttonBinding()&&next!=null&&occupiedInDraft(line,next.replacement))
+                throw new IOException("Otro evento del borrador ya usa ese botón.");
             if(line.choice!=null&&(next==null?line.original:next.replacement).length()>limit(line))
                 throw new IOException("El encabezado y las opciones superan juntos el espacio del menú.");
             if(history.size()==MAX_UNDO)history.removeFirst();
@@ -240,6 +278,10 @@ public final class StudioRomDialogue {
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
+            if(line.buttonBinding()){
+                rom[line.start]=(byte)(1<<BUTTONS.indexOf(replacement));
+                return;
+            }
             if(line.conditionOperator!=null){
                 int threshold=Integer.parseInt(replacement);
                 rom[line.start]=(byte)threshold;

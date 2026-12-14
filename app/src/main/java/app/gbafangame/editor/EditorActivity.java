@@ -708,9 +708,35 @@ public final class EditorActivity extends Activity {
         panel.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(draft.canUndo());
         panel.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.count()>0);
     }
+    private void chooseStudioDialogueButton(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        var buttons=draft.buttonChoices(line);
+        String[] labels=buttons.stream().map(key->switch(key){
+            case "LEFT" -> "Izquierda";
+            case "RIGHT" -> "Derecha";
+            case "UP" -> "Arriba";
+            case "DOWN" -> "Abajo";
+            default -> key;
+        }).toArray(String[]::new);
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var menu=new AlertDialog.Builder(this).setTitle("Botón del evento · Solo botones libres")
+                .setSingleChoiceItems(labels,buttons.indexOf(draft.text(line)),(picker,i)->{
+                    if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                    try{
+                        String chosen=buttons.get(i);
+                        if(chosen.equals(line.original))draft.restore(line);
+                        else if(!chosen.equals(draft.text(line)))draft.add(draft.plan(line,chosen));
+                        picker.dismiss();back.run();
+                    }catch(IOException denied){status.setText(denied.getMessage());}
+                }).setNegativeButton("Volver",(d,i)->back.run()).create();
+        menu.setOnCancelListener(d->back.run());
+        menu.show();
+    }
+
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
+        if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
         if(line.conditionOperator!=null)
