@@ -283,6 +283,33 @@ public final class StudioRomTerrainHarness {
         artExpected[artOffset-4]=31;
         require(Arrays.equals(artExpected,Files.readAllBytes(mixedArt)),"sprite and custom RGB color compose");
         System.out.println("STUDIO_ATLAS_8X8_ART_EXACT_PACKED_BPS_UNDO_AND_COMPOSITION_OK");
+        var rotation=StudioRomTerrain.AtlasTransform.ROTATE_RIGHT;
+        var mirrorX=StudioRomTerrain.AtlasTransform.MIRROR_X;
+        var mirrorY=StudioRomTerrain.AtlasTransform.MIRROR_Y;
+        int[] original=artwork.atlasIndices(3), clockwise=rotation.apply(original);
+        require(clockwise[15]==12&&clockwise[23]==1&&clockwise[31]==15&&clockwise[1]==0,
+                "clockwise rotation including transparent lanes");
+        require(Arrays.equals(original,rotation.apply(rotation.apply(rotation.apply(clockwise))))
+                &&Arrays.equals(original,mirrorX.apply(mirrorX.apply(original)))
+                &&Arrays.equals(original,mirrorY.apply(mirrorY.apply(original)))
+                &&Arrays.equals(rotation.apply(clockwise),mirrorY.apply(mirrorX.apply(original))),
+                "four turns and both mirror identities");
+        int[] horizontal=mirrorX.apply(original),vertical=mirrorY.apply(original);
+        require(horizontal[6]==12&&horizontal[5]==1&&horizontal[4]==15
+                &&vertical[57]==12&&vertical[58]==1&&vertical[59]==15,"directions and original preserved");
+        artwork.addAtlasArt(3,clockwise);
+        var turnPatch=root.resolve("turn.bps");var turnReplay=root.resolve("turn.gba");
+        terrain.preparePatch(artwork,null,null).export(turnPatch.toFile());
+        BpsPatch.apply(base.toFile(),turnPatch.toFile(),turnReplay.toFile());
+        byte[] turnExpected=raw.clone();Arrays.fill(turnExpected,artOffset,artOffset+32,(byte)0);
+        turnExpected[artOffset+7]=(byte)0xc0;
+        turnExpected[artOffset+11]=0x10;
+        turnExpected[artOffset+15]=(byte)0xf0;
+        require(Arrays.equals(turnExpected,Files.readAllBytes(turnReplay))
+                &&Arrays.equals(raw,Files.readAllBytes(base)),"rotated packed indices match exact BPS replay");
+        require(artwork.count()==1&&artwork.undo()&&Arrays.equals(original,artwork.atlasIndices(3))
+                &&artwork.count()==0,"transform is a single drawing undo");
+        System.out.println("STUDIO_ATLAS_TRANSFORMS_EXACT_INDICES_BPS_AND_UNDO_OK");
         var bounded=terrain.newDraft();
         var unit=TileRectangle.inside(30,20,2,4,2,4);
         for(int k=0;k<24;k++)bounded.add(first,unit,k%2==0?2:1);

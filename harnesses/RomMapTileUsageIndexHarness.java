@@ -101,6 +101,41 @@ public final class RomMapTileUsageIndexHarness {
         selection.begin();
         check(selection.capture(1,0) && selection.capture(1,0) && selection.terrainRows().isEmpty()
                 && selection.label().contains("Casillas sin definir: 1"), "undefined-only area has no selectable terrain");
+        var words = new int[9 * 10];
+        java.util.Arrays.fill(words, 0x1005);
+        // Exclude outside matches and skip two adjacent, same-ID variants and the undefined word.
+        words[9 + 2] = 0x1805;
+        words[9 + 3] = 0x2005;
+        words[9 + 4] = 0x03ff;
+        var many = map(9, words);
+        var pager = new RomMapEventAreaSelection(new RomMapEventInspector(many));
+        pager.begin();
+        check(pager.capture(8,9) && pager.variantCells(near,0).isEmpty(),
+                "first corner has no current variant");
+        check(pager.capture(1,1), "reversed pagination area");
+        var variant = pager.terrainRows().get(0).variants.get(0);
+        check(variant.local.count==69 && variant.mapCount==87, "69 exact uses within area");
+        var page0=pager.variantCells(variant,0);
+        var page1=pager.variantCells(variant,1);
+        var page2=pager.variantCells(variant,2);
+        check(page0.size()==32 && page1.size()==32 && page2.size()==5, "bounded full and last pages");
+        List<RomMapView.Cell> expected = new ArrayList<>();
+        for (int y=1;y<=9;y++) for(int x=1;x<=8;x++)
+            if (many.cell(x,y).raw==0x1005) expected.add(many.cell(x,y));
+        var actual = new ArrayList<>(page0);
+        actual.addAll(page1);
+        actual.addAll(page2);
+        check(actual.equals(expected), "each exact matching cell once, in reading order");
+        check(pager.variantCells(variant,-1).isEmpty() && pager.variantCells(variant,3).isEmpty()
+                && pager.variantCells(variant,Integer.MAX_VALUE).isEmpty()
+                && pager.variantCells(near,0).isEmpty(), "guard invalid page and unrelated snapshots");
+        immutable(page1);
+        pager.cancel();
+        check(pager.variantCells(variant,0).isEmpty(), "cancel expires picker");
+        pager.begin();
+        check(pager.capture(1,1)&&pager.capture(8,9)&&pager.variantCells(variant,0).isEmpty(),
+                "identical new selection must not accept old picker");
+        System.out.println("STUDIO_AREA_EXACT_VARIANT_OCCURRENCES_THREE_PAGES_LIFETIME_OK");
         System.out.println("STUDIO_AREA_METATILES_RECTANGLE_EXCLUDES_UNDEFINED_AND_OUTSIDE_USES_OK");
         System.out.println("STUDIO_METATILE_USAGE_EXACT_VARIANTS_FIRST_POSITIONS_AND_SENTINEL_OK");
     }

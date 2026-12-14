@@ -175,6 +175,23 @@ public final class RomMapEventInspector {
         return new AreaTerrain(tiles, localIndex.undefinedCells);
     }
 
+    List<RomMapView.Cell> exactCells(TileRectangle area, int raw, int offset, int limit) {
+        var cells = new ArrayList<RomMapView.Cell>(limit);
+        for (int y = area.top; y <= area.bottom; y++) {
+            for (int x = area.left; x <= area.right; x++) {
+                var cell = map.cell(x, y);
+                if (!cell.defined || cell.raw != raw) continue;
+                if (offset > 0) {
+                    offset--;
+                    continue;
+                }
+                cells.add(cell);
+                if (cells.size() == limit) return Collections.unmodifiableList(cells);
+            }
+        }
+        return Collections.unmodifiableList(cells);
+    }
+
     public List<String> unresolved() {
         return format(index.unplaced, true);
     }

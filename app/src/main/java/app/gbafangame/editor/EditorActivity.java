@@ -727,6 +727,18 @@ public final class EditorActivity extends Activity {
                         .setSingleChoiceItems(colors,ink[0],(picker,i)->{ink[0]=i;showBrush.run();picker.dismiss();})
                         .setNegativeButton("Volver",null).show();
             });
+            Runnable[] repaintCells=new Runnable[64];
+            Button transform=new Button(this);transform.setText("Girar o reflejar");editor.addView(transform);
+            transform.setOnClickListener(b->{
+                String[] actions={"Reflejar horizontalmente","Reflejar verticalmente","Girar 90° a la derecha"};
+                var operations=StudioRomTerrain.AtlasTransform.values();
+                new AlertDialog.Builder(this).setTitle("Transformar dibujo")
+                        .setItems(actions,(picker,i)->{
+                            int[] transformed=operations[i].apply(pixels);
+                            System.arraycopy(transformed,0,pixels,0,pixels.length);
+                            for(Runnable update:repaintCells)update.run();
+                        }).setNegativeButton("Cancelar",null).show();
+            });
             for(int row=0;row<8;row++){
                 LinearLayout line=new LinearLayout(this);editor.addView(line);
                 for(int col=0;col<8;col++){
@@ -741,6 +753,7 @@ public final class EditorActivity extends Activity {
                         cell.setTextColor((color&0xffffff)>0x777777?0xff000000:0xffffffff);
                         cell.setContentDescription("Fila "+(pixel/8+1)+", columna "+(pixel%8+1)+": "+palette[index]);
                     };
+                    repaintCells[pixel]=repaint;
                     repaint.run();
                     cell.setFocusable(true);
                     cell.setOnClickListener(c->{pixels[pixel]=ink[0];repaint.run();});
@@ -1250,11 +1263,17 @@ public final class EditorActivity extends Activity {
                                     if(closed||busy||base!=original||!mapDialog.isShowing()
                                             ||selection.preview()!=captured)return;
                                     var variant=tile.variants.get(j);
-                                    var cell=variant.local.first;
-                                    if(canvas.outlineRomCell(cell.x,cell.y)){
-                                        detail.setText("Metatile "+tile.local.metatileId+"\n"+variant.label()+"\n"+selection.label());
-                                        area.smoothScrollTo(0,0);
-                                    }
+                                    java.util.function.BooleanSupplier isCurrent=()->!closed&&!busy
+                                        &&base==original&&mapDialog.isShowing()&&selection.preview()==captured;
+                                    java.util.function.Consumer<studio.gba.core.RomMapView.Cell> focusCell=cell->{
+                                        if(isCurrent.getAsBoolean()&&canvas.outlineRomCell(cell.x,cell.y)){
+                                            detail.setText("Metatile "+tile.local.metatileId+" · Casilla "+cell.x+", "+cell.y
+                                                +"\n"+variant.label()+"\n"+selection.label());
+                                            area.smoothScrollTo(0,0);
+                                        }
+                                    };
+                                    if(variant.local.count==1){focusCell.accept(variant.local.first);return;}
+                                    showRomVariantCells(selection,variant,0,isCurrent,focusCell);
                                 };
                                 if(tile.variants.size()==1){focusVariant.accept(0);return;}
                                 String[] variants=new String[tile.variants.size()];
@@ -1544,6 +1563,27 @@ public final class EditorActivity extends Activity {
         if(selected==null||!canvas.focusRomCell(arrival.cell.x,arrival.cell.y))return false;
         detail.setText(selected+"\n"+detail.getText());
         return true;
+    }
+
+    private void showRomVariantCells(studio.gba.core.RomMapEventAreaSelection selection,
+            studio.gba.core.RomMapEventInspector.AreaVariant variant,int page,
+            java.util.function.BooleanSupplier isCurrent,
+            java.util.function.Consumer<studio.gba.core.RomMapView.Cell> focusCell){
+        if(!isCurrent.getAsBoolean())return;
+        var cells=selection.variantCells(variant,page);
+        if(cells.isEmpty())return;
+        int start=page*studio.gba.core.RomMapEventAreaSelection.VARIANT_PAGE_SIZE;
+        String[] labels=new String[cells.size()];
+        for(int i=0;i<labels.length;i++)labels[i]="Casilla "+cells.get(i).x+", "+cells.get(i).y;
+        var picker=new AlertDialog.Builder(this)
+            .setTitle("Casillas "+(start+1)+"–"+(start+cells.size())+" de "+variant.local.count+" · Solo lectura")
+            .setItems(labels,(dialog,i)->focusCell.accept(cells.get(i)))
+            .setNegativeButton("Volver al mapa",null);
+        if(page>0)picker.setNeutralButton("Anterior",
+            (dialog,i)->showRomVariantCells(selection,variant,page-1,isCurrent,focusCell));
+        if(start+cells.size()<variant.local.count)picker.setPositiveButton("Siguiente",
+            (dialog,i)->showRomVariantCells(selection,variant,page+1,isCurrent,focusCell));
+        picker.show();
     }
 
     private void mapCatalogError(File base,IOException problem) {

@@ -31,6 +31,19 @@ public final class RomMapEventAreaSelection {
         return terrain == null ? Collections.emptyList() : terrain.tiles;
     }
 
+    public static final int VARIANT_PAGE_SIZE = 32;
+
+    /** Exact raw-word matches, in reading order, for the current selection only. */
+    public List<RomMapView.Cell> variantCells(RomMapEventInspector.AreaVariant variant, int page) {
+        if (!complete() || variant == null || page < 0
+                || page > (variant.local.count - 1) / VARIANT_PAGE_SIZE) return Collections.emptyList();
+        for (var tile : terrain.tiles) {
+            if (tile.local.metatileId == variant.local.first.metatileId && tile.variants.contains(variant))
+                return events.exactCells(preview, variant.local.first.raw, page * VARIANT_PAGE_SIZE, VARIANT_PAGE_SIZE);
+        }
+        return Collections.emptyList();
+    }
+
     public List<RomMapNavigation.IncomingWarp> incomingRows() {
         if (phase != Phase.COMPLETE) return Collections.emptyList();
         var matches = new java.util.ArrayList<RomMapNavigation.IncomingWarp>();

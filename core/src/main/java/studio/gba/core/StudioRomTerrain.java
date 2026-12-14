@@ -276,6 +276,27 @@ public final class StudioRomTerrain {
     }
 
     /** UI-owned draft; never modifies the source or calls the filesystem. */
+    public enum AtlasTransform {
+        MIRROR_X, MIRROR_Y, ROTATE_RIGHT;
+
+        /** Returns an independent tile in row-major order, including transparent index 0. */
+        public int[] apply(int[] source) {
+            if(source==null||source.length!=64)throw new IllegalArgumentException("El tile debe tener 8 × 8 píxeles.");
+            int[] result=new int[64];
+            for(int y=0;y<8;y++)for(int x=0;x<8;x++){
+                int index=source[y*8+x];
+                if(index<0||index>15)throw new IllegalArgumentException("Índice fuera de la paleta del tile.");
+                int dst=switch(this){
+                    case MIRROR_X -> y*8+7-x;
+                    case MIRROR_Y -> (7-y)*8+x;
+                    case ROTATE_RIGHT -> x*8+7-y;
+                };
+                result[dst]=index;
+            }
+            return result;
+        }
+    }
+
     public final class Draft {
         private static final int MAX_CELLS=32_768,MAX_STEPS=24,MAX_HISTORY_CELLS=65_536;
         private final Map<Integer,Byte> changes=new HashMap<>();

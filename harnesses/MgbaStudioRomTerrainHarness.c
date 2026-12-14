@@ -420,6 +420,26 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_ART_STOCK_MGBA_EXACT_BRUSH_AND_TRANSPARENT_ERASER_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"turn")){
+        const color_t blue=mColorFrom555(31u<<10)&0xffffff;
+        int anchor=-1;
+        for(int i=0;i<W*H;i++)if((one[i]&0xffffff)==blue){
+            if(anchor>=0)return 41;
+            anchor=i-1;
+        }
+        if(anchor<0||anchor%W+7>=W||anchor/W+3>=H)return 42;
+        int changed=0;
+        for(int i=0;i<W*H;i++){
+            color_t want=one[i];
+            if(i>=anchor+1&&i<=anchor+3)want=one[anchor];
+            for(int k=1;k<=3;k++)if(i==anchor+k*W+7)want=one[anchor+k];
+            if((two[i]&0xffffff)!=(want&0xffffff))return 43;
+            changed+=((two[i]&0xffffff)!=(one[i]&0xffffff));
+        }
+        if(changed!=6)return 44;
+        puts("STUDIO_ATLAS_TURN_STOCK_MGBA_EXACT_SIX_PIXELS_OK");
+        return 0;
+    }
     int selective=argc==4&&!strcmp(argv[3],"selective");
     int left=W,top=H,right=-1,bottom=-1,count=0;
     color_t before=0,after=0;
