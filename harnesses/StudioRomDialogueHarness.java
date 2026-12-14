@@ -18,7 +18,7 @@ public final class StudioRomDialogueHarness {
         byte[] original=new GbaRomExporter().exportProject(project);
         var base=Files.write(work.resolve("choice-origin.gba"),original);
         var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
-        require(source.lines().size()==2,"choice prompt and independent text are indexed");
+        require(source.lines().size()==4,"choice prompt, both options and independent text are indexed");
         var prompt=source.lines().get(0);
         require(prompt.choicePrompt()&&prompt.maxChars==44&&prompt.original.equals("ELIGE BIEN"),"typed choice prompt");
         refuse(()->source.plan(prompt,"A".repeat(45)),"prompt fits visible width");
@@ -38,9 +38,39 @@ public final class StudioRomDialogueHarness {
             System.arraycopy(data,0,expected,start,data.length);
             require(Arrays.equals(expected,Files.readAllBytes(output)),"exact relocated option strings and unchanged condition/next event");
             var back=StudioRomTerrain.open(output.toFile()).inspectDialogues();
-            require(back.lines().get(0).original.equals(replacement)&&back.lines().get(1).original.equals("OTRO"),"read back");
+            require(back.lines().get(0).original.equals(replacement)&&back.lines().get(3).original.equals("OTRO"),"read back");
             require(Arrays.equals(original,Files.readAllBytes(base)),"base untouched");
         }
+        var first=source.lines().get(1);
+        var second=source.lines().get(2);
+        require(first.optionNumber()==1&&second.optionNumber()==2&&first.original.equals("SEGUIR")
+                &&second.original.equals("SALIR"),"typed options in original order");
+        var draft=source.draft();
+        var staleOption=source.plan(second,"O".repeat(second.maxChars));
+        draft.add(draft.plan(prompt,"VA"));
+        int expanded=draft.limit(first);
+        require(expanded>first.maxChars,"shrinking heading frees shared bytes");
+        draft.add(draft.plan(first,"B".repeat(expanded)));
+        require(draft.limit(second)==5,"full shared budget accounts for already staged edits");
+        refuse(()->draft.add(staleOption),"individually valid edit can overflow current draft");
+        refuse(()->draft.restore(prompt),"restore that would overflow is rejected");
+        refuse(()->draft.plan(second,"OTRA LARGA"),"draft preview rejects overlong text");
+        require(draft.count()==2&&draft.text(prompt).equals("VA")&&draft.text(second).equals("SALIR"),
+                "failed edit and restore are atomic");
+        draft.add(draft.plan(second,"NO"));
+        var patch=work.resolve("options.bps");
+        var output=work.resolve("options.gba");
+        var batch=draft.snapshot();
+        draft.undo();
+        require(draft.text(second).equals("SALIR"),"undo only last field");
+        batch.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        byte[] expected=original.clone();
+        Arrays.fill(expected,start,row+GbaRomExporter.EVENT_DATA_SIZE,(byte)0);
+        byte[] fields=("VA\0"+"B".repeat(expanded)+"\0NO\0").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        System.arraycopy(fields,0,expected,start,fields.length);
+        require(Arrays.equals(expected,Files.readAllBytes(output)),"both options and heading patched atomically; all other bytes unchanged");
+        System.out.println("STUDIO_AUTHORED_CHOICE_OPTIONS_COMPOSE_WITHIN_BUDGET_EXACT_BPS_OK");
         for(int broken:new int[]{row+8,start+"ELIGE BIEN".length()+1,start+120}){
             var unclear=original.clone();unclear[broken]=(byte)(broken==row+8?4:broken==start+120?1:0);
             Files.write(base,unclear);

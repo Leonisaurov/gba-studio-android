@@ -32,14 +32,15 @@ public final class StudioRomPortals {
     static StudioRomPortals inspect(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,int count,byte[] rom){
         var good=new ArrayList<Integer>();
         for(int scene=0;scene<count;scene++){
-            int start=start(scene),width=u16(rom,start+8)*GameScene.TILE_SIZE,height=u16(rom,start+10)*GameScene.TILE_SIZE;
+            int start=start(scene);
+            var tileMap=terrain.scenes().get(scene);
             int found=0;boolean inside=false;
             for(int i=0;i<u16(rom,start+2);i++){
                 int obj=object(scene,i);
                 if(u16(rom,obj+10)==GameObject.Kind.HERO.ordinal()){
                     found++;
                     int x=u16(rom,obj),y=u16(rom,obj+2),w=u16(rom,obj+4),h=u16(rom,obj+6);
-                    inside=w>0&&h>0&&x+w<=width&&y+h<=height;
+                    inside=terrain.clearSpawnTerrain(tileMap,x,y,w,h);
                 }
             }
             if(found==1&&inside)good.add(scene);
@@ -87,7 +88,7 @@ public final class StudioRomPortals {
     }
     public Edit plan(Portal portal,int destination)throws IOException{
         if(!portals.contains(portal)||!alternatives(portal).contains(destination))
-            throw new IOException("El destino debe ser otra escena con un personaje inicial válido.");
+            throw new IOException("El destino debe tener un personaje inicial dentro del mapa y sin tiles sólidos encima.");
         return new Edit(portal,destination);
     }
     public Draft newDraft(){return new Draft();}

@@ -86,6 +86,19 @@ public final class StudioRomTerrain {
         return new StudioRomTerrain(base,ref,scenes,flags,tilePixels);
     }
 
+    /** Checks authored tile collision only; does not promise event or enemy safety. */
+    boolean clearSpawnTerrain(Scene scene,int x,int y,int width,int height){
+        int size=GameScene.TILE_SIZE;
+        if(!scenes.contains(scene)||x<0||y<0||width<=0||height<=0
+                ||(long)x+width>scene.width*size||(long)y+height>scene.height*size)return false;
+        // The hero's footprint is half-open, so touching an adjoining solid
+        // tile at its outer edge does not make the spawn intersect the tile.
+        for(int ty=y/size;ty<=(y+height-1)/size;ty++)
+            for(int tx=x/size;tx<=(x+width-1)/size;tx++)
+                if((flags[scene.tile(tx,ty)]&1)!=0)return false;
+        return true;
+    }
+
     private static int argb(int color){
         int r=color&31,g=(color>>>5)&31,b=(color>>>10)&31;
         return 0xff000000|((r<<3|r>>>2)<<16)|((g<<3|g>>>2)<<8)|(b<<3|b>>>2);

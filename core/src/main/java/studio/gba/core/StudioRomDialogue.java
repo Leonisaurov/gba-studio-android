@@ -24,14 +24,33 @@ public final class StudioRomDialogue {
         public final String original,trigger;
         public final int maxChars;
         private final int start;
-        private final byte[] choiceSuffix;
-        private Line(int scene,int event,int start,String original,String trigger,int maxChars,byte[] choiceSuffix){
+        private final Choice choice;
+        private final int field;
+        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choiceSuffix=choiceSuffix;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;
         }
-        public boolean choicePrompt(){return choiceSuffix!=null;}
+        public boolean choicePrompt(){return choice!=null&&field==0;}
+        public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(choicePrompt()?" · Encabezado de opciones":"")+"\n"+original;}
+                +(choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+    }
+
+    private static final class Choice {
+        final int start,capacity;
+        final String[] originals;
+        Choice(int start,int capacity,String[] originals){
+            this.start=start;this.capacity=capacity;this.originals=originals;
+        }
+        void write(byte[] rom,String[] values){
+            java.util.Arrays.fill(rom,start,start+capacity,(byte)0);
+            int at=start;
+            for(String value:values){
+                byte[] ascii=value.getBytes(StandardCharsets.US_ASCII);
+                System.arraycopy(ascii,0,rom,at,ascii.length);
+                at+=ascii.length+1;
+            }
+        }
     }
 
     // Package-private: only StudioRomTerrain's exact-runtime validated import calls this.
@@ -55,27 +74,32 @@ public final class StudioRomDialogue {
                 int textEnd=terminatedAscii(rom,start,end,max);
                 if(textEnd<0)continue;
                 int pos=textEnd+1;
-                byte[] choiceSuffix=null;
+                String[] fields=null;
+                String heading=new String(rom,start,textEnd-start,StandardCharsets.US_ASCII);
                 if(choice){
                     int optionCount=u16(rom,at+8);
                     if(optionCount<2||optionCount>3||u16(rom,at+10)!=0)continue;
+                    fields=new String[optionCount+1];
+                    fields[0]=heading;
                     boolean complete=true;
-                    for(int i=0;i<optionCount;i++){
+                    for(int i=1;i<fields.length;i++){
                         int optionEnd=terminatedAscii(rom,pos,end,51);
                         if(optionEnd<=pos){complete=false;break;}
+                        fields[i]=new String(rom,pos,optionEnd-pos,StandardCharsets.US_ASCII);
                         pos=optionEnd+1;
                     }
-                    if(!complete)continue;
-                    choiceSuffix=java.util.Arrays.copyOfRange(rom,textEnd+1,pos);
-                    // Stay within the authored exporter budget, including the two
-                    // optional condition prefixes and all preserved terminators.
-                    max=Math.min(max,64-prefix-choiceSuffix.length-1);
-                    if(max<1||textEnd-start>max)continue;
+                    if(!complete||pos-start>64-prefix)continue;
                 }
                 boolean onlyText=true;
                 for(int i=pos;i<end;i++)if(rom[i]!=0){onlyText=false;break;}
-                if(onlyText)lines.add(new Line(s,e,start,
-                        new String(rom,start,textEnd-start,StandardCharsets.US_ASCII),triggers[trigger],max,choiceSuffix));
+                if(!onlyText)continue;
+                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0));
+                else{
+                    var menu=new Choice(start,64-prefix,fields);
+                    for(int i=0;i<fields.length;i++)
+                        lines.add(new Line(s,e,start,fields[i],triggers[trigger],
+                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i));
+                }
             }
         }
         return new StudioRomDialogue(terrain,base,ref,lines);
@@ -92,11 +116,16 @@ public final class StudioRomDialogue {
 
     public Edit plan(Line line,String entered)throws IOException{
         if(!lines.contains(line))throw new IOException("Este evento no pertenece a esta ROM.");
-        if(entered==null||entered.length()>256)throw new IOException("Usa entre 1 y "+line.maxChars+" letras, números o espacios.");
+        return plan(line,entered,line.maxChars);
+    }
+
+    private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(limit<1)throw new IOException("Acorta antes otro texto del menú para liberar espacio.");
+        if(entered==null||entered.length()>256)throw new IOException("Usa entre 1 y "+limit+" letras, números o espacios.");
         String text=Normalizer.normalize(entered,Normalizer.Form.NFD).replaceAll("\\p{M}+","")
                 .toUpperCase(Locale.ROOT).trim();
-        if(!text.matches("[A-Z0-9 ]{1,"+line.maxChars+"}"))
-            throw new IOException("El motor visual muestra entre 1 y "+line.maxChars+" letras, números o espacios, sin signos.");
+        if(!text.matches("[A-Z0-9 ]{1,"+limit+"}"))
+            throw new IOException("El motor visual muestra entre 1 y "+limit+" letras, números o espacios, sin signos.");
         if(text.equals(line.original))throw new IOException("El texto no cambió.");
         return new Edit(line,text);
     }
@@ -114,6 +143,18 @@ public final class StudioRomDialogue {
             var edit=changes.get(line);
             return edit==null?line.original:edit.replacement;
         }
+        public int limit(Line line){
+            if(!lines.contains(line))throw new IllegalArgumentException("Diálogo de otra ROM.");
+            if(line.choice==null)return line.maxChars;
+            int available=line.choice.capacity-line.choice.originals.length;
+            for(Line other:lines)if(other!=line&&other.choice==line.choice)
+                available-=text(other).length();
+            return Math.min(line.choicePrompt()?52:51,available);
+        }
+        public Edit plan(Line line,String entered)throws IOException{
+            if(!lines.contains(line))throw new IOException("Este evento no pertenece a esta ROM.");
+            return StudioRomDialogue.this.plan(line,entered,limit(line));
+        }
         public void add(Edit edit)throws IOException{
             if(edit==null||edit.source()!=StudioRomDialogue.this)throw new IOException("Diálogo de otra ROM.");
             set(edit.line,edit);
@@ -126,6 +167,8 @@ public final class StudioRomDialogue {
             Edit old=changes.get(line);
             if(old==next||old!=null&&next!=null&&old.replacement.equals(next.replacement))return;
             if(next!=null&&old==null&&changes.size()==MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
+            if(line.choice!=null&&(next==null?line.original:next.replacement).length()>limit(line))
+                throw new IOException("El encabezado y las opciones superan juntos el espacio del menú.");
             if(history.size()==MAX_UNDO)history.removeFirst();
             history.addLast(new Change(line,old));
             put(line,next);
@@ -152,7 +195,15 @@ public final class StudioRomDialogue {
             StudioRomTerrain.writeVerifiedPatch(base,reference,rom,path);
         }
         int count(){return edits.size();}
-        void apply(byte[] rom){for(Edit edit:edits)edit.apply(rom);}
+        void apply(byte[] rom){
+            var menus=new java.util.LinkedHashMap<Choice,String[]>();
+            for(Edit edit:edits){
+                var line=edit.line;
+                if(line.choice==null)edit.writeDialogue(rom);
+                else menus.computeIfAbsent(line.choice,key->key.originals.clone())[line.field]=edit.replacement;
+            }
+            menus.forEach((menu,values)->menu.write(rom,values));
+        }
     }
 
     public final class Edit {
@@ -160,19 +211,15 @@ public final class StudioRomDialogue {
         public final String replacement;
         private Edit(Line line,String replacement){this.line=line;this.replacement=replacement;}
         public void export(File path)throws IOException{
-            byte[] rom=StudioRomTerrain.read(base,reference);
-            apply(rom);
-            StudioRomTerrain.writeVerifiedPatch(base,reference,rom,path);
+            Draft draft=draft();
+            draft.add(this);
+            draft.snapshot().export(path);
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
-        private void apply(byte[] rom){
+        private void writeDialogue(byte[] rom){
             byte[] text=replacement.getBytes(StandardCharsets.US_ASCII);
-            int clear=line.choicePrompt()?Math.max(line.original.length(),text.length)+1+line.choiceSuffix.length
-                    :DISPLAY_CHARS+1;
-            java.util.Arrays.fill(rom,line.start,line.start+clear,(byte)0);
+            java.util.Arrays.fill(rom,line.start,line.start+DISPLAY_CHARS+1,(byte)0);
             System.arraycopy(text,0,rom,line.start,text.length);
-            if(line.choicePrompt())
-                System.arraycopy(line.choiceSuffix,0,rom,line.start+text.length+1,line.choiceSuffix.length);
         }
     }
     private static int u16(byte[] a,int i){return (a[i]&255)|(a[i+1]&255)<<8;}

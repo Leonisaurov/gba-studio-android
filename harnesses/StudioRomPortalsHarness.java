@@ -15,6 +15,11 @@ public final class StudioRomPortalsHarness {
         var c=new GameScene("green","Verde","#00FF00");
         var d=new GameScene("empty","Vacía","#0000FF");
         project.getScenes().add(b);project.getScenes().add(c);project.getScenes().add(d);
+        var blockedX=new GameScene("east-blocked","Solapa Este","#000000");
+        var blockedY=new GameScene("south-blocked","Solapa Sur","#000000");
+        project.getScenes().add(blockedX);project.getScenes().add(blockedY);
+        blockedX.getObjects().add(GameObject.create(GameObject.Kind.HERO,33,32));
+        blockedY.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,33));
         a.getObjects().clear();
         for(GameScene sc:java.util.List.of(a,b,c))
             sc.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
@@ -30,6 +35,10 @@ public final class StudioRomPortalsHarness {
         var greenTile=GameTile.create("Verde");greenTile.setColor("#00FF00");greenTile.setFriction(0);
         project.getTiles().add(redTile);project.getTiles().add(greenTile);
         a.setTileAt(9,10,1);
+        b.setTileAt(6,4,1); // perfectly aligned hero only touches the left edge
+        c.setTileAt(4,6,2); // perfectly aligned hero only touches the top edge
+        blockedX.setTileAt(6,4,1); // one pixel of intersection with lower/right extent
+        blockedY.setTileAt(4,6,2);
         a.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"SELECT","","A0"));
         byte[] rom=new GbaRomExporter().exportProject(project);
         Path root=Path.of(args[0]),base=Files.write(root.resolve("origin.gba"),rom), patch=root.resolve("portal.bps");
@@ -42,7 +51,10 @@ public final class StudioRomPortalsHarness {
         refuse(()->source.plan(portal,0),"never self-link");
         refuse(()->source.plan(portal,1),"original is no-op");
         refuse(()->source.plan(portal,3),"missing hero");
-        refuse(()->source.plan(portal,4),"out of range");
+        refuse(()->source.plan(portal,4),"one pixel east into solid tile");
+        refuse(()->source.plan(portal,5),"one pixel south into solid tile");
+        refuse(()->source.plan(portal,6),"out of range");
+        System.out.println("STUDIO_PORTAL_DESTINATION_EXCLUDES_SOLID_START_BUT_ACCEPTS_EDGE_CONTACT_OK");
         var other=StudioRomTerrain.open(base.toFile()).inspectPortals();
         refuse(()->other.plan(portal,2),"foreign record with same bytes");
         var east=source.portals().get(1);
