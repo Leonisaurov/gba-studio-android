@@ -118,7 +118,22 @@ static int choiceCursor(const color_t* pixels,int selected){
     }
     return 1;
 }
-static int verifyMenuVariant(const char* path,int patched,color_t* pixels){
+static int menuDestination(const color_t* pixels,color_t destination){
+    // Check both the top of the new scene and the former menu area.
+    for(int y=0;y<16;y++)for(int x=0;x<16;x++)
+        if((pixels[y*W+x]&0xffffff)!=destination)return 0;
+    return (pixels[108*W+6]&0xffffff)==destination
+        &&(pixels[126*W+10]&0xffffff)==destination;
+}
+static int waitForMenuDestination(struct mCore* c,const color_t* pixels,color_t destination){
+    // A large redraw may span several vblanks; input stays released after menuKey().
+    for(int idle=0;idle<=20;idle++){
+        if(menuDestination(pixels,destination))return idle;
+        if(idle<20)c->runFrame(c);
+    }
+    return -1;
+}
+static int verifyMenuVariant(const char* path,int patched,color_t* pixels,int resume){
     static color_t initial[W*H];
     const char* const base[]={"AAAA","BB","CCCC","DDD"};
     const char* const edited[]={"EE","FFFFF","G","HHHHHH"};
@@ -134,7 +149,8 @@ static int verifyMenuVariant(const char* path,int patched,color_t* pixels){
         for(int j=0;j<3;j++)ok=ok&&menuText(pixels,expected[j+1],17,125+9*j,51);
         if(choice<0){
             menuKey(c,1u<<1); // B cancels rather than selecting the highlighted row.
-            menuKey(c,1u<<2); // SELECT tries to route using the selected index.
+            if(!resume)menuKey(c,1u<<2); // SELECT probes the selected index independently.
+            for(int idle=0;idle<12;idle++)c->runFrame(c);
             ok=ok&&memcmp(initial,pixels,sizeof(initial))==0;
         }else{
             for(int j=1;j<=choice;j++){
@@ -142,10 +158,18 @@ static int verifyMenuVariant(const char* path,int patched,color_t* pixels){
                 ok=ok&&choiceCursor(pixels,j);
             }
             menuKey(c,1u);
-            menuKey(c,1u<<2); // Independent event proves the result survives the menu.
+            if(!resume){
+                // Contrast: a separate SELECT-bound successor cannot run
+                // on confirmation despite the same stored choice index.
+                for(int idle=0;idle<20;idle++)c->runFrame(c);
+                ok=ok&&memcmp(initial,pixels,sizeof(initial))==0;
+                menuKey(c,1u<<2);
+            }
             color_t dest=mColorFrom555(31u<<(choice*5))&0xffffff;
-            for(int y=0;y<16;y++)for(int x=0;x<16;x++)
-                if((pixels[y*W+x]&0xffffff)!=dest)ok=0;
+            int idle=waitForMenuDestination(c,pixels,dest);
+            if(idle<0)ok=0;
+            else if(resume)printf("Menu A continuation patched=%d choice=%d completed after %d idle frames\n",
+                    patched,choice+1,idle);
         }
         endCore(c);
         if(!ok){
@@ -155,14 +179,16 @@ static int verifyMenuVariant(const char* path,int patched,color_t* pixels){
     }
     return 0;
 }
-static int verifyWholeMenu(const char* origin,const char* patched){
-    int status=verifyMenuVariant(origin,0,one);
-    if(!status)status=verifyMenuVariant(patched,1,two);
-    if(!status)puts("STUDIO_AUTHORED_WHOLE_MENU_NATIVE_GLYPHS_ALL_CHOICES_CANCEL_AND_ACTIVATION_OK");
+static int verifyWholeMenu(const char* origin,const char* patched,int resume){
+    int status=verifyMenuVariant(origin,0,one,resume);
+    if(!status)status=verifyMenuVariant(patched,1,two,resume);
+    if(!status)puts(resume?"STUDIO_AUTHORED_WHOLE_MENU_CONTINUES_WITH_SAME_A_AFTER_RELEASE_OK"
+            :"STUDIO_AUTHORED_WHOLE_MENU_NATIVE_GLYPHS_ALL_CHOICES_CANCEL_AND_ACTIVATION_OK");
     return status;
 }
 int main(int argc,char**argv){
-    if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2]);
+    if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2],0);
+    if(argc==4&&!strcmp(argv[3],"menu-resume"))return verifyWholeMenu(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"manual-jump"))return verifyManualJump(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"movement"))return verifyMove(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"variables")){

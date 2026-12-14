@@ -10,6 +10,7 @@ import java.util.List;
 public final class StudioRomMenuNativeFixture {
     public static void main(String[] args)throws Exception{
         var work=Path.of(args[0]);
+        String successorButton=args.length>1&&args[1].equals("resume")?"A":"SELECT";
         var project=GameProject.blank("Menú propio");
         var source=project.getStartScene();
         source.setBackgroundColor("#101010");
@@ -24,7 +25,7 @@ public final class StudioRomMenuNativeFixture {
             var next=new GameScene("destination-"+i,"Destino",colors[i]);
             next.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
             project.getScenes().add(next);
-            var go=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",next.getId(),"");
+            var go=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,successorButton,next.getId(),"");
             go.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"decision",i+1);
             source.getEvents().add(go);
         }
