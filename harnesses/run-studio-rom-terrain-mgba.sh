@@ -22,6 +22,10 @@ test "$negative" -eq 14
 negative=0
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" atlas || negative=$?
 test "$negative" -eq 18
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/art.gba" art
+negative=0
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" art || negative=$?
+test "$negative" -eq 20
 rm -r "$w/artifacts"
 java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue"
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/replay.gba" dialogue

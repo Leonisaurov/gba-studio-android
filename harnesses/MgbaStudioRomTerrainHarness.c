@@ -405,6 +405,21 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_STOCK_MGBA_ONE_CUSTOM_PIXEL_ONLY_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"art")){
+        const color_t bg=mColorFrom555(2u|6u<<5|10u<<10)&0xffffff;
+        const color_t ink=mColorFrom555(0x2165u)&0xffffff;
+        const color_t cream=mColorFrom555(0x73dfu)&0xffffff;
+        int add=0,erase=0;
+        for(int i=0;i<W*H;i++)if(one[i]!=two[i]){
+            color_t old=one[i]&0xffffff,next=two[i]&0xffffff;
+            if(old==bg&&next==ink)add++;
+            else if(old==cream&&next==bg)erase++;
+            else return 19;
+        }
+        if(add!=1||erase!=1)return 20;
+        puts("STUDIO_ATLAS_ART_STOCK_MGBA_EXACT_BRUSH_AND_TRANSPARENT_ERASER_OK");
+        return 0;
+    }
     int selective=argc==4&&!strcmp(argv[3],"selective");
     int left=W,top=H,right=-1,bottom=-1,count=0;
     color_t before=0,after=0;

@@ -316,7 +316,7 @@ public final class EditorActivity extends Activity {
         StudioRomPortals.Draft routes=portalDraft;
         try{
             var patch=terrain.preparePatch(map,text,routes);
-            boolean includesTerrain=patch.cells>0||patch.backgrounds>0||patch.atlasColors>0;
+            boolean includesTerrain=patch.cells>0||patch.backgrounds>0||patch.atlasColors>0||patch.atlasArtTiles>0;
             int types=(includesTerrain?1:0)+(patch.lines>0?1:0)+(patch.portals>0?1:0);
             boolean own=from==StudioPatchKind.TERRAIN?includesTerrain:
                     from==StudioPatchKind.DIALOGUE?patch.lines>0:patch.portals>0;
@@ -328,6 +328,7 @@ public final class EditorActivity extends Activity {
             if(patch.cells>0)summary.append(patch.cells).append(" casillas de terreno\n");
             if(patch.backgrounds>0)summary.append(patch.backgrounds).append(" fondos de escena\n");
             if(patch.atlasColors>0)summary.append(patch.atlasColors).append(" colores compartidos del atlas\n");
+            if(patch.atlasArtTiles>0)summary.append(patch.atlasArtTiles).append(" dibujos compartidos del atlas\n");
             if(patch.lines>0)summary.append(patch.lines).append(" diálogos\n");
             if(patch.portals>0)summary.append(patch.portals).append(" destinos de portales\n");
             var details=patch.portalChanges();
@@ -559,6 +560,7 @@ public final class EditorActivity extends Activity {
         Button choose=new Button(this);choose.setText("Tile de destino");body.addView(choose);
         Button backdrop=new Button(this);backdrop.setText("Color de fondo");body.addView(backdrop);
         Button recolor=new Button(this);recolor.setText("Recolorear tile de destino");recolor.setEnabled(false);body.addView(recolor);
+        Button paint=new Button(this);paint.setText("Dibujar tile de destino");paint.setEnabled(false);body.addView(paint);
         var matching=new android.widget.CheckBox(this);matching.setText("Solo el tile de la primera esquina");body.addView(matching);
         var contiguous=new android.widget.CheckBox(this);contiguous.setText("Solo casillas conectadas por lados");contiguous.setVisibility(View.GONE);body.addView(contiguous);
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
@@ -592,7 +594,8 @@ public final class EditorActivity extends Activity {
         Runnable refresh=()->{
             locate.setText(area[0]==null?"Portales de la escena":"Portales de la zona");
             save.setEnabled(false);
-            recolor.setEnabled(terrain.canRecolorTile(tile[0]));
+            recolor.setEnabled(draft.canRecolorTileNow(tile[0]));
+            paint.setEnabled(terrain.canPaintTile(tile[0]));
             choose.setText(tile[0]==0?"Tile: vacío":"Tile: "+tile[0]);
             canvas.setRomAreaPreview(area[0]);
             if(area[0]==null){updateBackground.accept(draft.raster(scene));return;}
@@ -693,6 +696,69 @@ public final class EditorActivity extends Activity {
             });
         };
         backdrop.setOnClickListener(editColor);recolor.setOnClickListener(editColor);
+        paint.setOnClickListener(v->{
+            int id=tile[0];
+            if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft||!terrain.canPaintTile(id))return;
+            int[] pixels=draft.atlasIndices(id), ink={12};
+            LinearLayout editor=new LinearLayout(this);editor.setOrientation(LinearLayout.VERTICAL);
+            editor.setPadding(dp(8),dp(6),dp(8),dp(6));
+            editor.addView(text("Toca un píxel para pintarlo. El dibujo se comparte entre todas las escenas.",14));
+            Button brush=new Button(this);
+            editor.addView(brush);
+            String[] palette=new String[16];
+            for(int index=0;index<palette.length;index++){
+                int color=draft.atlasInk(scene,id,index)&0xffffff;
+                palette[index]=index==0?"Transparente":String.format(java.util.Locale.ROOT,
+                        "%s #%06X",index==12?"Personalizado":"Color "+index,color);
+            }
+            Runnable showBrush=()->brush.setText("Pincel: "+palette[ink[0]]);
+            showBrush.run();
+            brush.setOnClickListener(b->{
+                var colors=new ArrayAdapter<String>(this,android.R.layout.select_dialog_singlechoice,palette){
+                    @Override public View getView(int i,View recycled,android.view.ViewGroup parent){
+                        TextView row=(TextView)super.getView(i,recycled,parent);
+                        var swatch=new android.graphics.drawable.ColorDrawable(draft.atlasInk(scene,id,i));
+                        swatch.setBounds(0,0,dp(26),dp(26));
+                        row.setCompoundDrawablesRelative(swatch,null,null,null);row.setCompoundDrawablePadding(dp(8));
+                        return row;
+                    }
+                };
+                new AlertDialog.Builder(this).setTitle("Paleta del tile")
+                        .setSingleChoiceItems(colors,ink[0],(picker,i)->{ink[0]=i;showBrush.run();picker.dismiss();})
+                        .setNegativeButton("Volver",null).show();
+            });
+            for(int row=0;row<8;row++){
+                LinearLayout line=new LinearLayout(this);editor.addView(line);
+                for(int col=0;col<8;col++){
+                    final int pixel=row*8+col;
+                    TextView cell=text("",14);cell.setGravity(android.view.Gravity.CENTER);
+                    var size=new LinearLayout.LayoutParams(0,dp(38),1);size.setMargins(dp(1),dp(1),dp(1),dp(1));
+                    line.addView(cell,size);
+                    Runnable repaint=()->{
+                        int index=pixels[pixel], color=draft.atlasInk(scene,id,index);
+                        cell.setBackgroundColor(color);
+                        cell.setText(index==0?"×":"");
+                        cell.setTextColor((color&0xffffff)>0x777777?0xff000000:0xffffffff);
+                        cell.setContentDescription("Fila "+(pixel/8+1)+", columna "+(pixel%8+1)+": "+palette[index]);
+                    };
+                    repaint.run();
+                    cell.setFocusable(true);
+                    cell.setOnClickListener(c->{pixels[pixel]=ink[0];repaint.run();});
+                }
+            }
+            ScrollView artwork=new ScrollView(this);artwork.addView(editor);
+            AlertDialog drawing=new AlertDialog.Builder(this).setTitle("Dibujo · tile "+id).setView(artwork)
+                    .setNegativeButton("Cancelar",null).setPositiveButton("Añadir al borrador",null).create();
+            drawing.show();
+            drawing.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+                if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft){drawing.dismiss();return;}
+                try{
+                    draft.addAtlasArt(id,pixels);
+                    drawing.dismiss();refresh.run();
+                    detail.setText("Dibujo añadido · "+draft.count()+" cambios en el borrador.");
+                }catch(IOException denied){brush.setError(denied.getMessage());}
+            });
+        });
         save.setOnClickListener(v->{
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
             try{

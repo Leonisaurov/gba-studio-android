@@ -248,6 +248,41 @@ public final class StudioRomTerrainHarness {
         atlasExpected[head]=(byte)proposedWord;atlasExpected[head+1]=(byte)(proposedWord>>>8);
         require(Arrays.equals(atlasExpected,Files.readAllBytes(mixedAtlas)),"atlas and scene background compose");
         System.out.println("STUDIO_SHARED_ATLAS_CUSTOM_COLOR_EXACT_BPS_AND_UNDO_OK");
+        var artwork=terrain.newDraft();
+        int[] ink=artwork.atlasIndices(3);
+        require(ink[0]==0&&ink[1]==12&&ink[2]==1&&ink[3]==15,"exact high and low nibbles in author sprite");
+        reject(()->artwork.addAtlasArt(0,ink),"no art for empty tile");
+        reject(()->artwork.addAtlasArt(3,ink),"no-op art rejected");
+        int[] invalid=ink.clone();invalid[0]=5;invalid[63]=16;
+        reject(()->artwork.addAtlasArt(3,invalid),"late invalid palette index is atomic");
+        require(artwork.count()==0&&!artwork.canUndo(),"all rejected changes leave the transaction untouched");
+        ink[0]=5;ink[3]=0;
+        artwork.addAtlasArt(3,ink);
+        ink[0]=1;
+        require(artwork.atlasIndices(3)[0]==5&&artwork.atlasIndices(3)[1]==12
+                &&artwork.atlasIndices(3)[2]==1&&artwork.atlasIndices(3)[3]==0,"shared draft doesn't retain input array");
+        require(artwork.raster(scene).render()[rockPixel]==artwork.atlasInk(scene,3,5)
+                &&artwork.raster(scene).render()[rockPixel+3]==artwork.backgroundArgb(scene)
+                &&artwork.raster(first).render()[12*8*240+17*8]==artwork.atlasInk(first,3,5),"same art in two scenes and exact transparent fallback");
+        var artOnly=terrain.preparePatch(artwork,null,null);
+        require(artOnly.cells==0&&artOnly.atlasArtTiles==1&&artwork.count()==1,"two bytes reported as one drawing");
+        artwork.addAtlasColor(3,"#FF00FF");
+        var artAndColor=terrain.preparePatch(artwork,null,null);
+        require(artAndColor.atlasArtTiles==1&&artAndColor.atlasColors==1
+                &&artwork.undo()&&artwork.undo()&&artwork.count()==0,"one undo per drawing and color");
+        var artPatch=root.resolve("art.bps");var artReplay=root.resolve("art.gba");
+        artOnly.export(artPatch.toFile());
+        BpsPatch.apply(base.toFile(),artPatch.toFile(),artReplay.toFile());
+        byte[] artExpected=raw.clone();int artOffset=DATA+8+2*36+4;
+        artExpected[artOffset]=(byte)0xc5;artExpected[artOffset+1]=1;
+        require(Arrays.equals(artExpected,Files.readAllBytes(artReplay))
+                &&Arrays.equals(raw,Files.readAllBytes(base)),"exact packed sprite art only, base and neighbor nibbles unchanged");
+        artAndColor.export(artPatch.toFile());
+        var mixedArt=root.resolve("art-combined.gba");
+        BpsPatch.apply(base.toFile(),artPatch.toFile(),mixedArt.toFile());
+        artExpected[artOffset-4]=31;
+        require(Arrays.equals(artExpected,Files.readAllBytes(mixedArt)),"sprite and custom RGB color compose");
+        System.out.println("STUDIO_ATLAS_8X8_ART_EXACT_PACKED_BPS_UNDO_AND_COMPOSITION_OK");
         var bounded=terrain.newDraft();
         var unit=TileRectangle.inside(30,20,2,4,2,4);
         for(int k=0;k<24;k++)bounded.add(first,unit,k%2==0?2:1);
