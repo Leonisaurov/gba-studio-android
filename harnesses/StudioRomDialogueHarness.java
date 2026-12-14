@@ -170,7 +170,58 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_VARIABLE_OPERANDS_SET_ADD_CONDITION_EXACT_BPS_OK");
     }
 
+    private static void toneActions(Path work)throws Exception{
+        var project=GameProject.blank("Tono propio");
+        var scene=project.getStartScene();
+        var tone=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.PLAY_TONE,"B","440,4","");
+        tone.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(tone);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","OTRO"));
+        byte[] raw=new GbaRomExporter().exportProject(project);
+        var input=Files.write(work.resolve("tone-origin.gba"),raw);
+        var source=StudioRomTerrain.open(input.toFile()).inspectDialogues();
+        var fields=source.lines().stream().filter(line->line.tone!=null).toList();
+        require(fields.size()==2&&fields.get(0).original.equals("441")&&fields.get(1).original.equals("4"),
+                "canonical nominal frequency and duration recovered");
+        var frequency=fields.get(0);
+        var duration=fields.get(1);
+        var draft=source.draft();
+        for(String hz:new String[]{"64","2001","-65","440","441","A4"})
+            refuse(()->draft.plan(frequency,hz),"out-of-format or equivalent frequency");
+        for(String frames:new String[]{"0","16","-1","2.0"})
+            refuse(()->draft.plan(duration,frames),"out-of-format duration");
+        draft.add(draft.plan(frequency,"880"));
+        draft.add(draft.plan(duration,"15"));
+        var batch=draft.snapshot();
+        draft.undo();
+        require(draft.text(duration).equals("4")&&draft.text(frequency).equals("885"),"undo leaves frequency staged");
+        var output=work.resolve("tone-patched.gba");
+        var bps=work.resolve("tone.bps");
+        batch.export(bps.toFile());
+        BpsPatch.apply(input.toFile(),bps.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        byte[] expected=raw.clone();
+        int reg=1900; // 2048 - floor(131072 / 880).
+        expected[row+8]=(byte)reg;expected[row+9]=(byte)(reg>>>8);expected[row+10]=15;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(raw,Files.readAllBytes(input)),
+                "only typed tone words changed, including preservation of negative condition");
+        var reread=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        require(reread.lines().stream().anyMatch(line->line.tone==StudioRomDialogue.ToneField.DURATION&&line.original.equals("15")),
+                "patched tones remain editable");
+        for(int field:new int[]{row+9,row+10,row+35}){
+            byte[] bad=raw.clone();bad[field]=(byte)(field==row+9?8:field==row+10?0:1);
+            Files.write(input,bad);
+            var ambiguous=StudioRomTerrain.open(input.toFile()).inspectDialogues();
+            require(ambiguous.lines().stream().noneMatch(line->line.tone!=null),"invalid encoded tone is not admitted");
+            require(ambiguous.lines().stream().anyMatch(line->line.original.equals("OTRO")),"neighbor remains editable");
+        }
+        Files.delete(input);Files.delete(output);Files.delete(bps);
+        System.out.println("STUDIO_AUTHORED_TONE_RANGE_QUANTIZATION_CONDITION_EXACT_BPS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("tones-only")){toneActions(Path.of(args[0]));return;}
+        if(args.length==1)toneActions(Path.of(args[0]));
         choicePrompt(Path.of(args[0]));
         if(args.length>1&&args[1].equals("variables-only")){variableActions(Path.of(args[0]));return;}
         variableActions(Path.of(args[0]));

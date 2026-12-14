@@ -915,8 +915,10 @@ public final class GbaRomExporter {
         int hz = parseInteger(parts[0]);
         int frames = parseInteger(parts[1]);
         if (hz < 65 || hz > 2000 || frames < 1 || frames > 15) return null;
-        return new int[]{2048 - 131072 / hz, frames};
+        return new int[]{toneRegister(hz), frames};
     }
+
+    static int toneRegister(int hz) { return 2048 - 131072 / hz; }
 
     private static final class MusicData {
         final int bpm;

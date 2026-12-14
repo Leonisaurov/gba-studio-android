@@ -20,6 +20,19 @@ public final class StudioRomDialogue {
     private StudioRomDialogue(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,List<Line> lines){
         this.terrain=terrain;this.base=base;reference=ref;this.lines=List.copyOf(lines);
     }
+    public enum ToneField {
+        FREQUENCY("Frecuencia del tono",65,2000,"Hz") {
+            @Override int encode(int value){return GbaRomExporter.toneRegister(value);}
+        },
+        DURATION("Duración del tono",1,15,"cuadros");
+        public final String label,unit;
+        public final int min,max;
+        ToneField(String label,int min,int max,String unit){
+            this.label=label;this.min=min;this.max=max;this.unit=unit;
+        }
+        int encode(int value){return value;}
+    }
+
     public static final class Line {
         public final int scene,event;
         public final String original,trigger;
@@ -29,16 +42,18 @@ public final class StudioRomDialogue {
         private final int field;
         public final String conditionOperator,variableAction;
         private final int availableButtons;
-        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction){
+        public final ToneField tone;
+        private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction,ToneField tone){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;
         }
+        public boolean numeric(){return signedNumber()||tone!=null;}
         public boolean signedNumber(){return conditionOperator!=null||variableAction!=null;}
         public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     private static final class Choice {
@@ -71,6 +86,20 @@ public final class StudioRomDialogue {
                 int trigger=rom[at]&255,condition=u16(rom,at+6),action=rom[at+1]&255;
                 if(trigger>=triggers.length||condition>=conditions.length)continue;
                 int tail=at+GbaRomExporter.EVENT_DATA_SIZE;
+                if(action==GameEvent.Action.PLAY_TONE.ordinal()){
+                    int reg=u16(rom,at+8), duration=u16(rom,at+10);
+                    int hz=nominalToneHz(reg);
+                    if(hz>=ToneField.FREQUENCY.min&&GbaRomExporter.toneRegister(hz)==reg
+                            &&duration>=ToneField.DURATION.min&&duration<=ToneField.DURATION.max
+                            &&(trigger!=GameEvent.Trigger.BUTTON.ordinal()||(rom[at+2]&255)!=0)
+                            &&allZero(rom,at+16+(conditions[condition].comparesVariable()?2:0),tail)){
+                        bindings.add(new Line(s,e,at+8,Integer.toString(hz),triggers[trigger],
+                                4,null,0,null,-1,null,ToneField.FREQUENCY));
+                        bindings.add(new Line(s,e,at+10,Integer.toString(duration),triggers[trigger],
+                                2,null,0,null,-1,null,ToneField.DURATION));
+                    }
+                    continue;
+                }
                 if(action==GameEvent.Action.SET_VARIABLE.ordinal()||action==GameEvent.Action.ADD_VARIABLE.ordinal()){
                     int data=at+16+(conditions[condition].comparesVariable()?2:0);
                     int key=condition==GameEvent.Condition.NONE.ordinal()?u32(rom,at+12):u32(rom,data);
@@ -81,7 +110,7 @@ public final class StudioRomDialogue {
                             &&allZero(rom,padding,tail)){
                         String operation=action==GameEvent.Action.SET_VARIABLE.ordinal()?"Asignar variable":"Sumar a variable";
                         bindings.add(new Line(s,e,at+8,Integer.toString((short)u16(rom,at+8)),triggers[trigger],
-                                6,null,0,null,-1,operation));
+                                6,null,0,null,-1,operation,null));
                     }
                     continue;
                 }
@@ -111,12 +140,12 @@ public final class StudioRomDialogue {
                     if(!complete||pos-start>64-prefix)continue;
                 }
                 if(!allZero(rom,pos,end))continue;
-                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0,null,-1,null));
+                if(fields==null)lines.add(new Line(s,e,start,heading,triggers[trigger],max,null,0,null,-1,null,null));
                 else{
                     var menu=new Choice(start,64-prefix,fields);
                     for(int i=0;i<fields.length;i++)
                         lines.add(new Line(s,e,start,fields[i],triggers[trigger],
-                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i,null,-1,null));
+                                Math.min(i==0?52:51,menu.capacity-(pos-start)+fields[i].length()),menu,i,null,-1,null,null));
                 }
                 String comparison=switch(conditions[condition]){
                     case VARIABLE_EQUALS -> "=";
@@ -128,7 +157,7 @@ public final class StudioRomDialogue {
                     default -> null;
                 };
                 if(comparison!=null)lines.add(new Line(s,e,at+16,
-                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison,-1,null));
+                        Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison,-1,null,null));
                 int button=rom[at+2]&255;
                 if(trigger==GameEvent.Trigger.BUTTON.ordinal()&&Integer.bitCount(button)==1){
                     int occupied=0;
@@ -138,7 +167,7 @@ public final class StudioRomDialogue {
                     }
                     int alternatives=255&~(occupied|button);
                     if(alternatives!=0)bindings.add(new Line(s,e,at+2,BUTTONS.get(Integer.numberOfTrailingZeros(button)),
-                            triggers[trigger],0,null,0,null,alternatives,null));
+                            triggers[trigger],0,null,0,null,alternatives,null,null));
                 }
             }
         }
@@ -151,6 +180,10 @@ public final class StudioRomDialogue {
             if(rom[i]<32||rom[i]>126)return -1;
         }
         return -1;
+    }
+
+    private static int nominalToneHz(int register){
+        return register<2048?Math.min(ToneField.FREQUENCY.max,131072/(2048-register)):0;
     }
 
     private static boolean allZero(byte[] rom,int start,int end){
@@ -171,6 +204,18 @@ public final class StudioRomDialogue {
             if(button<0||(line.availableButtons&(1<<button))==0)
                 throw new IOException("Elige otro botón libre en esta escena.");
             return new Edit(line,entered);
+        }
+        if(line.tone!=null){
+            String number=entered==null?"":entered.trim();
+            var tone=line.tone;
+            if(!number.matches("[0-9]{1,4}"))
+                throw new IOException("Escribe un entero entre "+tone.min+" y "+tone.max+" "+tone.unit+".");
+            int value=Integer.parseInt(number);
+            if(value<tone.min||value>tone.max)throw new IOException("Valor fuera del rango del tono.");
+            if(tone.encode(value)==tone.encode(Integer.parseInt(line.original)))
+                throw new IOException("El tono no cambió.");
+            int nominal=tone==ToneField.FREQUENCY?nominalToneHz(tone.encode(value)):value;
+            return new Edit(line,Integer.toString(nominal));
         }
         if(line.signedNumber()){
             String number=entered==null?"":entered.trim();
@@ -301,8 +346,9 @@ public final class StudioRomDialogue {
                 rom[line.start]=(byte)(1<<BUTTONS.indexOf(replacement));
                 return;
             }
-            if(line.signedNumber()){
+            if(line.numeric()){
                 int threshold=Integer.parseInt(replacement);
+                if(line.tone!=null)threshold=line.tone.encode(threshold);
                 rom[line.start]=(byte)threshold;
                 rom[line.start+1]=(byte)(threshold>>>8);
                 return;
