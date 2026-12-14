@@ -753,9 +753,43 @@ public final class EditorActivity extends Activity {
         menu.show();
     }
 
+    private void editStudioMenu(StudioRomTerrain terrain,StudioRomDialogue source,
+                                StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        var fields=draft.menuFields(line);
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(16),dp(8),dp(16),dp(8));
+        body.addView(text("El encabezado y las opciones comparten espacio. Puedes cambiarlos juntos.",14));
+        var inputs=new ArrayList<EditText>();
+        for(var field:fields){
+            String label=field.choicePrompt()?"Encabezado":"Opción "+field.optionNumber();
+            body.addView(text(label,14));
+            EditText input=new EditText(this);
+            input.setSingleLine(true);
+            input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(field.choicePrompt()?52:51)});
+            input.setText(draft.text(field));input.setContentDescription(label);
+            inputs.add(input);body.addView(input);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        var editor=new AlertDialog.Builder(this).setTitle("Editar menú del juego").setView(scroll)
+                .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
+                .setPositiveButton("Aplicar al borrador",null).create();
+        editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
+        editor.show();
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||!editor.isShowing())return;
+            var values=new ArrayList<String>();
+            for(var input:inputs)values.add(input.getText().toString());
+            try{
+                draft.replaceMenu(line,values);
+                editor.dismiss();showStudioDialogues(terrain,source,draft);
+            }catch(IOException rejected){inputs.get(0).setError(rejected.getMessage());}
+        });
+    }
+
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
+        if(line.choicePrompt()||line.optionNumber()>0){editStudioMenu(terrain,source,draft,line);return;}
         if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
         if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}
         LinearLayout body=new LinearLayout(this);
@@ -771,8 +805,6 @@ public final class EditorActivity extends Activity {
         else if(line.conditionOperator!=null)
             body.addView(text("Variable "+line.conditionOperator+" valor · entero de -32768 a 32767. No cambia la variable ni el operador.",14));
         else body.addView(text("Hasta "+draft.limit(line)+" letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
-        if(line.choicePrompt()||line.optionNumber()>0)
-            body.addView(text("El encabezado y las opciones comparten espacio. Solo cambia este texto.",14));
         EditText input=new EditText(this);
         input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);

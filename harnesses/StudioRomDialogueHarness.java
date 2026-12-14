@@ -124,6 +124,52 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_CHOICE_PROMPT_SHORT_LONG_EXACT_BPS_PRESERVES_OPTIONS_OK");
     }
 
+    private static void wholeMenu(Path work)throws Exception{
+        for(boolean three:new boolean[]{false,true}){
+            var project=GameProject.blank("Menú completo");
+            var scene=project.getStartScene();
+            var menu=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_CHOICES,
+                    "A","ESCOGE UNA OPCION",three?"PRIMERO\nSEGUNDO\nTERCERO":"PRIMERO\nSEGUNDO","decision");
+            menu.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+            scene.getEvents().add(menu);
+            scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"B","","NO CAMBIA"));
+            byte[] original=new GbaRomExporter().exportProject(project);
+            var base=Files.write(work.resolve("whole-origin.gba"),original);
+            var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+            var anchor=source.lines().get(1);
+            var draft=source.draft();
+            var fields=draft.menuFields(anchor);
+            require(fields.size()==(three?4:3)&&fields.get(0).choicePrompt(),"menu order incl. heading");
+            var values=three?java.util.List.of("A","A".repeat(51),"B","C"):java.util.List.of("A","A".repeat(51),"B");
+            require(draft.limit(anchor)<51,"original long options temporarily prevent first field growth");
+            draft.replaceMenu(anchor,values);
+            require(draft.count()==fields.size()&&draft.text(anchor).length()==51,"joint replace uses final byte budget");
+            var snapshot=draft.snapshot();
+            var tooLong=three?java.util.List.of("PREPARADO","A".repeat(51),"B","C"):java.util.List.of("PREPARADO","A".repeat(51),"B");
+            refuse(()->draft.replaceMenu(anchor,tooLong),"reject combined overflow without changing draft");
+            refuse(()->draft.replaceMenu(anchor,java.util.List.of("X","Y")),"reject event shape changes");
+            refuse(()->draft.replaceMenu(anchor,three?java.util.List.of("VA","!","B","C"):java.util.List.of("VA","!","B")),"reject unsupported glyph");
+            draft.replaceMenu(anchor,values);
+            draft.undo();
+            require(draft.count()==0&&!draft.canUndo()&&draft.text(anchor).equals("PRIMERO"),"one undo; no failed/no-op history steps");
+            var patch=work.resolve("whole.bps");var replay=work.resolve("whole.gba");
+            snapshot.export(patch.toFile());BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+            int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+            int start=row+22;
+            var expected=original.clone();
+            Arrays.fill(expected,start,row+GbaRomExporter.EVENT_DATA_SIZE,(byte)0);
+            byte[] payload=(String.join("\0",values)+"\0").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            System.arraycopy(payload,0,expected,start,payload.length);
+            require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(original,Files.readAllBytes(base)),
+                    "exact BPS: preserves condition, variable, next event and base");
+            var roundTrip=StudioRomTerrain.open(replay.toFile()).inspectDialogues();
+            require(roundTrip.draft().menuFields(roundTrip.lines().get(0)).stream().map(x->x.original).toList().equals(values),
+                    "reimport sees complete updated menu");
+            Files.delete(replay);Files.delete(patch);Files.delete(base);
+        }
+        System.out.println("STUDIO_AUTHORED_CHOICES_JOINT_EDIT_EXACT_BPS_AND_SINGLE_UNDO_OK");
+    }
+
     private static void variableActions(Path work)throws Exception{
         var project=GameProject.blank("Variables propias");
         var scene=project.getStartScene();
@@ -390,7 +436,8 @@ public final class StudioRomDialogueHarness {
 
     public static void main(String[] args)throws Exception{
         if(args.length>1&&args[1].equals("music-only")){musicActions(Path.of(args[0]));return;}
-        if(args.length==1)musicActions(Path.of(args[0]));
+        if(args.length>1&&args[1].equals("whole-menu")){wholeMenu(Path.of(args[0]));return;}
+        if(args.length==1){wholeMenu(Path.of(args[0]));musicActions(Path.of(args[0]));}
         if(args.length>1&&(args[1].equals("tones-only")||args[1].equals("tone-pcm"))){
             toneActions(Path.of(args[0]),args[1].equals("tone-pcm"));return;
         }

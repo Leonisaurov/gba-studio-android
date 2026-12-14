@@ -341,14 +341,19 @@ public final class StudioRomDialogue {
             if(canonical.equals(line.original))throw new IOException("El valor no cambió.");
             return new Edit(line,canonical);
         }
+        String text=normalizeText(entered,limit);
+        if(text.equals(line.original))throw new IOException("El texto no cambió.");
+        return new Edit(line,text);
+    }
+
+    private static String normalizeText(String entered,int limit)throws IOException{
         if(limit<1)throw new IOException("Acorta antes otro texto del menú para liberar espacio.");
         if(entered==null||entered.length()>256)throw new IOException("Usa entre 1 y "+limit+" letras, números o espacios.");
         String text=Normalizer.normalize(entered,Normalizer.Form.NFD).replaceAll("\\p{M}+","")
                 .toUpperCase(Locale.ROOT).trim();
         if(!text.matches("[A-Z0-9 ]{1,"+limit+"}"))
             throw new IOException("El motor visual muestra entre 1 y "+limit+" letras, números o espacios, sin signos.");
-        if(text.equals(line.original))throw new IOException("El texto no cambió.");
-        return new Edit(line,text);
+        return text;
     }
 
     public Draft draft(){return new Draft();}
@@ -356,8 +361,9 @@ public final class StudioRomDialogue {
     public final class Draft {
         private static final int MAX_LINES=64, MAX_UNDO=128;
         private record Change(Line line,Edit before){}
+        private record Step(List<Change> fields){}
         private final java.util.Map<Line,Edit> changes=new java.util.LinkedHashMap<>();
-        private final java.util.ArrayDeque<Change> history=new java.util.ArrayDeque<>();
+        private final java.util.ArrayDeque<Step> history=new java.util.ArrayDeque<>();
         StudioRomTerrain terrain(){return terrain;}
         public int count(){return changes.size();}
         public String text(Line line){
@@ -414,17 +420,52 @@ public final class StudioRomDialogue {
                 throw new IOException("Otro evento del borrador ya usa ese botón.");
             if(line.choice!=null&&(next==null?line.original:next.replacement).length()>limit(line))
                 throw new IOException("El encabezado y las opciones superan juntos el espacio del menú.");
-            if(history.size()==MAX_UNDO)history.removeFirst();
-            history.addLast(new Change(line,old));
+            remember(List.of(new Change(line,old)));
             put(line,next);
         }
         private void put(Line line,Edit edit){
             if(edit==null)changes.remove(line);else changes.put(line,edit);
         }
+        public List<Line> menuFields(Line line){
+            if(!lines.contains(line)||line.choice==null)return List.of();
+            return lines.stream().filter(field->field.choice==line.choice).toList();
+        }
+        /** Rewrite all existing fields together, without depending on intermediate byte budgets. */
+        public void replaceMenu(Line line,List<String> entered)throws IOException{
+            var fields=menuFields(line);
+            if(fields.isEmpty()||entered==null||entered.size()!=fields.size())
+                throw new IOException("Elige un menú y conserva su número de opciones.");
+            int used=fields.size(), count=changes.size();
+            var next=new ArrayList<Edit>();
+            var prior=new ArrayList<Change>();
+            for(int i=0;i<fields.size();i++){
+                Line field=fields.get(i);
+                String raw=entered.get(i);
+                String value=text(field).equals(raw)?raw:normalizeText(raw,i==0?52:51);
+                used+=value.length();
+                Edit before=changes.get(field);
+                Edit after=value.equals(field.original)?null:new Edit(field,value);
+                if(!value.equals(text(field))){
+                    prior.add(new Change(field,before));
+                    next.add(after);
+                    count+=(after==null?0:1)-(before==null?0:1);
+                }
+            }
+            if(used>line.choice.capacity)
+                throw new IOException("El encabezado y las opciones superan juntos el espacio del menú.");
+            if(count>MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
+            if(prior.isEmpty())return;
+            remember(prior);
+            for(int i=0;i<prior.size();i++)put(prior.get(i).line,next.get(i));
+        }
+        private void remember(List<Change> fields){
+            if(history.size()==MAX_UNDO)history.removeFirst();
+            history.addLast(new Step(List.copyOf(fields)));
+        }
         public boolean canUndo(){return !history.isEmpty();}
         public void undo(){
-            var change=history.pollLast();
-            if(change!=null)put(change.line,change.before);
+            var step=history.pollLast();
+            if(step!=null)for(var change:step.fields)put(change.line,change.before);
         }
         public Batch snapshot()throws IOException{
             if(changes.isEmpty())throw new IOException("No hay cambios para exportar.");
