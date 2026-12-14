@@ -222,14 +222,18 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_TONE_RANGE_QUANTIZATION_CONDITION_EXACT_BPS_OK");
     }
 
-    private static void movementActions(Path work)throws Exception{
+    private static void movementActions(Path work,boolean keepNativeWitnesses)throws Exception{
         var project=GameProject.blank("Desplazamiento propio");
         var scene=project.getStartScene();
         var npc=GameObject.create(GameObject.Kind.DECORATION,72,40);
+        npc.setWidth(8);npc.setHeight(8);npc.setColor("#FF00FF");
+        npc.setSpritePixels("c".repeat(64));
         scene.getObjects().add(npc);
         var move=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.MOVE_OBJECT,"B","-8,4","",npc.getId());
         move.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
         scene.getEvents().add(move);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,
+                "","0","","llave"));
         scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","OTRO"));
         var original=new GbaRomExporter().exportProject(project);
         var input=Files.write(work.resolve("move-origin.gba"),original);
@@ -257,7 +261,7 @@ public final class StudioRomDialogueHarness {
                 "only vector words changed; condition, action, trigger, object and neighbor remain exact");
         var moved=StudioRomTerrain.open(output.toFile()).inspectDialogues();
         require(moved.lines().stream().anyMatch(l->l.movement!=null&&l.original.equals("16,-32")),"reopen edited movement");
-        for(int field:new int[]{row+4,row+9,row+33}){
+        if(!keepNativeWitnesses)for(int field:new int[]{row+4,row+9,row+33}){
             byte[] bad=original.clone();bad[field]=(byte)255;
             if(field==row+9)bad[field]=127;
             Files.write(input,bad);
@@ -265,7 +269,8 @@ public final class StudioRomDialogueHarness {
             require(reread.lines().stream().noneMatch(l->l.movement!=null),"bad index, vector or unknown suffix fails closed");
             require(reread.lines().stream().anyMatch(l->l.original.equals("OTRO")),"neighbor still editable");
         }
-        Files.delete(input);Files.delete(output);Files.delete(patch);
+        if(!keepNativeWitnesses){Files.delete(input);Files.delete(output);}
+        Files.delete(patch);
         System.out.println("STUDIO_AUTHORED_MOVEMENT_VECTOR_ATOMIC_BPS_AND_IDENTITY_OK");
     }
 
@@ -273,7 +278,8 @@ public final class StudioRomDialogueHarness {
         if(args.length>1&&(args[1].equals("tones-only")||args[1].equals("tone-pcm"))){
             toneActions(Path.of(args[0]),args[1].equals("tone-pcm"));return;
         }
-        if(args.length==1){movementActions(Path.of(args[0]));toneActions(Path.of(args[0]),false);}
+        if(args.length>1&&args[1].equals("movement-native")){movementActions(Path.of(args[0]),true);return;}
+        if(args.length==1){movementActions(Path.of(args[0]),false);toneActions(Path.of(args[0]),false);}
         choicePrompt(Path.of(args[0]));
         if(args.length>1&&args[1].equals("variables-only")){variableActions(Path.of(args[0]));return;}
         variableActions(Path.of(args[0]));
