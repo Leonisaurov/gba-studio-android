@@ -7,6 +7,8 @@
 
 #define SOUNDCNT_X 0x04000084u
 
+static color_t canvas[240*160];
+
 static struct mCore* openCore(const char* path) {
     struct mCore* core = GBACoreCreate();
     if (!core) return NULL;
@@ -18,6 +20,7 @@ static struct mCore* openCore(const char* path) {
     mCoreConfigLoadDefaults(&core->config, &core->opts);
     if (!core->init(core)) return NULL;
     mCoreLoadForeignConfig(core, &core->config);
+    core->setVideoBuffer(core,canvas,240);
     blip_set_rates(core->getAudioChannel(core, 0), core->frequency(core), 32768);
     blip_set_rates(core->getAudioChannel(core, 1), core->frequency(core), 32768);
     struct VFile* vf = VFileOpen(path, O_RDONLY);
@@ -111,7 +114,47 @@ static int checkSample(const char* path) {
     return 1;
 }
 
+struct Score { int early, lateAudible, channels; };
+static struct Score measure(const char* path){
+    struct Score out={0};
+    struct mCore* core=openCore(path);
+    if(!core)return out;
+    short left[2048], discard[2048];
+    int above=0;
+    for(int f=0;f<85;f++){
+        core->runFrame(core);
+        out.channels |= core->busRead16(core,SOUNDCNT_X)&3u;
+        struct blip_t* a=core->getAudioChannel(core,0), *b=core->getAudioChannel(core,1);
+        int n=blip_samples_avail(a);
+        if(n>2048)n=2048;
+        n=blip_read_samples(a,left,n,0);
+        blip_read_samples(b,discard,n,0);
+        int lo=32767,hi=-32768;
+        for(int j=0;j<n;j++){if(left[j]<lo)lo=left[j];if(left[j]>hi)hi=left[j];}
+        if(hi-lo<100)continue;
+        if(f>=45&&f<=55)out.lateAudible++;
+        if(f<11||f>13)continue;
+        const int mid=(hi+lo)/2, margin=(hi-lo)/5;
+        for(int j=0;j<n;j++){
+            if(left[j]>=mid+margin&&!above){above=1;out.early++;}
+            if(left[j]<=mid-margin)above=0;
+        }
+    }
+    closeCore(core);
+    return out;
+}
+static int verifyScorePatch(const char* base,const char* patched){
+    struct Score a=measure(base),b=measure(patched);
+    printf("Música PCM: flancos %d → %d; cuadros tardíos activos %d → %d; solo canal 2: %d/%d\n",
+            a.early,b.early,a.lateAudible,b.lateAudible,a.channels,b.channels);
+    if(a.channels!=2||b.channels!=2||a.early<12||b.early*10<a.early*17
+            ||b.early*10>a.early*23||a.lateAudible||b.lateAudible<9)return 1;
+    puts("STUDIO_AUTHORED_MUSIC_BPS_NATIVE_PITCH_REST_AND_CHANNEL_OK");
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if(argc==3)return verifyScorePatch(argv[1],argv[2]);
     if (argc != 2) {
         fprintf(stderr, "Uso: MgbaAudioHarness audio.gba\n");
         return 2;

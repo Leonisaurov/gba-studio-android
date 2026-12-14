@@ -332,7 +332,65 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_MANUAL_SCENE_JUMP_SAFE_ENTRY_AND_EXACT_BPS_OK");
     }
 
+    private static void musicActions(Path work)throws Exception{
+        var project=GameProject.blank("Música propia");
+        var scene=project.getStartScene();
+        var song=new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.PLAY_MUSIC,
+                "","120|A4:1,R:2","","2,1");
+        song.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(song);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","OTRO"));
+        var original=new GbaRomExporter().exportProject(project);
+        var input=Files.write(work.resolve("music-origin.gba"),original);
+        var source=StudioRomTerrain.open(input.toFile()).inspectDialogues();
+        var scores=source.lines().stream().filter(line->line.musicLimit>0).toList();
+        require(scores.size()==1&&scores.get(0).musicLimit==20&&scores.get(0).original.equals("120|A4:1,R:2"),
+                "authored channel-two loop, signed condition and rest decode");
+        var line=scores.get(0);
+        var draft=source.draft();
+        for(String bad:new String[]{"59|A4:1","241|A4:1","120|A4:5","120|A7:1","120|A4:1,-:2",
+                "60|"+"A4:1,".repeat(20)+"A4:1"})
+            refuse(()->draft.plan(line,bad),"invalid sequence or encoding-equivalent edit");
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        require((original[row+7]&255)==3&&(original[row+16]&255)==249&&(original[row+17]&255)==255,
+                "fixture includes channel/loop flags and negative comparison");
+        for(boolean grow:new boolean[]{false,true}){
+            String replacement=grow?"60|"+"A4:1,".repeat(19)+"A4:1":"240|A5:1";
+            draft.add(draft.plan(line,replacement));
+            var batch=draft.snapshot();
+            draft.undo();
+            require(draft.count()==0,"one undo restores the entire score");
+            var patch=work.resolve("music.bps");
+            var output=work.resolve("music-patched.gba");
+            batch.export(patch.toFile());
+            BpsPatch.apply(input.toFile(),patch.toFile(),output.toFile());
+            byte[] expected=original.clone();
+            expected[row+8]=(byte)(grow?20:1);expected[row+10]=(byte)(grow?60:240);
+            Arrays.fill(expected,row+18,row+78,(byte)0);
+            for(int i=0;i<(grow?20:1);i++){
+                int at=row+18+i*3, register=grow?1751:1900;
+                expected[at]=(byte)register;expected[at+1]=(byte)(register>>>8);expected[at+2]=(byte)(grow?60:15);
+            }
+            require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(input)),
+                    "exact payload and header operands only, preserving flags and neighboring event");
+            require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream()
+                    .anyMatch(l->l.musicLimit==20&&l.original.equals(replacement)),"readback preserves canonical score");
+            Files.delete(output);Files.delete(patch);
+        }
+        for(int altered:new int[]{row+7,row+20,row+82}){
+            byte[] malformed=original.clone();malformed[altered]=(byte)255;
+            Files.write(input,malformed);
+            var again=StudioRomTerrain.open(input.toFile()).inspectDialogues().lines();
+            require(again.stream().noneMatch(l->l.musicLimit>0)&&again.stream().anyMatch(l->l.original.equals("OTRO")),
+                    "opaque flags, non-roundtrippable duration, or suffix reject only the music event");
+        }
+        Files.delete(input);
+        System.out.println("STUDIO_AUTHORED_MUSIC_SEQUENCE_GROW_SHRINK_CONDITION_EXACT_BPS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("music-only")){musicActions(Path.of(args[0]));return;}
+        if(args.length==1)musicActions(Path.of(args[0]));
         if(args.length>1&&(args[1].equals("tones-only")||args[1].equals("tone-pcm"))){
             toneActions(Path.of(args[0]),args[1].equals("tone-pcm"));return;
         }

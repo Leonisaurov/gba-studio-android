@@ -920,13 +920,13 @@ public final class GbaRomExporter {
 
     static int toneRegister(int hz) { return 2048 - 131072 / hz; }
 
-    private static final class MusicData {
+    static final class MusicData {
         final int bpm;
         final int[][] notes;
         MusicData(int bpm, int[][] notes) { this.bpm = bpm; this.notes = notes; }
     }
 
-    private static MusicData musicParameters(String value) {
+    static MusicData musicParameters(String value) {
         if (value == null) return null;
         int separator = value.indexOf('|');
         if (separator < 1 || separator == value.length() - 1) return null;
@@ -951,7 +951,7 @@ public final class GbaRomExporter {
         return new MusicData(bpm, notes);
     }
 
-    private static int noteFrequencyRegister(String note) {
+    static int noteFrequencyRegister(String note) {
         if (note.length() < 2 || note.length() > 4) return -1;
         int pitch;
         switch (note.charAt(0)) {

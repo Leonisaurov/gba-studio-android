@@ -45,14 +45,15 @@ public final class StudioRomDialogue {
         public final ToneField tone;
         public final Movement movement;
         private final SceneJump jump;
+        public final int musicLimit;
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,String conditionOperator,int availableButtons,String variableAction,ToneField tone){
             this(scene,event,start,original,trigger,maxChars,choice,field,conditionOperator,availableButtons,
-                    variableAction,tone,null,null);
+                    variableAction,tone,null,null,0);
         }
         private Line(int scene,int event,int start,String original,String trigger,int maxChars,Choice choice,int field,
-                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,SceneJump jump){
+                     String conditionOperator,int availableButtons,String variableAction,ToneField tone,Movement movement,SceneJump jump,int musicLimit){
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
-            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;
+            this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;this.musicLimit=musicLimit;
         }
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null;}
@@ -61,7 +62,7 @@ public final class StudioRomDialogue {
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(sceneJump()?" · Destino de escena":movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movement!=null?" · Mover objeto "+(movement.object+1):tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     public record Movement(int object,int maxX,int maxY) {}
@@ -115,8 +116,32 @@ public final class StudioRomDialogue {
             for(int e=0;e<count;e++){
                 int at=scene+GbaRomExporter.EVENTS_OFFSET+e*GbaRomExporter.EVENT_DATA_SIZE;
                 int trigger=rom[at]&255,condition=u16(rom,at+6),action=rom[at+1]&255;
+                boolean music=action==GameEvent.Action.PLAY_MUSIC.ordinal();
+                // Only music reserves high condition bits for loop/channel.
+                if(music){
+                    if((condition&~0x03ff)!=0)continue;
+                    condition&=255;
+                }
                 if(trigger>=triggers.length||condition>=conditions.length)continue;
                 int tail=at+GbaRomExporter.EVENT_DATA_SIZE;
+                if(music){
+                    int prefix=conditions[condition].comparesVariable()?2:0;
+                    int max=GbaRomExporter.MAX_MUSIC_NOTES-(prefix==0?0:1);
+                    int notes=u16(rom,at+8), bpm=u16(rom,at+10);
+                    int data=at+16+prefix;
+                    if(trigger!=GameEvent.Trigger.ON_START.ordinal()||notes<1||notes>max
+                            ||(rom[at+2]&255)!=0||(rom[at+3]&255)!=255||(rom[at+4]&255)!=255
+                            ||!allZero(rom,data+notes*3,tail))continue;
+                    int[][] sequence=new int[notes][2];
+                    for(int i=0;i<notes;i++){
+                        sequence[i][0]=u16(rom,data+i*3);
+                        sequence[i][1]=rom[data+i*3+2]&255;
+                    }
+                    String spec=StudioMusicSequence.canonical(bpm,sequence);
+                    if(spec!=null)bindings.add(new Line(s,e,data,spec,triggers[trigger],200,null,0,null,-1,
+                            null,null,null,null,max));
+                    continue;
+                }
                 if(action==GameEvent.Action.GO_TO_SCENE.ordinal()){
                     int target=rom[at+5]&255, button=rom[at+2]&255;
                     // Restrict to manually activated fixed jumps, not load-time chains or object/portal events.
@@ -127,7 +152,7 @@ public final class StudioRomDialogue {
                         var choices=new ArrayList<Integer>();
                         for(int candidate:entries)if(candidate!=s&&candidate!=target)choices.add(candidate+1);
                         if(!choices.isEmpty())bindings.add(new Line(s,e,at+5,Integer.toString(target+1),
-                                triggers[trigger],3,null,0,null,-1,null,null,null,new SceneJump(List.copyOf(choices))));
+                                triggers[trigger],3,null,0,null,-1,null,null,null,new SceneJump(List.copyOf(choices)),0));
                     }
                     continue;
                 }
@@ -144,7 +169,7 @@ public final class StudioRomDialogue {
                             &&(trigger!=GameEvent.Trigger.INTERACT.ordinal()||(rom[at+3]&255)==255||(rom[at+3]&255)<objects)
                             &&allZero(rom,at+16+(conditions[condition].comparesVariable()?2:0),tail)){
                         bindings.add(new Line(s,e,at+8,dx+","+dy,triggers[trigger],13,null,0,null,-1,null,null,
-                                new Movement(target,maxX,maxY),null));
+                                new Movement(target,maxX,maxY),null,0));
                     }
                     continue;
                 }
@@ -261,6 +286,14 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.musicLimit>0){
+            var music=entered==null||entered.length()>200?null:GbaRomExporter.musicParameters(entered.trim());
+            if(music==null||music.notes.length>line.musicLimit)
+                throw new IOException("Usa BPM|NOTA:PULSOS (60–240 BPM, 1–4 pulsos, hasta "+line.musicLimit+" notas).");
+            String canonical=StudioMusicSequence.canonical(music.bpm,music.notes);
+            if(canonical==null||canonical.equals(line.original))throw new IOException("La secuencia no cambió.");
+            return new Edit(line,canonical);
+        }
         if(line.sceneJump()){
             String target=entered==null?"":entered.trim();
             if(!target.matches("[0-9]{1,3}")||!line.jump.candidates.contains(Integer.parseInt(target)))
@@ -429,6 +462,21 @@ public final class StudioRomDialogue {
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
+            if(line.musicLimit>0){
+                var music=GbaRomExporter.musicParameters(replacement);
+                int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET
+                        +line.scene*GbaRomExporter.SCENE_STRIDE+GbaRomExporter.EVENTS_OFFSET
+                        +line.event*GbaRomExporter.EVENT_DATA_SIZE;
+                rom[row+8]=(byte)music.notes.length;rom[row+9]=0;
+                rom[row+10]=(byte)music.bpm;rom[row+11]=0;
+                java.util.Arrays.fill(rom,line.start,line.start+line.musicLimit*3,(byte)0);
+                for(int i=0;i<music.notes.length;i++){
+                    int[] note=music.notes[i];
+                    int at=line.start+i*3;
+                    rom[at]=(byte)note[0];rom[at+1]=(byte)(note[0]>>>8);rom[at+2]=(byte)note[1];
+                }
+                return;
+            }
             if(line.sceneJump()){
                 rom[line.start]=(byte)(Integer.parseInt(replacement)-1);
                 return;
