@@ -637,7 +637,71 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_VARIABLE_MODE_AND_OPERAND_ATOMIC_EXACT_BPS_OK");
     }
 
+    private static void eventButtonActions(Path work,boolean nativeWitness)throws Exception{
+        var project=GameProject.blank("Botones propios");
+        var scene=project.getStartScene();
+        var red=new GameScene("destination","Destino","#FF0000");
+        red.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+        project.getScenes().add(red);
+        var object=GameObject.create(GameObject.Kind.DECORATION,72,40);
+        scene.getObjects().add(object);
+        var jump=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"A",red.getId(),"");
+        scene.getEvents().add(jump);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GIVE_ITEM,"B","1","","pocion"));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.PLAY_TONE,"UP","440,4",""));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SET_VARIABLE,"LEFT","5","","estado"));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.MOVE_OBJECT,"RIGHT","8,-4","",object.getId()));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.USE_ITEM,"SELECT","2","estado","pocion"));
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SAVE_GAME,"START","",""));
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("event-key-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var keys=source.lines().stream().filter(StudioRomDialogue.Line::buttonBinding).toList();
+        require(keys.stream().map(l->l.original).toList().equals(java.util.List.of("A","B","UP","LEFT","RIGHT","SELECT")),
+                "approved independent jumps, grants, tone, variables, movement and item use share one button editor");
+        var line=keys.get(0);
+        var draft=source.draft();
+        require(draft.buttonChoices(line).equals(java.util.List.of("A","DOWN")),"only unused key, even with uneditable SAVE_GAME");
+        for(String occupied:new String[]{"B","SELECT","START","UP","RIGHT","LEFT"})
+            refuse(()->draft.plan(line,occupied),"cannot steal any occupied key");
+        draft.add(draft.plan(line,"DOWN"));
+        require(!draft.buttonChoices(keys.get(1)).contains("DOWN"),"planned keys cannot collide");
+        refuse(()->draft.add(draft.plan(keys.get(1),"DOWN")),"draft collision");
+        var bps=work.resolve("event-key.bps");
+        var output=work.resolve("event-key-patched.gba");
+        var snapshot=draft.snapshot();
+        draft.undo();
+        require(draft.count()==0&&draft.text(line).equals("A"),"undo exact remap");
+        snapshot.export(bps.toFile());
+        BpsPatch.apply(origin.toFile(),bps.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        byte[] expected=original.clone();
+        expected[row+2]=(byte)128;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "only the validated mask byte changed");
+        var reopened=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        require(reopened.lines().stream().anyMatch(l->l.buttonBinding()&&l.event==0&&l.original.equals("DOWN")),
+                "patched action reopens intact");
+        Files.delete(bps);
+        if(!nativeWitness){
+            scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","OTRO"));
+            byte[] chain=new GbaRomExporter().exportProject(project);
+            Files.write(origin,chain);
+            var chained=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+            require(chained.lines().stream().noneMatch(l->l.buttonBinding()&&l.original.equals("A"))
+                    &&chained.lines().stream().anyMatch(l->l.original.equals("OTRO")),"same-key chains are kept together");
+            byte[] malformed=original.clone();malformed[row+30]=1;
+            Files.write(origin,malformed);
+            require(StudioRomTerrain.open(origin.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(l->l.buttonBinding()&&l.event==0),"opaque action cannot expose its common header for writes");
+            Files.delete(origin);Files.delete(output);
+        }
+        System.out.println("STUDIO_AUTHORED_EVENT_BUTTONS_SHARED_GUARDS_AND_EXACT_BPS_OK");
+    }
+
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("event-key-native")){eventButtonActions(Path.of(args[0]),true);return;}
+        if(args.length==1)eventButtonActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("variable-mode-native")){variableModeActions(Path.of(args[0]),true);return;}
         if(args.length==1)variableModeActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("use-native")){itemEffectActions(Path.of(args[0]),true);return;}

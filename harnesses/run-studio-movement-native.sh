@@ -12,7 +12,8 @@ case "${1:-movement}" in
     item) fixture=item-native; stem=item; mode=item-quantity ;;
     use) fixture=use-native; stem=use; mode=item-use ;;
     variable) fixture=variable-mode-native; stem=variable-mode; mode=variable-mode ;;
-    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable]" >&2; exit 2 ;;
+    button) fixture=event-key-native; stem=event-key; mode=event-key ;;
+    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|button]" >&2; exit 2 ;;
 esac
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 mkdir "$out/roms"

@@ -714,7 +714,7 @@ public final class EditorActivity extends Activity {
             default -> key;
         }).toArray(String[]::new);
         Runnable back=()->showStudioDialogues(terrain,source,draft);
-        var menu=new AlertDialog.Builder(this).setTitle("Botón del evento · Solo botones libres")
+        var menu=new AlertDialog.Builder(this).setTitle("Botón · "+line.trigger.replace("Al pulsar · ",""))
                 .setSingleChoiceItems(labels,buttons.indexOf(draft.text(line)),(picker,i)->{
                     if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
                     try{

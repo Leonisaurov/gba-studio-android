@@ -272,7 +272,28 @@ static int verifyVariableMode(const char* origin,const char* patched){
     if(!result)puts("STUDIO_AUTHORED_VARIABLE_OPCODE_NATIVE_ASSIGN_VS_ADD_OK");
     return result;
 }
+static int eventButtonVariant(const char* path,color_t* pixels,int patched){
+    struct mCore* c=startCore(path,pixels);
+    if(!c)return 34;
+    color_t initial=pixels[0];
+    menuKey(c,patched?1u:(1u<<7)); // The old trigger is no longer valid on the patch.
+    for(int idle=0;idle<16;idle++)c->runFrame(c);
+    int ok=pixels[0]==initial;
+    menuKey(c,patched?(1u<<7):1u);
+    color_t expected=mColorFrom555(31u)&0xffffff;
+    ok=ok&&waitForMenuDestination(c,pixels,expected)>=0;
+    endCore(c);
+    if(!ok)fprintf(stderr,"Event button witness differs (patched=%d, pixel=%x)\n",patched,(unsigned)pixels[0]);
+    return ok?0:35;
+}
+static int verifyEventButton(const char* origin,const char* patched){
+    int result=eventButtonVariant(origin,one,0);
+    if(!result)result=eventButtonVariant(patched,two,1);
+    if(!result)puts("STUDIO_AUTHORED_EVENT_BUTTON_NATIVE_OLD_OFF_NEW_ON_OK");
+    return result;
+}
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"event-key"))return verifyEventButton(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"variable-mode"))return verifyVariableMode(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-use"))return verifyUseItemEffect(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-quantity"))return verifyItemQuantity(argv[1],argv[2]);

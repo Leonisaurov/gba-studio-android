@@ -165,6 +165,7 @@ public final class StudioRomDialogue {
                         for(int candidate:entries)if(candidate!=s&&candidate!=target)choices.add(candidate+1);
                         if(!choices.isEmpty())bindings.add(new Line(s,e,at+5,Integer.toString(target+1),
                                 triggers[trigger],3,null,0,null,-1,null,null,null,new SceneJump(List.copyOf(choices)),0,null,false));
+                        if(target!=s&&entries.contains(target))addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,"Cambiar escena");
                     }
                     continue;
                 }
@@ -182,6 +183,7 @@ public final class StudioRomDialogue {
                             &&allZero(rom,at+16+(conditions[condition].comparesVariable()?2:0),tail)){
                         bindings.add(new Line(s,e,at+8,dx+","+dy,triggers[trigger],13,null,0,null,-1,null,null,
                                 new Movement(target,maxX,maxY),null,0,null,false));
+                        addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,"Mover objeto");
                     }
                     continue;
                 }
@@ -196,6 +198,7 @@ public final class StudioRomDialogue {
                                 4,null,0,null,-1,null,ToneField.FREQUENCY));
                         bindings.add(new Line(s,e,at+10,Integer.toString(duration),triggers[trigger],
                                 2,null,0,null,-1,null,ToneField.DURATION));
+                        addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,"Tocar tono");
                     }
                     continue;
                 }
@@ -219,8 +222,11 @@ public final class StudioRomDialogue {
                             &&(rom[at+4]&255)==255&&(rom[at+5]&255)==255
                             &&allZero(rom,end+1,tail)){
                         String item=new String(rom,label,end-label,StandardCharsets.US_ASCII);
-                        if(!item.isBlank())bindings.add(new Line(s,e,at+8,Integer.toString(amount),triggers[trigger],
-                                use?6:2,null,0,null,-1,null,null,null,null,0,item,use));
+                        if(!item.isBlank()){
+                            bindings.add(new Line(s,e,at+8,Integer.toString(amount),triggers[trigger],
+                                    use?6:2,null,0,null,-1,null,null,null,null,0,item,use));
+                            addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,use?"Usar "+item:"Entregar "+item);
+                        }
                     }
                     continue;
                 }
@@ -238,6 +244,7 @@ public final class StudioRomDialogue {
                         String operation=action==GameEvent.Action.SET_VARIABLE.ordinal()?"Asignar variable":"Sumar a variable";
                         bindings.add(new Line(s,e,at+8,Integer.toString((short)u16(rom,at+8)),triggers[trigger],
                                 6,null,0,null,-1,operation,null));
+                        addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,operation);
                     }
                     continue;
                 }
@@ -285,22 +292,29 @@ public final class StudioRomDialogue {
                 };
                 if(comparison!=null)lines.add(new Line(s,e,at+16,
                         Integer.toString((short)u16(rom,at+16)),triggers[trigger],6,null,0,comparison,-1,null,null));
-                int button=rom[at+2]&255;
-                if(trigger==GameEvent.Trigger.BUTTON.ordinal()&&Integer.bitCount(button)==1){
-                    int occupied=0;
-                    for(int other=0;other<count;other++)if(other!=e){
-                        int neighbor=scene+GbaRomExporter.EVENTS_OFFSET+other*GbaRomExporter.EVENT_DATA_SIZE;
-                        if((rom[neighbor]&255)==GameEvent.Trigger.BUTTON.ordinal())occupied|=rom[neighbor+2]&255;
-                    }
-                    int alternatives=255&~(occupied|button);
-                    if(alternatives!=0)bindings.add(new Line(s,e,at+2,BUTTONS.get(Integer.numberOfTrailingZeros(button)),
-                            triggers[trigger],0,null,0,null,alternatives,null,null));
-                }
+                addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,
+                        choice?"Menú":"Diálogo");
             }
         }
         lines.addAll(bindings);
         return new StudioRomDialogue(terrain,base,ref,lines);
     }
+    /** Add a remap only after recognizing the full event's own ABI. Never split a same-key sequence. */
+    private static void addButtonBinding(List<Line> out,byte[] rom,int scene,int count,int s,int e,int at,
+                                        int trigger,String label){
+        int button=rom[at+2]&255;
+        if(trigger!=GameEvent.Trigger.BUTTON.ordinal()||Integer.bitCount(button)!=1||(rom[at+3]&255)!=255)return;
+        int occupied=0;
+        for(int other=0;other<count;other++)if(other!=e){
+            int neighbor=scene+GbaRomExporter.EVENTS_OFFSET+other*GbaRomExporter.EVENT_DATA_SIZE;
+            if((rom[neighbor]&255)==GameEvent.Trigger.BUTTON.ordinal())occupied|=rom[neighbor+2]&255;
+        }
+        if((occupied&button)!=0)return;
+        int alternatives=255&~(occupied|button);
+        if(alternatives!=0)out.add(new Line(s,e,at+2,BUTTONS.get(Integer.numberOfTrailingZeros(button)),
+                "Al pulsar · "+label,0,null,0,null,alternatives,null,null));
+    }
+
     private static int terminatedAscii(byte[] rom,int start,int end,int max){
         for(int i=start;i<end&&i-start<=max;i++){
             if(rom[i]==0)return i;
