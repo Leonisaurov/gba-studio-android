@@ -181,6 +181,41 @@ public final class StudioRomTerrainHarness {
                 &&Arrays.equals(raw,Files.readAllBytes(base)),"exact three bytes, including unchanged islands");
         require(connected.undo()&&connected.count()==0&&!connected.canUndo(),"single undo for whole connected region");
         System.out.println("STUDIO_CONNECTED_TERRAIN_FILL_EXACT_BPS_DRAFT_AND_BOUNDARIES_OK");
+        var background=terrain.newDraft();
+        final String proposedBg="#E8B028";
+        final int proposedWord=29|22<<5|5<<10;
+        int oldColor=background.backgroundArgb(scene);
+        var colorPreview=background.rasterBackground(scene,proposedBg);
+        require(colorPreview.render()[0]==0xffefb529&&background.backgroundArgb(scene)==oldColor
+                &&colorPreview.render()[roadPixel]==0xffff0000&&!background.canUndo(),"changed transparent pixels only in preview");
+        reject(()->background.addBackground(scene,"#123"),"invalid RGB must not default to white");
+        reject(()->background.addBackground(scene,"#153751"),"same quantized RGB must not create a change");
+        background.addBackground(scene,proposedBg);
+        require(background.backgroundArgb(first)!=background.backgroundArgb(scene)
+                &&background.tileSwatch(scene,0)[0]==colorPreview.render()[0],"matching swatch in current scene only");
+        var backgroundOnly=terrain.preparePatch(background,null,null);
+        require(backgroundOnly.cells==0&&backgroundOnly.backgrounds==1,"background-only admitted in combined review path");
+        background.add(scene,top,2);
+        var combinedBg=terrain.preparePatch(background,null,null);
+        require(combinedBg.cells==2&&combinedBg.backgrounds==1,"combined tile and background counts");
+        require(background.undo()&&background.count()==1&&background.backgroundArgb(scene)==0xffefb529,
+                "undo tile retains earlier background");
+        require(background.undo()&&background.count()==0&&background.backgroundArgb(scene)==oldColor,
+                "undo background restores exact original color even after freezing export");
+        var bgPatch=root.resolve("background.bps");
+        var bgReplay=root.resolve("background.gba");
+        backgroundOnly.export(bgPatch.toFile());
+        BpsPatch.apply(base.toFile(),bgPatch.toFile(),bgReplay.toFile());
+        byte[] bgExpected=raw.clone();
+        bgExpected[head]=(byte)proposedWord;bgExpected[head+1]=(byte)(proposedWord>>>8);
+        require(Arrays.equals(bgExpected,Files.readAllBytes(bgReplay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "real BPS modifies only the selected scene's 16-bit background");
+        combinedBg.export(bgPatch.toFile());
+        Path bgCombinedReplay=root.resolve("background-combined.gba");
+        BpsPatch.apply(base.toFile(),bgPatch.toFile(),bgCombinedReplay.toFile());
+        bgExpected[map+37*65+31]=bgExpected[map+37*65+32]=2;
+        require(Arrays.equals(bgExpected,Files.readAllBytes(bgCombinedReplay)),"same reviewed BPS combines both tables");
+        System.out.println("STUDIO_BACKGROUND_ONLY_AND_TERRAIN_COMBINED_EXACT_BPS_UNDO_OK");
         var bounded=terrain.newDraft();
         var unit=TileRectangle.inside(30,20,2,4,2,4);
         for(int k=0;k<24;k++)bounded.add(first,unit,k%2==0?2:1);

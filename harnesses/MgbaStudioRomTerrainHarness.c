@@ -380,6 +380,19 @@ int main(int argc,char**argv){
         }else puts("STUDIO_IMPORTED_AUTHORED_DIALOGUE_NATIVE_EXACT_GLYPH_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"background")){
+        const color_t old=mColorFrom555(2u|6u<<5|10u<<10)&0xffffff;
+        const color_t next=mColorFrom555(29u|22u<<5|5u<<10)&0xffffff;
+        int changed=0;
+        for(int i=0;i<W*H;i++){
+            color_t a=one[i]&0xffffff,b=two[i]&0xffffff;
+            if(a==old){if(b!=next)return 14;changed++;}
+            else if(a!=b)return 15;
+        }
+        if(changed==0||changed>=W*H)return 16;
+        printf("STUDIO_SCENE_BACKGROUND_STOCK_MGBA_ONLY_BACKGROUND_PIXELS_OK %d\n",changed);
+        return 0;
+    }
     int selective=argc==4&&!strcmp(argv[3],"selective");
     int left=W,top=H,right=-1,bottom=-1,count=0;
     color_t before=0,after=0;

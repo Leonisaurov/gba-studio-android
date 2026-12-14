@@ -32,10 +32,10 @@ public final class StudioRomTerrain {
 
     public static final class Scene {
         public final int number,width,height;
-        private final int start,background;
+        private final int start,backgroundWord;
         private final byte[] tiles;
-        private Scene(int number,int width,int height,int start,int background,byte[] tiles){
-            this.number=number;this.width=width;this.height=height;this.start=start;this.background=background;this.tiles=tiles;
+        private Scene(int number,int width,int height,int start,int backgroundWord,byte[] tiles){
+            this.number=number;this.width=width;this.height=height;this.start=start;this.backgroundWord=backgroundWord;this.tiles=tiles;
         }
         public String label(){return "Escena "+(number+1)+" · "+width+" × "+height;}
         public int tile(int x,int y){
@@ -81,7 +81,7 @@ public final class StudioRomTerrain {
             int start=data+u32(rom,at+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
             byte[] map=java.util.Arrays.copyOfRange(rom,start,start+width*height);
             for(byte tile:map)if((tile&255)>tiles)throw new IOException("El mapa usa tiles no presentes en el atlas.");
-            scenes.add(new Scene(i,width,height,start,argb(u16(rom,at)),map));
+            scenes.add(new Scene(i,width,height,start,u16(rom,at),map));
         }
         return new StudioRomTerrain(base,ref,scenes,flags,tilePixels);
     }
@@ -108,12 +108,23 @@ public final class StudioRomTerrain {
         return 0xff000000|((r<<3|r>>>2)<<16)|((g<<3|g>>>2)<<8)|(b<<3|b>>>2);
     }
 
+    private static int backgroundOffset(Scene scene){
+        return GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+scene.number*GbaRomExporter.SCENE_STRIDE;
+    }
+    private static int quantizeBackground(String input)throws IOException{
+        if(input==null||!input.matches("#?[0-9a-fA-F]{6}"))throw new IOException("Usa un color RGB de seis dígitos, por ejemplo #123456.");
+        int rgb=Integer.parseInt(input.charAt(0)=='#'?input.substring(1):input,16);
+        return ((rgb>>>19)&31)|((rgb>>>11)&31)<<5|((rgb>>>3)&31)<<10;
+    }
     /** A fresh 8×8 atlas sample, using the selected scene's background. */
     public int[] tileSwatch(Scene scene,int tile){
         if(!scenes.contains(scene)||tile<0||tile>=tilePixels.length)
             throw new IllegalArgumentException("Escena o tile fuera del atlas.");
+        return swatch(tile,argb(scene.backgroundWord));
+    }
+    private int[] swatch(int tile,int background){
         int[] sample=tilePixels[tile].clone();
-        for(int i=0;i<sample.length;i++)if(sample[i]==0)sample[i]=scene.background;
+        for(int i=0;i<sample.length;i++)if(sample[i]==0)sample[i]=background;
         return sample;
     }
 
@@ -121,7 +132,10 @@ public final class StudioRomTerrain {
     public final class RasterPlan {
         private final Scene scene;
         private final Map<Integer,Byte> tiles;
-        private RasterPlan(Scene scene,Map<Integer,Byte> tiles){this.scene=scene;this.tiles=tiles;}
+        private final int background;
+        private RasterPlan(Scene scene,Map<Integer,Byte> tiles,int background){
+            this.scene=scene;this.tiles=tiles;this.background=argb(background);
+        }
         public int width(){return scene.width*8;}
         public int height(){return scene.height*8;}
         public int[] render(){
@@ -135,7 +149,7 @@ public final class StudioRomTerrain {
                 int dest=y*8*width+x*8;
                 for(int j=0;j<8;j++,dest+=width)for(int i=0;i<8;i++){
                     int color=art[j*8+i];
-                    image[dest+i]=color==0?scene.background:color;
+                    image[dest+i]=color==0?background:color;
                 }
             }
             return image;
@@ -195,10 +209,11 @@ public final class StudioRomTerrain {
         private final Edit terrain;
         private final StudioRomDialogue.Batch text;
         private final StudioRomPortals.Batch routes;
-        public final int cells,lines,portals;
+        public final int cells,backgrounds,lines,portals;
         private Patch(Edit terrain,StudioRomDialogue.Batch text,StudioRomPortals.Batch routes){
             this.terrain=terrain;this.text=text;this.routes=routes;
             cells=terrain==null?0:terrain.changed;
+            backgrounds=terrain==null?0:terrain.backgrounds;
             lines=text==null?0:text.count();
             portals=routes==null?0:routes.count();
         }
@@ -220,7 +235,39 @@ public final class StudioRomTerrain {
         private int historyCells;
         private Draft(){}
         private StudioRomTerrain terrain(){return StudioRomTerrain.this;}
-        public int count(){return changes.size();}
+        public int count(){return changes.size()-backgroundCount(changes);}
+        private int backgroundCount(Map<Integer,Byte> state){
+            int count=0;
+            for(Scene s:scenes)if(state.containsKey(backgroundOffset(s)))count++;
+            return count;
+        }
+        private int backgroundWord(Scene scene){
+            if(!scenes.contains(scene))throw new IllegalArgumentException("Escena de otra ROM.");
+            int offset=backgroundOffset(scene);
+            Byte low=changes.get(offset);
+            return low==null?scene.backgroundWord:(low&255)|((changes.get(offset+1)&255)<<8);
+        }
+        public int backgroundArgb(Scene scene){return argb(backgroundWord(scene));}
+        public int[] tileSwatch(Scene scene,int tile){
+            if(tile<0||tile>=tilePixels.length)throw new IllegalArgumentException("Tile fuera del atlas.");
+            return swatch(tile,backgroundArgb(scene));
+        }
+        public RasterPlan rasterBackground(Scene scene,String color)throws IOException{
+            int current=backgroundWord(scene);
+            return new RasterPlan(scene,Map.copyOf(changes),(current&0x8000)|quantizeBackground(color));
+        }
+        public void addBackground(Scene scene,String color)throws IOException{
+            int current=backgroundWord(scene),word=(current&0x8000)|quantizeBackground(color);
+            if(current==word)throw new IOException("El fondo ya tiene ese color en la paleta GBA.");
+            int offset=backgroundOffset(scene);
+            if((!changes.containsKey(offset)&&changes.size()>MAX_CELLS-2)
+                    ||history.size()>=MAX_STEPS||historyCells>MAX_HISTORY_CELLS-2)
+                throw new IOException("Deshaz un cambio o empieza otro borrador.");
+            Map<Integer,Byte> selected=new HashMap<>();
+            selected.put(offset,word==scene.backgroundWord?null:(byte)word);
+            selected.put(offset+1,word==scene.backgroundWord?null:(byte)(word>>>8));
+            applySelection(selected);
+        }
         public boolean canUndo(){return !history.isEmpty();}
         public int tile(Scene scene,int x,int y){
             if(!scenes.contains(scene))throw new IllegalArgumentException("Escena de otra ROM.");
@@ -320,7 +367,7 @@ public final class StudioRomTerrain {
         }
         public RasterPlan raster(Scene scene){
             if(!scenes.contains(scene))throw new IllegalArgumentException("Escena de otra ROM.");
-            return new RasterPlan(scene,Map.copyOf(changes));
+            return new RasterPlan(scene,Map.copyOf(changes),backgroundWord(scene));
         }
         /** Render a validated selection without editing the draft or reserving undo history. */
         public RasterPlan rasterSelection(Scene scene,TileRectangle area,int tile)throws IOException{
@@ -335,18 +382,20 @@ public final class StudioRomTerrain {
         private RasterPlan rasterWith(Scene scene,Map<Integer,Byte> selected){
             Map<Integer,Byte> shown=new HashMap<>(changes);
             selected.forEach((key,value)->replace(shown,key,value));
-            return new RasterPlan(scene,Map.copyOf(shown));
+            return new RasterPlan(scene,Map.copyOf(shown),backgroundWord(scene));
         }
         public Edit prepare()throws IOException{
             if(changes.isEmpty())throw new IOException("El borrador no tiene cambios.");
-            return new Edit(Map.copyOf(changes));
+            return new Edit(Map.copyOf(changes),backgroundCount(changes));
         }
     }
 
     public final class Edit {
         private final Map<Integer,Byte> changes;
-        public final int changed;
-        private Edit(Map<Integer,Byte> changes){this.changes=changes;this.changed=changes.size();}
+        public final int changed,backgrounds;
+        private Edit(Map<Integer,Byte> changes,int backgrounds){
+            this.changes=changes;this.backgrounds=backgrounds;this.changed=changes.size()-2*backgrounds;
+        }
         public void export(File destination)throws IOException{
             byte[] compiled=read(base,reference);
             apply(compiled);

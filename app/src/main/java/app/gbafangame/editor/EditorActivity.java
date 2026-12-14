@@ -316,15 +316,17 @@ public final class EditorActivity extends Activity {
         StudioRomPortals.Draft routes=portalDraft;
         try{
             var patch=terrain.preparePatch(map,text,routes);
-            int types=(patch.cells>0?1:0)+(patch.lines>0?1:0)+(patch.portals>0?1:0);
-            boolean own=from==StudioPatchKind.TERRAIN?patch.cells>0:
+            boolean includesTerrain=patch.cells>0||patch.backgrounds>0;
+            int types=(includesTerrain?1:0)+(patch.lines>0?1:0)+(patch.portals>0?1:0);
+            boolean own=from==StudioPatchKind.TERRAIN?includesTerrain:
                     from==StudioPatchKind.DIALOGUE?patch.lines>0:patch.portals>0;
             var single=own?terrain.preparePatch(from==StudioPatchKind.TERRAIN?map:null,
                     from==StudioPatchKind.DIALOGUE?text:null,from==StudioPatchKind.PORTALS?routes:null):null;
-            String suffix=patch.cells>0?"terreno":patch.lines>0?"dialogos":"portales";
+            String suffix=includesTerrain?"terreno":patch.lines>0?"dialogos":"portales";
             String file=types>1?"cambios-studio.bps":suffix+"-studio.bps";
             StringBuilder summary=new StringBuilder();
             if(patch.cells>0)summary.append(patch.cells).append(" casillas de terreno\n");
+            if(patch.backgrounds>0)summary.append(patch.backgrounds).append(" fondos de escena\n");
             if(patch.lines>0)summary.append(patch.lines).append(" diálogos\n");
             if(patch.portals>0)summary.append(patch.portals).append(" destinos de portales\n");
             var details=patch.portalChanges();
@@ -554,6 +556,7 @@ public final class EditorActivity extends Activity {
         detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(detail);
         Button clear=new Button(this);clear.setText("Nueva selección");body.addView(clear);
         Button choose=new Button(this);choose.setText("Tile de destino");body.addView(choose);
+        Button backdrop=new Button(this);backdrop.setText("Color de fondo");body.addView(backdrop);
         var matching=new android.widget.CheckBox(this);matching.setText("Solo el tile de la primera esquina");body.addView(matching);
         var contiguous=new android.widget.CheckBox(this);contiguous.setText("Solo casillas conectadas por lados");contiguous.setVisibility(View.GONE);body.addView(contiguous);
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
@@ -634,7 +637,7 @@ public final class EditorActivity extends Activity {
                 @Override public View getView(int position,View recycled,android.view.ViewGroup parent){
                     TextView row=(TextView)super.getView(position,recycled,parent);
                     if(swatches[position]==null){
-                        Bitmap bitmap=Bitmap.createBitmap(terrain.tileSwatch(scene,position),8,8,Bitmap.Config.ARGB_8888);
+                        Bitmap bitmap=Bitmap.createBitmap(draft.tileSwatch(scene,position),8,8,Bitmap.Config.ARGB_8888);
                         var swatch=new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
                         swatch.setFilterBitmap(false);
                         swatch.setBounds(0,0,dp(32),dp(32));
@@ -649,6 +652,34 @@ public final class EditorActivity extends Activity {
                 if(terrainCurrent(terrain)&&panel.isShowing()){tile[0]=index;refresh.run();}
                 picker.dismiss();
             }).setNegativeButton("Volver",null).show();
+        });
+        backdrop.setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
+            EditText input=new EditText(this);
+            input.setSingleLine(true);input.setHint("#RRGGBB");
+            input.setText(String.format(java.util.Locale.ROOT,"#%06X",draft.backgroundArgb(scene)&0xffffff));
+            input.setSelectAllOnFocus(true);
+            AlertDialog color=new AlertDialog.Builder(this).setTitle("Color de fondo (RGB)")
+                    .setView(input).setNegativeButton("Cancelar",null)
+                    .setPositiveButton("Añadir al borrador",null).create();
+            color.setOnDismissListener(d->{if(panel.isShowing()&&terrainDraft==draft)refresh.run();});
+            color.show();
+            color.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+                if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft){color.dismiss();return;}
+                try{
+                    draft.addBackground(scene,input.getText().toString());
+                    color.dismiss();detail.setText("Color de fondo añadido · "+draft.count()+" cambios en el borrador.");
+                }catch(IOException denied){input.setError(denied.getMessage());}
+            });
+            input.addTextChangedListener(new android.text.TextWatcher(){
+                @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                @Override public void onTextChanged(CharSequence s,int start,int before,int count){
+                    if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
+                    try{updateBackground.accept(draft.rasterBackground(scene,s.toString()));}
+                    catch(IOException denied){updateBackground.accept(draft.raster(scene));}
+                }
+                @Override public void afterTextChanged(android.text.Editable e){}
+            });
         });
         save.setOnClickListener(v->{
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;

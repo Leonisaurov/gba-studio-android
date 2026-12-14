@@ -14,6 +14,10 @@ cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
 java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts"
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/replay.gba"
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/selective.gba" selective
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/background.gba" background
+negative=0
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" background || negative=$?
+test "$negative" -eq 14
 rm -r "$w/artifacts"
 java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue"
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/replay.gba" dialogue
