@@ -5,17 +5,17 @@ cd "$(dirname "$0")/.."
 MGBA_LIB=${MGBA_LIB:-"$MGBA_BUILD/libmgba.a"}
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/classes" "$w/artifacts" "$w/dialogue" "$w/portals" "$w/menus"
+mkdir -p "$w/classes" "$w/assembly" "$w/artifacts" "$w/dialogue" "$w/portals" "$w/menus"
 find core/src/main/java -name '*.java' >"$w/sources"
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java harnesses/StudioRomMenuNativeFixture.java harnesses/AssemblyWindowPatchHarness.java
 cp -R core/src/main/resources/. "$w/classes/"
 cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
   harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_LIB" -lm -lpthread -ldl -o "$w/mgba"
 # An imported ROM, not a Studio project: execute the changed instruction after replaying BPS.
-java -cp "$w/classes" AssemblyWindowPatchHarness "$w/artifacts" --native
-"$w/mgba" "$w/artifacts/asm-origin.gba" "$w/artifacts/asm-patched.gba" imported-asm
+java -cp "$w/classes" AssemblyWindowPatchHarness "$w/assembly" --native
+"$w/mgba" "$w/assembly/asm-origin.gba" "$w/assembly/asm-patched.gba" imported-asm
 negative=0
-"$w/mgba" "$w/artifacts/asm-origin.gba" "$w/artifacts/asm-origin.gba" imported-asm || negative=$?
+"$w/mgba" "$w/assembly/asm-origin.gba" "$w/assembly/asm-origin.gba" imported-asm || negative=$?
 test "$negative" -eq 59
 # Keep only the current fixture family: authored BPS cases contain full ROMs.
 java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts"
