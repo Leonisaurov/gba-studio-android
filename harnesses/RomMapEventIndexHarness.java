@@ -75,7 +75,7 @@ public final class RomMapEventIndexHarness {
         check(inspector.details(0, 0).equals(List.of(
                 "Acceso · Altura 1 · Destino registrado 4/2 #0",
                 "Disparador · Altura 2 · Activador 9",
-                "Objeto · Altura 3 · ID 7",
+                "Objeto · Altura 3 · ID 7 · Gráfico registrado 2",
                 "Acceso · Altura 4 · Destino registrado 3/5 #2")));
         var access = inspector.placed(WARP);
         check(access.size() == 2);

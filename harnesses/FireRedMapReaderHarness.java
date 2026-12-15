@@ -109,6 +109,28 @@ public final class FireRedMapReaderHarness {
         expect(bg.kind == RomMapView.OverlayKind.BACKGROUND && bg.eventType == 7 && bg.elevation == 9 &&
                bg.destinationMapGroup == null && bg.localId == null && bg.inMap, "background metadata only");
         var events = new RomMapEventInspector(view);
+        expect(events.details(normal.x, normal.y).stream().anyMatch(line ->
+               line.contains("ID 4 · Gráfico registrado 87 · Tipo registrado 0")
+                   && !line.contains("ID repetido")), "unique object ID and literal tags");
+        expect(events.unresolved().stream().anyMatch(line ->
+               line.contains("ID 5 · Gráfico registrado 99 · Tipo registrado 255")),
+               "unresolved object retains literal tags without decoding its union");
+        x.rom[x.object + 24] = 4;
+        Files.write(f.toPath(), x.rom);
+        var repeated = new RomMapEventInspector(FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic"));
+        expect(repeated.placed(RomMapView.OverlayKind.OBJECT).size() == 1
+                && repeated.details(normal.x, normal.y).stream().anyMatch(line ->
+                    line.contains("ID repetido (2 registros del mapa)")),
+                "outside-layout object contributes to repeated ID without becoming selectable");
+        expect(repeated.unresolved().stream().anyMatch(line ->
+                line.contains("ID repetido (2 registros del mapa)") && line.contains("Fuera del mapa")),
+                "repeated ID is explanatory and does not resolve placement");
+        expect(repeated.details(warp.x, warp.y).stream().noneMatch(line -> line.contains("ID repetido")),
+                "other event kinds are not assigned object ID counts");
+        expect(events.details(normal.x, normal.y).stream().noneMatch(line -> line.contains("ID repetido")),
+                "independent opened maps never share ID counts");
+        x.rom[x.object + 24] = 5;
+        Files.write(f.toPath(), x.rom);
         expect(events.details(coord.x, coord.y).stream().anyMatch(line ->
                 line.contains("Activador 16594 · Índice registrado 56576")),
                 "inspector displays exact coordinate words including unsigned index");

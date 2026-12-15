@@ -3,7 +3,9 @@ package studio.gba.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Read-only event inspector; source order and metadata are independent of the terrain image. */
 public final class RomMapEventInspector {
@@ -11,6 +13,7 @@ public final class RomMapEventInspector {
     private final RomMapView map;
     private final RomMapEventIndex index;
     private final RomMapTileUsageIndex tileUsage;
+    private final Map<Integer, Integer> objectIdCounts = new HashMap<>();
 
     public RomMapEventInspector(RomMapView map) {
         this.map = map;
@@ -18,6 +21,11 @@ public final class RomMapEventInspector {
         height = map.height;
         index = new RomMapEventIndex(map);
         tileUsage = new RomMapTileUsageIndex(map);
+        for (var entry : index.entries) {
+            var row = entry.overlay;
+            if (row.kind == RomMapView.OverlayKind.OBJECT && row.localId != null)
+                objectIdCounts.merge(row.localId, 1, Integer::sum);
+        }
     }
 
     static RomMapEventInspector sample() {
@@ -238,13 +246,13 @@ public final class RomMapEventInspector {
         return count == 1 ? "1 evento" : count + " eventos";
     }
 
-    private static List<String> format(List<RomMapEventIndex.Entry> entries, boolean includeCoordinates) {
+    private List<String> format(List<RomMapEventIndex.Entry> entries, boolean includeCoordinates) {
         List<String> lines = new ArrayList<>();
         for (RomMapEventIndex.Entry entry : entries) lines.add(format(entry, includeCoordinates));
         return Collections.unmodifiableList(lines);
     }
 
-    private static String format(RomMapEventIndex.Entry entry, boolean includeCoordinates) {
+    private String format(RomMapEventIndex.Entry entry, boolean includeCoordinates) {
         RomMapView.Overlay o = entry.overlay;
         String where = includeCoordinates ? " · " + o.x + ", " + o.y : "";
         String elevation = o.elevation == null ? " · Altura no indicada" : " · Altura " + o.elevation;
@@ -257,6 +265,14 @@ public final class RomMapEventInspector {
             default: throw new AssertionError(entry.location);
         }
         String identifiers = o.localId == null ? "" : " · ID " + o.localId;
+        if (o.kind == RomMapView.OverlayKind.OBJECT) {
+            // Count recorded IDs across this map, including unresolved positions.
+            // A repeated ID is ambiguous metadata, not a runtime or placement verdict.
+            int records = objectIdCounts.getOrDefault(o.localId, 0);
+            if (records > 1) identifiers += " · ID repetido (" + records + " registros del mapa)";
+            if (o.graphicsId != null) identifiers += " · Gráfico registrado " + o.graphicsId;
+            if (o.eventType != null) identifiers += " · Tipo registrado " + o.eventType;
+        }
         if (o.kind == RomMapView.OverlayKind.COORDINATE && o.trigger != null) {
             identifiers += " · Activador " + o.trigger;
             // Keep the raw pair: an index alone does not identify a runtime condition.

@@ -152,8 +152,10 @@ public final class StudioRomDialogue {
             return variableAction==null?null:variableAction.equals("Asignar variable")?VariableMode.ASSIGN:VariableMode.ADD;
         }
         public Comparison comparison(){
-            if(conditionOperator!=null)for(var candidate:Comparison.values())
-                if(candidate.symbol.equals(conditionOperator))return candidate;
+            String symbol=conditionOperator;
+            if(scriptOperand!=null&&!scriptOperand.jumpDestination())symbol=scriptOperand.comparator();
+            if(symbol!=null)for(var candidate:Comparison.values())
+                if(candidate.symbol.equals(symbol))return candidate;
             return null;
         }
         public boolean movementTarget(){return !moveObjects.isEmpty();}
@@ -177,8 +179,9 @@ public final class StudioRomDialogue {
                     ?instruction+1:Math.max(instruction+1,33);
         }
         public String label(){
-            if(jumpDestination()&&comparator==null)return "Script · Paso "+instruction+" · Salto directo";
-            String field=comparator==null?operation.name():(jumpDestination()?"Destino si ":"Umbral si ")+comparator;
+            if(jumpDestination())return "Script · Paso "+instruction+" · "
+                    +(comparator==null?"Salto directo":"Destino del salto condicional");
+            String field=comparator==null?operation.name():"Umbral si "+comparator;
             return "Script · Paso "+instruction+" · "+field+" · Variable #"+String.format(Locale.ROOT,"%08X",key);
         }
     }
@@ -1011,7 +1014,16 @@ public final class StudioRomDialogue {
                 // Variable actions share the same signed value, key, and optional condition prefix ABI.
                 if(scriptMode!=null)rom[line.start-6]=(byte)scriptMode.operation.id;
                 if(variableMode!=null)rom[line.start-7]=(byte)variableMode.opcode;
-                if(comparison!=null)rom[line.start-10]=(byte)comparison.condition.ordinal();
+                if(comparison!=null){
+                    if(line.scriptOperand!=null){
+                        int selector=SCRIPT_COMPARATORS.indexOf(comparison.symbol);
+                        if(line.scriptOperand.operation()==GameScriptCompiler.Op.JUMP_IF){
+                            // The destination row shares this byte, and may be applied first.
+                            int aux=line.start-5;
+                            rom[aux]=(byte)((rom[aux]&0xf8)|selector);
+                        }else rom[line.start-6]=(byte)WIDE_SCRIPT_COMPARISONS.get(selector).id;
+                    }else rom[line.start-10]=(byte)comparison.condition.ordinal();
+                }
                 int threshold=Integer.parseInt(replacement);
                 if(line.tone!=null)threshold=line.tone.encode(threshold);
                 rom[line.start]=(byte)threshold;

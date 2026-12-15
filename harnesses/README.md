@@ -74,3 +74,10 @@ un cambio de ADD a SET dentro de un script propio. B y SELECT van a la escena
 roja antes y a la verde después; el BPS solo cambia el opcode. En JVM se
 prueban las cinco operaciones, el operando con signo, restauración y deshacer,
 y se rechaza la división por cero incluso al cambiar de operación.
+
+`run-studio-movement-native.sh script-comparator` comprueba con mGBA
+el cambio de ≥ a < en un salto de script propio: B y SELECT van a la
+escena roja antes y a la verde después. El BPS solo cambia el selector
+del comparador, sin tocar el umbral, destino ni variable. En JVM se
+verifican los seis operadores compactos y amplios, la composición de
+operador/umbral con destino en ambos órdenes y restauración/deshacer.

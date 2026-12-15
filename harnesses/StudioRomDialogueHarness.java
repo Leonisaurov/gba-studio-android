@@ -1100,7 +1100,7 @@ public final class StudioRomDialogueHarness {
         if(!nativeWitness)Files.delete(base);
         System.out.println("STUDIO_AUTHORED_SCRIPT_ARITHMETIC_MODES_EXACT_BPS_OK");
     }
-    private static void scriptComparisons(Path work,boolean nativeWitness)throws Exception{
+    private static void scriptComparisons(Path work,boolean nativeWitness,boolean changeOperator)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Umbral de script");
         var scene=project.getStartScene();
@@ -1135,17 +1135,24 @@ public final class StudioRomDialogueHarness {
                     &&line.signedNumber()&&line.original.equals("-7"),"typed comparator, forward target and signed threshold");
             refuse(()->draft.plan(line,"32768"),"reject overflow");
             refuse(()->draft.plan(line,"-007"),"reject equivalent numeric input");
-            draft.add(draft.plan(line,"5"));
-            int value=eventStart+i*GbaRomExporter.EVENT_DATA_SIZE+16+2*8+6;
-            exact[value]=5;exact[value+1]=0;
+            int instruction=eventStart+i*GbaRomExporter.EVENT_DATA_SIZE+16+2*8;
+            if(changeOperator){
+                require(line.comparison()==StudioRomDialogue.Comparison.AT_LEAST,"packed original comparator exposed");
+                draft.add(draft.planComparison(line,StudioRomDialogue.Comparison.LESS,line.original));
+                exact[instruction+1]=(byte)((original[instruction+1]&0xf8)|3);
+            }else{
+                draft.add(draft.plan(line,"5"));
+                exact[instruction+6]=5;exact[instruction+7]=0;
+            }
         }
         var patch=work.resolve("branch.bps");var output=work.resolve("branch-patched.gba");
         draft.snapshot().export(patch.toFile());
         BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
         require(Arrays.equals(exact,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
-                "only signed threshold changes: preserves opcode/comparator, key, target, trigger and other events");
+                "exact threshold or comparison selector only: preserves key, target, trigger and other events");
         require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream().filter(
-                line->line.scriptOperand!=null&&line.scriptOperand.comparator()!=null&&!line.scriptOperand.jumpDestination()&&line.original.equals("5")).count()==rows.size(),
+                line->line.scriptOperand!=null&&line.scriptOperand.comparator()!=null&&!line.scriptOperand.jumpDestination()
+                        &&(changeOperator?line.comparison()==StudioRomDialogue.Comparison.LESS&&line.original.equals("-7"):line.original.equals("5"))).count()==rows.size(),
                 "all patched thresholds reopen individually");
         if(!nativeWitness){
             var guard=work.resolve("branch-guard.gba");
@@ -1164,7 +1171,8 @@ public final class StudioRomDialogueHarness {
                     line->line.event==0&&line.scriptOperand!=null),"zero variable hides the entire program");
             Files.delete(guard);Files.delete(base);Files.delete(patch);Files.delete(output);
         }
-        System.out.println("STUDIO_AUTHORED_SCRIPT_COMPARISON_THRESHOLDS_PACKED_WIDE_EXACT_BPS_OK");
+        System.out.println(changeOperator?"STUDIO_AUTHORED_SCRIPT_COMPARATOR_SELECTOR_ONLY_EXACT_BPS_OK"
+                :"STUDIO_AUTHORED_SCRIPT_COMPARISON_THRESHOLDS_PACKED_WIDE_EXACT_BPS_OK");
     }
     private static void scriptConditionalDestinations(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);
@@ -1206,15 +1214,29 @@ public final class StudioRomDialogueHarness {
                     "typed bounds preserve original encoding");
             for(String illegal:new String[]{"-1","3",Integer.toString(old),packed?"33":"32","36","1e1"})
                 refuse(()->draft.plan(line,illegal),"reject backwards, unchanged, missing or cross-encoding target");
-            draft.add(draft.plan(line,Integer.toString(replacement)));
             int at=eventStart+i*GbaRomExporter.EVENT_DATA_SIZE+16+2*8;
+            var targetEdit=draft.plan(line,Integer.toString(replacement));
             expected[at+1]=(byte)(packed?((replacement-1)<<3)|(original[at+1]&7):replacement-1);
             if(!nativeWitness){
                 var threshold=source.lines().stream().filter(r->r.event==line.event&&r.scriptOperand!=null
                         &&r.scriptOperand.comparator()!=null&&!r.scriptOperand.jumpDestination()).findFirst().orElseThrow();
-                draft.add(draft.plan(threshold,"-8"));
+                var operations=StudioRomDialogue.Comparison.values();
+                var next=operations[(i+1)%operations.length];
+                require(threshold.comparison()==operations[i%operations.length]&&line.comparison()==null,
+                        "changes on threshold row, not the destination row");
+                refuse(()->draft.planComparison(line,next,"-8"),"destination does not own the operator");
+                refuse(()->draft.planComparison(threshold,null,"-8"),"null operator");
+                var edit=draft.planComparison(threshold,next,"-8");
+                if(i%2==0){draft.add(edit);draft.add(targetEdit);}
+                else{draft.add(targetEdit);draft.add(edit);}
+                draft.restore(threshold);
+                require(draft.comparison(threshold)==threshold.comparison(),"restore original comparator");
+                draft.undo();
+                require(draft.comparison(threshold)==next&&draft.text(threshold).equals("-8"),"undo restores both operands");
+                if(packed)expected[at+1]=(byte)((expected[at+1]&0xf8)|next.ordinal());
+                else expected[at]=(byte)(GameScriptCompiler.Op.JUMP_IF_EQ.id+next.ordinal());
                 expected[at+6]=(byte)-8;
-            }
+            }else draft.add(targetEdit);
         }
         var patch=work.resolve("conditional-destination.bps");
         var output=work.resolve("branch-patched.gba");
@@ -1288,7 +1310,8 @@ public final class StudioRomDialogueHarness {
         if(args.length==1)scriptConditionalDestinations(Path.of(args[0]).resolve("conditional-targets"),false);
         if(args.length>1&&args[1].equals("script-destination-native")){scriptDestination(Path.of(args[0]));return;}
         if(args.length==1)scriptDestination(Path.of(args[0]).resolve("direct-jump"));
-        if(args.length==1||args[1].equals("script-comparison-native"))scriptComparisons(Path.of(args[0]),args.length>1);
+        if(args.length>1&&args[1].equals("script-comparator-native")){scriptComparisons(Path.of(args[0]),true,true);return;}
+        if(args.length==1||args[1].equals("script-comparison-native"))scriptComparisons(Path.of(args[0]),args.length>1,false);
         if(args.length>1&&args[1].equals("script-comparison-native"))return;
         if(args.length==1||args[1].equals("script-native"))scriptOperands(Path.of(args[0]),args.length>1);
         if(args.length>1&&args[1].equals("script-native"))return;

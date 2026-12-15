@@ -82,6 +82,7 @@ mkdir "$w/action"
 for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23' 'script-native:script:script-operand:33' 'script-comparison-native:branch:script-operand:33' \
   'script-conditional-target-native:branch:script-operand:33' \
   'script-arithmetic-mode-native:branch:script-operand:33' \
+  'script-comparator-native:branch:script-operand:33' \
   'script-destination-native:branch:script-operand:33' 'variable-mode-native:variable-mode:variable-mode:33' 'event-key-native:event-key:event-key:35'; do
   IFS=: read -r fixture stem mode mismatch <<<"$tuple"
   java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/action" "$fixture"

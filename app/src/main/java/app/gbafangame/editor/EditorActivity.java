@@ -1007,7 +1007,9 @@ public final class EditorActivity extends Activity {
             StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
-        body.addView(text("Cambia la comparación y su valor sin cambiar la variable ni el evento.",14));
+        boolean script=line.scriptOperand!=null;
+        body.addView(text(script?"Cambia el operador y el umbral sin cambiar la variable ni el destino del salto."
+                :"Cambia la comparación y su valor sin cambiar la variable ni el evento.",14));
         var modes=StudioRomDialogue.Comparison.values();
         var options=new android.widget.Spinner(this);
         options.setContentDescription("Operador de comparación");
@@ -1021,7 +1023,7 @@ public final class EditorActivity extends Activity {
         value.setText(draft.text(line));value.setContentDescription("Valor de la condición");
         body.addView(value);
         Runnable back=()->showStudioDialogues(terrain,source,draft);
-        var builder=new AlertDialog.Builder(this).setTitle("Editar condición").setView(body)
+        var builder=new AlertDialog.Builder(this).setTitle(script?"Condición de script":"Editar condición").setView(body)
                 .setNegativeButton("Volver",(d,n)->back.run()).setPositiveButton("Vista previa",null);
         if(draft.comparison(line)!=line.comparison()||!draft.text(line).equals(line.original))
             builder.setNeutralButton("Restaurar original",(d,n)->{
