@@ -363,12 +363,47 @@ public final class FireRedMapReaderHarness {
         System.out.println("STUDIO_SYNTHETIC_COORDINATE_SCRIPT_REFERENCES_SCOPED_UNRESOLVED_AND_READONLY_OK");
     }
 
+    private static void objectScriptReferences(File f) throws IOException {
+        Fixture x = new Fixture(true, 12, 9);
+        int script = BASE + x.rom.length - 1, table = 0xc00;
+        x.rom[x.events] = 4;
+        word(x.rom, x.events + 4, BASE + table);
+        System.arraycopy(x.rom, x.object, x.rom, table, 48);
+        System.arraycopy(x.rom, x.object, x.rom, table + 48, 48);
+        x.rom[table + 74] = 0; // fourth slot ordinary, at out-of-layout coordinates
+        word(x.rom, table + 16, script);
+        word(x.rom, table + 40, script); // clone union, deliberately resembles a pointer
+        word(x.rom, table + 64, BASE + x.rom.length);
+        word(x.rom, x.coord + 12, script);
+        Files.write(f.toPath(), x.rom);
+        var map = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic objects");
+        expect(map.overlays.get(1).scriptAddress == null, "clone union remains opaque");
+        var report = RomMapCoordinateScripts.read(map, null, true);
+        expect(report.addresses.size() == 1 && report.absent == 1 && report.outsideRom == 1
+                && report.unclassified == 1, "four object classifications");
+        var shared = report.addresses.get(0);
+        expect(shared.value == script && shared.mapCount == 2
+                && shared.occurrences.get(0).kind == RomMapView.OverlayKind.OBJECT
+                && shared.occurrences.get(0).slot == 0 && shared.occurrences.get(0).localId == 4
+                && shared.occurrences.get(1).kind == RomMapView.OverlayKind.COORDINATE
+                && shared.occurrences.get(1).slot == 0, "shared address retains two kinds and independent slots");
+        var cell = TileRectangle.inside(map.width, map.height, 2, 1, 2, 1);
+        var scoped = RomMapCoordinateScripts.read(map, cell, true);
+        expect(scoped.addresses.size() == 1 && scoped.outsideRom == 1
+                && scoped.addresses.get(0).mapCount == 2 && scoped.addresses.get(0).occurrences.size() == 1
+                && scoped.addresses.get(0).occurrences.get(0).canHighlight(),
+                "area only locates ordinary object without hiding out-of-area references");
+        expect(java.util.Arrays.equals(Files.readAllBytes(f.toPath()), x.rom), "object report is read-only");
+        System.out.println("STUDIO_SYNTHETIC_OBJECT_SCRIPT_REFERENCE_CLASSES_AND_CROSS_KIND_OK");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
         File file = File.createTempFile("firered-map-fixture", ".gba");
         try {
             coordinateScriptReferences(file);
+            objectScriptReferences(file);
             Fixture shapeA = new Fixture(false, 12, 9);
             Fixture shapeB = new Fixture(true, 16, 16);
             positive(file, shapeA);

@@ -985,6 +985,59 @@ public final class StudioRomDialogueHarness {
         Files.delete(base);Files.delete(patch);Files.delete(output);
         System.out.println("STUDIO_AUTHORED_SAMPLE_RATE_DURATION_EXACT_BPS_WAVEFORM_AND_GUARDS_OK");
     }
+    private static void scriptGiveAmount(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Entregas propias");
+        var scene=project.getStartScene();
+        var grant=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"A","",
+                "give POCION 2\nset puntos 11\ngive BOLSA 3");
+        grant.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(grant);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.OPEN_INVENTORY,"B","",""));
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("item-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(row->row.scriptOperand!=null&&row.scriptOperand.item()!=null).toList();
+        require(rows.size()==2&&rows.get(0).scriptOperand.item().equals("POCION")&&rows.get(0).original.equals("2")
+                &&rows.get(1).scriptOperand.item().equals("BOLSA")&&rows.get(1).original.equals("3"),
+                "script item names are associated with instructions in order");
+        var draft=source.draft();var line=rows.get(0);
+        for(String bad:new String[]{"-1","0","32768","02","7.1"})
+            refuse(()->draft.plan(line,bad),"reject bad or unchanged script quantities");
+        require(draft.plan(line,"32767").replacement.equals("32767"),"accept positive signed-16 bound");
+        draft.add(draft.plan(line,"7"));
+        draft.add(draft.plan(rows.get(1),"32767"));
+        var paired=draft.snapshot();
+        draft.undo();
+        require(draft.count()==1&&draft.text(line).equals("7")&&draft.text(rows.get(1)).equals("3"),"undo one grant");
+        var patch=work.resolve("item.bps");var patched=work.resolve("item-patched.gba");
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),patched.toFile());
+        int start=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+18;
+        int labels=start+24;
+        byte[] exact=original.clone();exact[start+6]=7;
+        require(Arrays.equals(exact,Files.readAllBytes(patched))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "only requested amount changes, not its item label, key, condition, other instructions or base");
+        var replay=StudioRomTerrain.open(patched.toFile()).inspectDialogues().lines();
+        require(replay.stream().anyMatch(row->row.scriptOperand!=null&&"POCION".equals(row.scriptOperand.item())
+                &&row.original.equals("7")),"edited quantity reopens");
+        var pair=work.resolve("both.bps");var both=work.resolve("both.gba");
+        paired.export(pair.toFile());BpsPatch.apply(base.toFile(),pair.toFile(),both.toFile());
+        exact[start+22]=(byte)255;exact[start+23]=127;
+        require(Arrays.equals(exact,Files.readAllBytes(both)),"two named grants stay independent in one BPS");
+        var guard=work.resolve("guard.gba");
+        for(int i:new int[]{start+1,start+2,start+6,start+8,labels+1,labels+6,labels+7,labels+12,labels+13}){
+            byte[] bad=original.clone();
+            bad[i]=(byte)(i==start+6?0:i==labels+7?0:i==start+8?99:'Z');
+            Files.write(guard,bad);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(row->row.event==0&&row.scriptOperand!=null),"reject malformed script or mismatched name suffix as a whole");
+        }
+        for(var file:java.util.List.of(guard,pair,both))Files.delete(file);
+        if(!nativeWitness)for(var file:java.util.List.of(base,patch,patched))Files.delete(file);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_NAMES_ORDERED_EXACT_BPS_AND_GUARDS_OK");
+    }
+
     private static void scriptFlagState(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Bandera propia");
@@ -1363,6 +1416,8 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("script-give-native")){scriptGiveAmount(Path.of(args[0]),true);return;}
+        if(args.length==1)scriptGiveAmount(Path.of(args[0]).resolve("script-give"),false);
         if(args.length>1&&args[1].equals("script-flag-native")){scriptFlagState(Path.of(args[0]),true);return;}
         if(args.length==1)scriptFlagState(Path.of(args[0]).resolve("script-flag"),false);
         if(args.length>1&&args[1].equals("script-arithmetic-mode-native")){scriptArithmeticModes(Path.of(args[0]),true);return;}

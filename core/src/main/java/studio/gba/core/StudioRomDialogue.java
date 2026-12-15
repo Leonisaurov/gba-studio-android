@@ -186,7 +186,10 @@ public final class StudioRomDialogue {
                 +(scriptOperand!=null?" · "+scriptOperand.label():classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicPlayback()!=null?" · Reproducción musical":musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
-    public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit) {
+    public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit,String item) {
+        ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit){
+            this(instruction,operation,key,targetStep,comparator,destinationLimit,null);
+        }
         ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator){
             this(instruction,operation,key,targetStep,comparator,0);
         }
@@ -197,6 +200,7 @@ public final class StudioRomDialogue {
                     ?instruction+1:Math.max(instruction+1,33);
         }
         public String label(){
+            if(item!=null)return "Script · Paso "+instruction+" · Entregar "+item;
             if(jumpDestination())return "Script · Paso "+instruction+" · "
                     +(comparator==null?"Salto directo":"Destino del salto condicional");
             String field=flagState()?"Estado de la bandera":comparator==null?operation.name():"Umbral si "+comparator;
@@ -212,7 +216,19 @@ public final class StudioRomDialogue {
             GameScriptCompiler.Op.JUMP_IF_LT,GameScriptCompiler.Op.JUMP_IF_GE,GameScriptCompiler.Op.JUMP_IF_LE);
     private static final List<String> SCRIPT_COMPARATORS=List.of("=","≠",">","<","≥","≤");
 
-    private static ScriptOperand inspectScriptOperand(byte[] rom,int cursor,int instruction,int size){
+    private static String readScriptItem(byte[] rom,int begin,int tail,int expectedKey){
+        int hash=EMPTY_KEY, offset=begin;
+        while(offset<tail&&rom[offset]!=0){
+            int symbol=rom[offset++]&255;
+            if(!(symbol>='A'&&symbol<='Z'||symbol>='0'&&symbol<='9'||symbol==' '))return null;
+            hash=(hash^symbol)*0x01000193;
+        }
+        if(offset==begin||offset>=tail||hash!=expectedKey)return null;
+        String text=new String(rom,begin,offset-begin,StandardCharsets.US_ASCII);
+        return text.isBlank()||!text.equals(text.strip())?null:text;
+    }
+
+    private static ScriptOperand inspectScriptOperand(byte[] rom,int cursor,int instruction,int size,int names,int tail){
         int opcode=rom[cursor]&255, aux=rom[cursor+1]&255, variable=u32(rom,cursor+2);
         if(opcode==GameScriptCompiler.Op.JUMP.id){
             if(variable!=0||u16(rom,cursor+6)!=0||aux<=instruction||aux>=size)return null;
@@ -222,6 +238,11 @@ public final class StudioRomDialogue {
         if(opcode==GameScriptCompiler.Op.FLAG.id){
             if(aux!=0||u16(rom,cursor+6)>1)return null;
             return new ScriptOperand(instruction+1,GameScriptCompiler.Op.FLAG,variable,0,null);
+        }
+        if(opcode==GameScriptCompiler.Op.GIVE.id){
+            if(aux!=0||(short)u16(rom,cursor+6)<1)return null;
+            String item=readScriptItem(rom,names,tail,variable);
+            return item==null?null:new ScriptOperand(instruction+1,GameScriptCompiler.Op.GIVE,variable,0,null,0,item);
         }
         var arithmetic=scriptArithmetic(opcode);
         if(arithmetic!=null){
@@ -432,14 +453,14 @@ public final class StudioRomDialogue {
                     if(trigger!=GameEvent.Trigger.BUTTON.ordinal()||Integer.bitCount(rom[at+2]&255)!=1
                             ||(rom[at+3]&255)!=255||(rom[at+4]&255)!=255||(rom[at+5]&255)!=255
                             ||u16(rom,at+10)!=0||(unconditional?key!=EMPTY_KEY:key==0||key==EMPTY_KEY)
-                            ||size<1||size>GameScriptCompiler.MAX_INSTRUCTIONS||start+size*8>tail
-                            ||!allZero(rom,start+size*8,tail))continue;
+                            ||size<1||size>GameScriptCompiler.MAX_INSTRUCTIONS||start+size*8>tail)continue;
                     var operands=new ArrayList<Line>();
-                    int verified=0;
+                    int verified=0, names=start+size*8;
                     for(int i=0;i<size;i++){
                         int cursor=start+8*i;
-                        var operand=inspectScriptOperand(rom,cursor,i,size);
+                        var operand=inspectScriptOperand(rom,cursor,i,size,names,tail);
                         if(operand==null)break;
+                        if(operand.item()!=null)names+=operand.item().length()+1;
                         verified++;
                         int value=operand.jumpDestination()?operand.targetStep():(short)u16(rom,cursor+6);
                         operands.add(new Line(s,e,cursor+(operand.jumpDestination()?1:6),Integer.toString(value),triggers[trigger],6,
@@ -454,8 +475,8 @@ public final class StudioRomDialogue {
                         }
                     }
                     // A partially inferred program is never editable. Only arithmetic,
-                    // canonical flag states and forward branches are admitted.
-                    if(verified==size)bindings.addAll(operands);
+                    // canonical flag states, forward branches and verified item grants are admitted.
+                    if(verified==size&&allZero(rom,names,tail))bindings.addAll(operands);
                     continue;
                 }
                 if(action==GameEvent.Action.PLAY_SAMPLE.ordinal()){
@@ -734,6 +755,8 @@ public final class StudioRomDialogue {
                 if(step<line.scriptOperand.firstDestination()||step>line.scriptOperand.destinationLimit())
                     throw new IOException("Elige un paso posterior dentro del mismo script y de la codificación original.");
             }
+            if(line.scriptOperand!=null&&line.scriptOperand.item()!=null&&Integer.parseInt(canonical)<1)
+                throw new IOException("La cantidad del script debe estar entre 1 y 32767.");
             if(line.scriptOperand!=null&&line.scriptOperand.flagState()&&!canonical.equals("0")&&!canonical.equals("1"))
                 throw new IOException("Elige una bandera apagada (0) o encendida (1).");
             if(line.scriptMode()==ScriptMode.DIVIDE&&canonical.equals("0"))

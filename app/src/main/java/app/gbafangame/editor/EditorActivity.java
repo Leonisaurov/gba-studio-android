@@ -1148,6 +1148,8 @@ public final class EditorActivity extends Activity {
             body.addView(text(line.tone.min+"–"+line.tone.max+" "+line.tone.unit+". El activador y la condición se conservan."
                     +(line.tone.sample()?" La forma de onda no cambia.":"")
                     +(line.tone.frequency()?" La vista previa muestra la frecuencia nominal codificada.":""),14));
+        else if(line.scriptOperand!=null&&line.scriptOperand.item()!=null)
+            body.addView(text("Cantidad de "+line.scriptOperand.item()+" (1–32767). Se conservan el objeto, la condición y el disparador.",14));
         else if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination())
             body.addView(text(line.scriptOperand.label()+" · Elige un paso posterior: "+line.scriptOperand.firstDestination()+" a "+line.scriptOperand.destinationLimit()+"."
                     +(line.scriptOperand.comparator()!=null?" Se conserva la comparación.":""),14));
@@ -1167,9 +1169,10 @@ public final class EditorActivity extends Activity {
         else body.addView(text("Hasta "+draft.limit(line)+" letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
         EditText input=new EditText(this);
         input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
-        if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+        if(line.scriptOperand!=null&&line.scriptOperand.item()!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        else if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null||line.item!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?"Desplazamiento X, Y":line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
+        input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?"Desplazamiento X, Y":line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.scriptOperand!=null&&line.scriptOperand.item()!=null?"Cantidad de "+line.scriptOperand.item():line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
         AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Desplazamiento del objeto":line.tone!=null?line.tone.label:line.scriptOperand!=null?"Operando de script":line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
@@ -1476,7 +1479,7 @@ public final class EditorActivity extends Activity {
                         });
                         body.addView(graphicsReferences);
                     }
-                    if(view.entry.coordinateEvents>0){
+                    if(view.entry.coordinateEvents>0||view.entry.objects>0){
                         Button scriptReferences=new Button(this);
                         scriptReferences.setText("Referencias de script");
                         scriptReferences.setOnClickListener(v->{
@@ -1484,7 +1487,7 @@ public final class EditorActivity extends Activity {
                             var captured=selection.complete()?selection.preview():null;
                             java.util.function.BooleanSupplier isCurrent=()->!closed&&!busy&&base==original
                                 &&mapDialog.isShowing()&&(selection.complete()?selection.preview():null)==captured;
-                            var refs=studio.gba.core.RomMapCoordinateScripts.read(view.structure,captured);
+                            var refs=studio.gba.core.RomMapCoordinateScripts.read(view.structure,captured,true);
                             var report=new AlertDialog.Builder(this).setTitle(captured==null
                                 ?"Scripts del mapa · Solo lectura":"Scripts del área · Solo lectura")
                                 .setNegativeButton("Volver al mapa",null);

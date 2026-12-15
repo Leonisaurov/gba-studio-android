@@ -88,6 +88,15 @@ abren la escena roja con la ROM base y la verde con el BPS. El arnés JVM
 comprueba el BPS de un byte también en sentido inverso, deshacer y rechazo de
 scripts no canónicos, sin modificar la ROM base. No edita scripts de otras ROMs.
 
+`run-studio-movement-native.sh script-give` prueba el cambio de cantidad
+de un comando GIVE dentro de un script propio, no de un evento de entrega.
+Studio solo ofrece filas cuando reconoce todas las instrucciones y verifica
+los nombres ASCII de los objetos y sus claves en el sufijo en el orden de
+las entregas. En mGBA, el inventario muestra `POCION X2` frente a
+`POCION X7`, sin diferencias fuera del número. El arnés JVM prueba dos
+entregas en un solo BPS, deshacer y los casos de rechazo, sin tocar
+etiquetas, condición ni ROM base.
+
 ### Authored music playback in BPS
 
 `run-studio-music-playback-pcm.sh` uses the same pinned mGBA build and variables
