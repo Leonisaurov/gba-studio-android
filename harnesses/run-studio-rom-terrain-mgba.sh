@@ -77,9 +77,10 @@ for mode in whole-menu menu-resume; do
   test "$negative" -eq 25
 done
 
-# Reuse the same stock core for changed B-event movement and direct scene jumps.
+# Reuse the same stock core for movement, jumps, operands, and event triggers.
 mkdir "$w/action"
-for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23' 'script-native:script:script-operand:33' 'script-comparison-native:branch:script-operand:33'; do
+for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23' 'script-native:script:script-operand:33' 'script-comparison-native:branch:script-operand:33' \
+  'script-destination-native:branch:script-operand:33' 'variable-mode-native:variable-mode:variable-mode:33' 'event-key-native:event-key:event-key:35'; do
   IFS=: read -r fixture stem mode mismatch <<<"$tuple"
   java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/action" "$fixture"
   base="$w/action/$stem-origin.gba"

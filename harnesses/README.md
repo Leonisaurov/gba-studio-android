@@ -50,3 +50,12 @@ comparador, el destino ni el activador. No se aplica a scripts de ROMs comercial
 `run-studio-movement-native.sh script-comparison` usa mGBA para pulsar B y
 luego SELECT en una ROM propia: el umbral original da rojo y el BPS da verde.
 Requiere `MGBA_SRC` y `MGBA_BUILD`; una ROM que no cambió debe fallar.
+
+`run-studio-movement-native.sh script-destination` exercises the authored
+forward direct-jump editor. It applies the BPS to the exported base, checks
+that exactly the target byte changes, and reopens the edited script. The
+stock mGBA witness presses B then SELECT: the original jumps over a variable
+assignment and reaches the red scene, while the edited jump reaches the
+assignment and the green scene. Self/backward/out-of-range targets and
+noncanonical reserved bytes disable the script's editing entries. This
+does not recognize or edit scripts imported from retail ROMs.

@@ -39,7 +39,7 @@ public final class RomMapNavigation {
 
         public String label() {
             String note = returnSummary();
-            return target.label() + " · " + directionName() + " · Desplazamiento " + displacement
+            return target.label() + " · " + directionName(direction) + " · Desplazamiento " + displacement
                     + "\n" + edgeSummary() + (note.isEmpty() ? "" : "\n" + note);
         }
 
@@ -74,21 +74,6 @@ public final class RomMapNavigation {
             }
             return outgoingRows == 1 && oppositeRows == 1 && mirrored && edgeEnd() > edgeStart()
                     ? ReturnEdge.RECIPROCAL : ReturnEdge.CONFLICTING;
-        }
-
-        // Public FireRed schema: pret/pokefirered include/constants/global.h,
-        // and src/fieldmap.c IsPosInConnectingMap. This is an overlap of
-        // in-bounds coordinates, not a prediction of gameplay or collision.
-        private String directionName() {
-            switch (direction) {
-                case 1: return "Sur";
-                case 2: return "Norte";
-                case 3: return "Oeste";
-                case 4: return "Este";
-                case 5: return "Sumergir";
-                case 6: return "Emerger";
-                default: return "Dirección " + direction;
-            }
         }
 
         public String edgeSummary() {
@@ -157,6 +142,74 @@ public final class RomMapNavigation {
         }
     }
 
+    // Public FireRed schema: pret/pokefirered include/constants/global.h.
+    private static String directionName(int direction) {
+        switch (direction) {
+            case 1: return "Sur";
+            case 2: return "Norte";
+            case 3: return "Oeste";
+            case 4: return "Este";
+            case 5: return "Sumergir";
+            case 6: return "Emerger";
+            default: return "Dirección " + direction;
+        }
+    }
+
+    public enum ConnectionGeometry { LATERAL_OVERLAP, NO_LATERAL_OVERLAP, NON_LATERAL, DESTINATION_UNVERIFIED }
+
+    /** One literal, zero-based row in the opened map's connection table. Not a routing decision. */
+    public static final class ConnectionReference {
+        public final int slot, group, map, direction, displacement;
+        public final ConnectionGeometry geometry;
+        private final Connection edge;
+
+        private ConnectionReference(int slot, FireRedMapCatalog.Link raw, Connection edge) {
+            this.slot = slot;
+            group = raw.group;
+            map = raw.map;
+            direction = raw.direction;
+            displacement = raw.offset;
+            this.edge = edge;
+            geometry = edge == null ? ConnectionGeometry.DESTINATION_UNVERIFIED
+                    : direction > 4 ? ConnectionGeometry.NON_LATERAL
+                    : edge.sourceBorder() == null ? ConnectionGeometry.NO_LATERAL_OVERLAP
+                    : ConnectionGeometry.LATERAL_OVERLAP;
+        }
+
+        public TileRectangle sourceBorder() { return edge == null ? null : edge.sourceBorder(); }
+        public TileRectangle targetBorder() { return edge == null ? null : edge.targetBorder(); }
+
+        /** Compare the origin side only. A shared interval does not establish route precedence. */
+        public TileRectangle sharedOriginWith(ConnectionReference peer) {
+            if (peer == null || peer == this || edge == null || peer.edge == null
+                    || slot == peer.slot || direction != peer.direction || edge.origin != peer.edge.origin) return null;
+            var a = sourceBorder();
+            var b = peer.sourceBorder();
+            if (a == null || b == null) return null;
+            int left = Math.max(a.left, b.left), top = Math.max(a.top, b.top);
+            int right = Math.min(a.right, b.right), bottom = Math.min(a.bottom, b.bottom);
+            if (left > right || top > bottom) return null;
+            return TileRectangle.inside(edge.source.width, edge.source.height, left, top, right, bottom);
+        }
+
+        public String label() {
+            String recorded = "Fila " + slot + " → Mapa " + group + " · " + map + " · "
+                    + directionName(direction) + " · Desplazamiento " + displacement;
+            return recorded + "\n" + (edge == null ? "Destino no confirmado en este catálogo" : edge.edgeSummary());
+        }
+    }
+
+    public List<ConnectionReference> connectionReferences() {
+        List<ConnectionReference> rows = new ArrayList<>();
+        for (int slot = 0; slot < current.links.size(); slot++) {
+            var raw = current.links.get(slot);
+            var target = catalog.get(id(raw.group, raw.map));
+            rows.add(new ConnectionReference(slot, raw, target == null || target.catalogIdentity != current.catalogIdentity
+                    ? null : new Connection(this, current, target, raw)));
+        }
+        return Collections.unmodifiableList(rows);
+    }
+
     private static final class IndexedConnection {
         final FireRedMapCatalog.Entry source;
         final FireRedMapCatalog.Link link;
@@ -188,7 +241,7 @@ public final class RomMapNavigation {
         }
 
         public String label() {
-            return source.label() + " → este mapa · " + edge.directionName()
+            return source.label() + " → este mapa · " + directionName(direction)
                     + " · Desplazamiento " + displacement + "\n" + edge.edgeSummary();
         }
     }
@@ -227,7 +280,8 @@ public final class RomMapNavigation {
         sources.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
         for (var source : sources) for (var link : source.links) {
             int key = id(link.group, link.map);
-            if (catalog.containsKey(key))
+            var target = catalog.get(key);
+            if (target != null && target.catalogIdentity == source.catalogIdentity)
                 incoming.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new IndexedConnection(source, link));
         }
         return new RomMapNavigation(Collections.unmodifiableMap(catalog), incoming, List.of(), initial, null);
@@ -366,7 +420,8 @@ public final class RomMapNavigation {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {
             var target = catalog.get(id(edge.group, edge.map));
-            if (target != null) results.add(new Connection(this, current, target, edge));
+            if (target != null && target.catalogIdentity == current.catalogIdentity)
+                results.add(new Connection(this, current, target, edge));
         }
         return Collections.unmodifiableList(results);
     }

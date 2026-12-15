@@ -1063,6 +1063,8 @@ public final class EditorActivity extends Activity {
             body.addView(text(line.tone.min+"–"+line.tone.max+" "+line.tone.unit+". El activador y la condición se conservan."
                     +(line.tone.sample()?" La forma de onda no cambia.":"")
                     +(line.tone.frequency()?" La vista previa muestra la frecuencia nominal codificada.":""),14));
+        else if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination())
+            body.addView(text(line.scriptOperand.label()+" · Elige un paso posterior: "+(line.scriptOperand.instruction()+1)+" a "+line.scriptOperand.destinationLimit()+".",14));
         else if(line.scriptOperand!=null)
             body.addView(text(line.scriptOperand.label()+" · Entero de −32768 a 32767. Se conservan la operación, la variable y el disparador."
                     +(line.scriptOperand.comparator()!=null?" No cambia el destino del salto.":""),14));
@@ -1233,6 +1235,7 @@ public final class EditorActivity extends Activity {
                 RomMapNavigation.Arrival landing=arrival==null?null:navigation.arrival(arrival,view);
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
+                var connectionReferences=navigation.connectionReferences();
                 var sharedTerrain=navigation.layoutPeers();
                 var incomingReferences=navigation.incomingReferences(view);
                 var incoming=new ArrayList<RomMapNavigation.IncomingWarp>();
@@ -1558,6 +1561,33 @@ public final class EditorActivity extends Activity {
                             picker.setNegativeButton("Volver",null).show();
                         });
                         body.addView(travel);
+                    }
+                    if(!connectionReferences.isEmpty()){
+                        Button report=new Button(this);
+                        report.setText("Revisar conexiones ("+connectionReferences.size()+")");
+                        report.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=connectionReferences.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Registros de conexión · Solo lectura")
+                                .setItems(labels,(picker,index)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var row=connectionReferences.get(index);
+                                    var message=new StringBuilder(labels[index]);
+                                    for(var peer:connectionReferences){
+                                        var shared=row.sharedOriginWith(peer);
+                                        if(shared==null)continue;
+                                        message.append("\nComparte borde con fila ").append(peer.slot)
+                                            .append(": (").append(shared.left).append(", ").append(shared.top)
+                                            .append(") – (").append(shared.right).append(", ").append(shared.bottom).append(")");
+                                    }
+                                    message.append("\nLa geometría no confirma qué camino toma el juego.");
+                                    clearSelection.run();
+                                    canvas.setRomAreaPreview(row.sourceBorder());
+                                    detail.setText(message.toString());
+                                    area.smoothScrollTo(0,0);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(report);
                     }
                     if(!incomingConnections.isEmpty()){
                         origins.setOnClickListener(v->{

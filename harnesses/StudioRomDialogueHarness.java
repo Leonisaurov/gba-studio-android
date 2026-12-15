@@ -1008,8 +1008,8 @@ public final class StudioRomDialogueHarness {
         byte[] original=new GbaRomExporter().exportProject(project);
         var base=Files.write(work.resolve("script-origin.gba"),original);
         var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
-        var rows=source.lines().stream().filter(line->line.scriptOperand!=null).toList();
-        require(rows.size()==5&&rows.stream().allMatch(line->line.event==1),"all scalar operations, unrelated branching script hidden");
+        var rows=source.lines().stream().filter(line->line.scriptOperand!=null&&line.event==1).toList();
+        require(rows.size()==5&&rows.stream().allMatch(line->line.event==1),"all scalar operations in the selected script");
         var addition=rows.get(1);
         var divisor=rows.get(4);
         var draft=source.draft();
@@ -1037,7 +1037,7 @@ public final class StudioRomDialogueHarness {
         for(int offset:new int[]{row+2,row+8,payload+8,payload+1,payload+38,payload+40}){
             byte[] mutated=original.clone();mutated[offset]=(byte)(offset==payload+8?99:offset==row+2?3:offset==row+8?127:offset==payload+38?0:1);
             Files.write(guard,mutated);
-            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream().noneMatch(line->line.scriptOperand!=null),
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream().noneMatch(line->line.scriptOperand!=null&&line.event==1),
                     "unknown opcode, auxiliary byte, zero divisor, button, count or trailing payload hides entire script");
         }
         Files.delete(guard);
@@ -1110,7 +1110,53 @@ public final class StudioRomDialogueHarness {
         }
         System.out.println("STUDIO_AUTHORED_SCRIPT_COMPARISON_THRESHOLDS_PACKED_WIDE_EXACT_BPS_OK");
     }
+    private static void scriptDestination(Path work)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Destino directo");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                "set estado -3\njump final\nset estado 3\nlabel final\nadd estado 0"));
+        for(int i=0;i<2;i++){
+            var target=new GameScene("branch-"+i,"Destino",i==0?"#FF0000":"#00FF00");
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"estado",i==0?-3:3);
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project), exact=original.clone();
+        var base=Files.write(work.resolve("branch-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var line=source.lines().stream().filter(row->row.scriptOperand!=null&&row.scriptOperand.jumpDestination()).findFirst().orElseThrow();
+        require(line.scriptOperand.instruction()==2&&line.original.equals("4")&&line.scriptOperand.destinationLimit()==4,
+                "typed one-based step and exact instruction count");
+        var draft=source.draft();
+        for(String invalid:new String[]{"-1","1","2","4","5","32768","3e0"})
+            refuse(()->draft.plan(line,invalid),"cannot target a previous, current, absent or unchanged step");
+        int instruction=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+16+8;
+        var guard=work.resolve("direct-guard.gba");
+        for(int[] mutation:new int[][]{{1,0},{1,1},{1,4},{2,1},{6,1}}){
+            byte[] changed=original.clone();changed[instruction+mutation[0]]=(byte)mutation[1];
+            Files.write(guard,changed);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream().noneMatch(row->row.scriptOperand!=null),
+                    "invalid destination or noncanonical reserved bytes hide entire script");
+        }
+        Files.delete(guard);
+        var patch=work.resolve("branch.bps");var output=work.resolve("branch-patched.gba");
+        draft.add(draft.plan(line,"3"));
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        exact[instruction+1]=2;
+        require(Arrays.equals(exact,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "changes one destination byte and preserves exact base");
+        require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream().anyMatch(
+                row->row.scriptOperand!=null&&row.scriptOperand.jumpDestination()&&row.original.equals("3")),
+                "patched destination reopens");
+        System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
+    }
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("script-destination-native")){scriptDestination(Path.of(args[0]));return;}
+        if(args.length==1)scriptDestination(Path.of(args[0]).resolve("direct-jump"));
         if(args.length==1||args[1].equals("script-comparison-native"))scriptComparisons(Path.of(args[0]),args.length>1);
         if(args.length>1&&args[1].equals("script-comparison-native"))return;
         if(args.length==1||args[1].equals("script-native"))scriptOperands(Path.of(args[0]),args.length>1);

@@ -188,6 +188,58 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_DIRECTED_NAVIGATION_VALID_IDS_BACK_AND_HISTORY_LIMIT_OK");
     }
 
+    private static void connectionReferences(File path)throws IOException{
+        var bytes=fixture().putInt(LINKS,6).putInt(LINKS+4,pointer(0x660));
+        int[] directions={1,1,2,1,5,1};
+        int[] offsets={-1,1,1,Integer.MIN_VALUE,Integer.MAX_VALUE,3};
+        for(int i=0;i<directions.length;i++){
+            int row=0x660+i*12;
+            bytes.put(row,(byte)directions[i]).putInt(row+4,offsets[i]).put(row+8,(byte)1);
+        }
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(1));
+        var rows=nav.connectionReferences();
+        check(rows.size()==6&&rows.get(0).slot==0&&rows.get(5).slot==5
+                &&rows.stream().allMatch(r->r.group==1&&r.map==0),"keep recorded order and literal destination");
+        var a=rows.get(0);
+        var b=rows.get(1);
+        check(a.geometry==RomMapNavigation.ConnectionGeometry.LATERAL_OVERLAP
+                &&a.sourceBorder().left==0&&a.sourceBorder().right==2&&a.sourceBorder().top==8
+                &&a.targetBorder().left==1&&a.targetBorder().right==3&&a.targetBorder().top==0,
+                "south offset projects to exact opposite map border");
+        var shared=a.sharedOriginWith(b);
+        check(shared.left==1&&shared.right==2&&shared.top==8&&shared.bottom==8,
+                "overlap isolates only shared source cells");
+        check(a.sharedOriginWith(rows.get(2))==null&&a.sharedOriginWith(rows.get(5))==null
+                &&a.sharedOriginWith(rows.get(3))==null&&a.sharedOriginWith(rows.get(4))==null
+                &&a.sharedOriginWith(a)==null&&a.sharedOriginWith(nav.connectionReferences().get(0))==null,
+                "other directions, adjacent or empty intervals and same row never overlap");
+        check(rows.get(3).geometry==RomMapNavigation.ConnectionGeometry.NO_LATERAL_OVERLAP
+                &&rows.get(3).sourceBorder()==null&&rows.get(3).targetBorder()==null
+                &&rows.get(3).label().contains("Sin solape de bordes"),
+                "extreme offset is visible without manufacturing positions");
+        check(rows.get(4).geometry==RomMapNavigation.ConnectionGeometry.NON_LATERAL
+                &&rows.get(4).sourceBorder()==null&&rows.get(4).targetBorder()==null
+                &&rows.get(4).label().contains("Sumergir")&&rows.get(4).label().contains("Sin borde lateral"),
+                "dive is distinct from a disjoint lateral record");
+        var missing=RomMapNavigation.start(maps.subList(0,2),maps.get(1));
+        check(missing.connections().isEmpty()&&missing.connectionReferences().size()==6
+                &&missing.connectionReferences().stream().allMatch(r->
+                    r.geometry==RomMapNavigation.ConnectionGeometry.DESTINATION_UNVERIFIED
+                    &&r.sourceBorder()==null&&r.targetBorder()==null&&r.label().contains("Mapa 1 · 0")),
+                "omitted targets remain in report, without underlying traversal or geometry");
+        var reindexed=read(path,bytes);
+        var mixed=RomMapNavigation.start(List.of(maps.get(1),reindexed.get(2)),maps.get(1));
+        check(mixed.connections().isEmpty()&&mixed.connectionReferences().stream().allMatch(r->r.sourceBorder()==null)
+                &&RomMapNavigation.start(List.of(maps.get(1),reindexed.get(2)),reindexed.get(2)).incomingConnections().isEmpty(),
+                "foreign catalog with identical numeric ID and dimensions does not supply geometry or route");
+        check(a.sharedOriginWith(RomMapNavigation.start(maps,maps.get(1)).connectionReferences().get(1))==null,
+                "do not compare report rows from stale navigation visits");
+        try { rows.clear(); throw new AssertionError("mutable connection report"); }
+        catch (UnsupportedOperationException expected) {}
+        System.out.println("STUDIO_CONNECTION_AUDIT_ROWS_GEOMETRY_OVERLAP_AND_SNAPSHOT_OK");
+    }
+
     private static void incomingConnections(File path) throws IOException {
         var b = fixture().putInt(ROW+4,-2);
         // Lower-ID origin, two records in original order; a third edge goes elsewhere.
@@ -763,6 +815,7 @@ public final class FireRedMapCatalogHarness {
             eventStorage(p);
             navigation(p);
             incomingConnections(p);
+            connectionReferences(p);
             edgeGeometry(p);
             connectionBorders(p);
             returnGeometry(p);
