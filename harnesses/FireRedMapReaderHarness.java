@@ -422,6 +422,33 @@ public final class FireRedMapReaderHarness {
         System.out.println("STUDIO_SYNTHETIC_OBJECT_SCRIPT_REFERENCE_CLASSES_AND_CROSS_KIND_OK");
     }
 
+    private static void elevationDiagnostics(File f) throws IOException {
+        Fixture x = new Fixture(true, 12, 9);
+        // Ordinary object 2,1 is unequal; warp 3,4 is equal. Move the unsigned
+        // coordinate record to undefined terrain, and move the clone in bounds.
+        x.rom[x.warp + 4] = 4;
+        half(x.rom, x.coord, 0); half(x.rom, x.coord + 2, 0);
+        half(x.rom, x.object + 28, 2); half(x.rom, x.object + 30, 1);
+        Files.write(f.toPath(), x.rom);
+        var view = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic elevations");
+        var report = new RomMapEventInspector(view);
+        var objects = report.details(2, 1);
+        expect(objects.size() == 2 && objects.get(0).contains("Altura 3 · Terreno 1 (distinto)")
+                && objects.get(1).contains("Altura no indicada") && !objects.get(1).contains("Terreno "),
+                "stacked object rows preserve raw difference and opaque clone");
+        expect(report.details(3, 4).get(0).contains("Altura 4 · Terreno 4 (igual)"),
+                "equal terrain/event bytes reported as equality only");
+        var unknown = report.details(0, 0).get(0);
+        expect(unknown.contains("Altura 1") && unknown.contains("Terreno sin definir")
+                && !unknown.contains("(distinto)"), "undefined terrain does not create numeric difference");
+        expect(report.describeFootprint(3, 4, 2, 1).contains("1 iguales · 1 distintas · 1 sin dato"),
+                "reversed selection counts individual records but excludes external tiles");
+        expect(!report.describeFootprint(0, 0, 0, 0).contains("Altura registrada vs. terreno"),
+                "unsupported position is reported separately, not as equal or distinct");
+        expect(java.util.Arrays.equals(Files.readAllBytes(f.toPath()), x.rom), "height inspection is read-only");
+        System.out.println("STUDIO_SYNTHETIC_EVENT_HEIGHT_VS_TERRAIN_READONLY_OK");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
@@ -429,6 +456,7 @@ public final class FireRedMapReaderHarness {
         try {
             coordinateScriptReferences(file);
             objectScriptReferences(file);
+            elevationDiagnostics(file);
             Fixture shapeA = new Fixture(false, 12, 9);
             Fixture shapeB = new Fixture(true, 16, 16);
             positive(file, shapeA);

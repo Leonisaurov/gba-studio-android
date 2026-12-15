@@ -34,7 +34,7 @@ public final class RomMapEventIndexHarness {
         check(inspector.marker(0, 0).equals("·"));
         check(inspector.cellLabel(1, 2).equals("Casilla 1, 2 · 2 eventos\n11 usos en este mapa · Primer uso 0, 0"));
         check(inspector.cellLabel(3, 1).contains("Terreno sin definir"));
-        check(inspector.details(1, 2).equals(List.of("Acceso · Altura 1", "Disparador · Altura 2")));
+        check(inspector.details(1, 2).equals(List.of("Acceso · Altura 1 · Terreno 1 (igual)", "Disparador · Altura 2 · Terreno 1 (distinto)")));
         check(inspector.details(3, 1).equals(List.of(
                 "Evento de fondo · Altura no indicada · Terreno sin definir")));
         check(inspector.details(0, 0).isEmpty());
@@ -46,8 +46,8 @@ public final class RomMapEventIndexHarness {
         var access = inspector.placed(WARP);
         check(access.size() == 1);
         check(access.get(0).x == 1 && access.get(0).y == 2);
-        check(access.get(0).label.equals("Acceso · 1, 2 · Altura 1"));
-        check(inspector.placed(COORDINATE).get(0).label.equals("Disparador · 1, 2 · Altura 2"));
+        check(access.get(0).label.equals("Acceso · 1, 2 · Altura 1 · Terreno 1 (igual)"));
+        check(inspector.placed(COORDINATE).get(0).label.equals("Disparador · 1, 2 · Altura 2 · Terreno 1 (distinto)"));
         check(inspector.placed(BACKGROUND).isEmpty() && inspector.placed(OBJECT).isEmpty());
         immutable(access);
         System.out.println("STUDIO_MAP_EVENT_PICKER_FILTERS_UNRESOLVED_AND_KEEPS_STACKS_OK");
@@ -73,14 +73,14 @@ public final class RomMapEventIndexHarness {
         var inspector = new RomMapEventInspector(new RomMapView("Metadata fixture", 1, 1, null,
                 List.of(new RomMapView.Cell(0, 0, 0x1001)), List.of(warp, trigger, npc, secondWarp, incomplete)));
         check(inspector.details(0, 0).equals(List.of(
-                "Acceso · Altura 1 · Destino registrado 4/2 #0",
-                "Disparador · Altura 2 · Activador 9",
-                "Objeto · Altura 3 · ID 7 · Gráfico registrado 2",
-                "Acceso · Altura 4 · Destino registrado 3/5 #2")));
+                "Acceso · Altura 1 · Terreno 1 (igual) · Destino registrado 4/2 #0",
+                "Disparador · Altura 2 · Terreno 1 (distinto) · Activador 9",
+                "Objeto · Altura 3 · Terreno 1 (distinto) · ID 7 · Gráfico registrado 2",
+                "Acceso · Altura 4 · Terreno 1 (distinto) · Destino registrado 3/5 #2")));
         var access = inspector.placed(WARP);
         check(access.size() == 2);
-        check(access.get(0).label.equals("Acceso · 0, 0 · Altura 1 · Destino registrado 4/2 #0"));
-        check(access.get(1).label.equals("Acceso · 0, 0 · Altura 4 · Destino registrado 3/5 #2"));
+        check(access.get(0).label.equals("Acceso · 0, 0 · Altura 1 · Terreno 1 (igual) · Destino registrado 4/2 #0"));
+        check(access.get(1).label.equals("Acceso · 0, 0 · Altura 4 · Terreno 1 (distinto) · Destino registrado 3/5 #2"));
         check(inspector.unresolved().equals(List.of("Acceso · 1, 0 · Altura 1 · Ubicación contradictoria")));
         System.out.println("STUDIO_MAP_EVENT_METADATA_CONSERVATIVE_LABELS_OK");
     }
@@ -117,7 +117,8 @@ public final class RomMapEventIndexHarness {
         var inspector = new RomMapEventInspector(map);
         check(inspector.describeFootprint(1, 1, 3, 2).equals(
                 "Registros estáticos en la selección: 4 confirmados en 2 casillas · 1 casilla con varios eventos\n"
-                        + "Sin confirmar en la selección: 2 · Fuera del mapa: 2"));
+                        + "Sin confirmar en la selección: 2 · Fuera del mapa: 2\n"
+                        + "Altura registrada vs. terreno: 1 iguales · 3 distintas · 0 sin dato (solo comparación numérica)"));
         try { index.footprint(0, 0, 4, 2); throw new AssertionError("accepted an invalid corner"); }
         catch (IndexOutOfBoundsException expected) {}
         immutable(area.confirmed); immutable(area.unresolvedInSelection); immutable(area.outsideLayout);
@@ -165,10 +166,10 @@ public final class RomMapEventIndexHarness {
         check(selection.capture(1,1));
         var rows = selection.confirmedRows();
         check(rows.size()==4);
-        check(rows.get(0).label.equals("Acceso · 1, 1 · Altura 2")
-                && rows.get(1).label.equals("Disparador · 1, 1 · Altura 5")
+        check(rows.get(0).label.equals("Acceso · 1, 1 · Altura 2 · Terreno 1 (distinto)")
+                && rows.get(1).label.equals("Disparador · 1, 1 · Altura 5 · Terreno 1 (distinto)")
                 && rows.get(2).label.equals(rows.get(0).label)
-                && rows.get(3).label.equals("Objeto · 2, 2 · Altura 4"));
+                && rows.get(3).label.equals("Objeto · 2, 2 · Altura 4 · Terreno 1 (distinto)"));
         check(rows.get(0)!=rows.get(2) && rows.get(0).x==1 && rows.get(0).y==1);
         immutable(rows);
         var earlier = selection.preview();

@@ -105,6 +105,14 @@ base y la verde con el BPS; SELECT no cambia la escena. El arnés JVM
 verifica el cambio de un byte, su composición con la edición de otro
 operando y rechazo de destinos y campos inválidos.
 
+`run-studio-movement-native.sh script-move` prueba el desplazamiento
+relativo `move` dentro de un script propio, distinto del evento de
+movimiento. Los dos ejes usan bytes con signo (−128–127); la edición
+mantiene el objeto, la condición y el disparador. El arnés JVM verifica
+los límites y rechaza instrucciones no reconocidas y objetos inválidos.
+En mGBA, la decoración de 8×8 aparece en (64,44) en la base y en (88,8)
+con el parche, sin cambios fuera de los rectángulos esperados.
+
 ### Authored music playback in BPS
 
 `run-studio-music-playback-pcm.sh` uses the same pinned mGBA build and variables

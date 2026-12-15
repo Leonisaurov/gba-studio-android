@@ -1143,6 +1143,8 @@ public final class EditorActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
         if(line.musicLimit>0)
             body.addView(text("Ejemplo: 120|C4:1,R:1,G4:2. R es silencio. Hasta "+line.musicLimit+" notas; el canal y la repetición no cambian.",14));
+        else if(line.scriptOperand!=null&&line.scriptOperand.relativeMovement())
+            body.addView(text(line.scriptOperand.label()+" · Escribe X, Y de −128 a 127 píxeles por eje. El objeto no cambia.",14));
         else if(line.movement!=null)            body.addView(text("Desplazamiento X, Y (píxeles). Los negativos mueven a izquierda o arriba. El motor aplica sus límites de movimiento normales.",14));
         else if(line.tone!=null)
             body.addView(text(line.tone.min+"–"+line.tone.max+" "+line.tone.unit+". El activador y la condición se conservan."

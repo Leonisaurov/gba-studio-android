@@ -69,14 +69,29 @@ public final class RomMapEventInspector {
         return format(index.at(x, y), false);
     }
 
+    private Integer terrainElevation(RomMapEventIndex.Entry entry) {
+        if (entry.location != RomMapEventIndex.Location.DEFINED_CELL) return null;
+        return map.cell(entry.overlay.x, entry.overlay.y).elevation;
+    }
+
     /** Summary for inspecting a proposed selection, not an edit verdict. */
     public String describeFootprint(int ax, int ay, int bx, int by) {
         var area = index.footprint(ax, ay, bx, by);
+        int equal = 0, different = 0, missing = 0;
+        for (var entry : area.confirmed) {
+            if (entry.overlay.elevation == null) missing++;
+            else if (entry.overlay.elevation.equals(terrainElevation(entry))) equal++;
+            else different++;
+        }
+        int comparable = equal + different;
+        String heights = comparable + missing == 0 ? "" :
+                "\nAltura registrada vs. terreno: " + equal + " iguales · " + different
+                + " distintas · " + missing + " sin dato (solo comparación numérica)";
         return "Registros estáticos en la selección: " + area.confirmed.size() + " confirmados en "
                 + area.confirmedCells + " casillas"
                 + (area.stackedCells == 0 ? "" : " · " + area.stackedCells + (area.stackedCells == 1 ? " casilla con varios eventos" : " casillas con varios eventos"))
                 + "\nSin confirmar en la selección: " + area.unresolvedInSelection.size()
-                + " · Fuera del mapa: " + area.outsideLayout.size();
+                + " · Fuera del mapa: " + area.outsideLayout.size() + heights;
     }
 
     /** Do not identify a stacked arrival by coordinates or reuse it on a reopened view. */
@@ -256,6 +271,9 @@ public final class RomMapEventInspector {
         RomMapView.Overlay o = entry.overlay;
         String where = includeCoordinates ? " · " + o.x + ", " + o.y : "";
         String elevation = o.elevation == null ? " · Altura no indicada" : " · Altura " + o.elevation;
+        Integer terrain = terrainElevation(entry);
+        if (terrain != null && o.elevation != null)
+            elevation += " · Terreno " + terrain + (terrain.equals(o.elevation) ? " (igual)" : " (distinto)");
         String status;
         switch (entry.location) {
             case DEFINED_CELL: status = ""; break;
