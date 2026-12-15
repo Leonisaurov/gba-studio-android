@@ -194,12 +194,14 @@ public final class StudioRomDialogue {
             this(instruction,operation,key,targetStep,comparator,0);
         }
         public boolean jumpDestination(){return destinationLimit>0;}
+        public boolean sceneDestination(){return operation==GameScriptCompiler.Op.SCENE;}
         public boolean flagState(){return operation==GameScriptCompiler.Op.FLAG;}
         public int firstDestination(){
             return operation==GameScriptCompiler.Op.JUMP||operation==GameScriptCompiler.Op.JUMP_IF
                     ?instruction+1:Math.max(instruction+1,33);
         }
         public String label(){
+            if(sceneDestination())return "Script · Paso "+instruction+" · Destino de escena";
             if(item!=null)return "Script · Paso "+instruction+" · Entregar "+item;
             if(jumpDestination())return "Script · Paso "+instruction+" · "
                     +(comparator==null?"Salto directo":"Destino del salto condicional");
@@ -228,11 +230,15 @@ public final class StudioRomDialogue {
         return text.isBlank()||!text.equals(text.strip())?null:text;
     }
 
-    private static ScriptOperand inspectScriptOperand(byte[] rom,int cursor,int instruction,int size,int names,int tail){
+    private static ScriptOperand inspectScriptOperand(byte[] rom,int cursor,int instruction,int size,int names,int tail,int sceneCount){
         int opcode=rom[cursor]&255, aux=rom[cursor+1]&255, variable=u32(rom,cursor+2);
         if(opcode==GameScriptCompiler.Op.JUMP.id){
             if(variable!=0||u16(rom,cursor+6)!=0||aux<=instruction||aux>=size)return null;
             return new ScriptOperand(instruction+1,GameScriptCompiler.Op.JUMP,0,aux+1,null,size);
+        }
+        if(opcode==GameScriptCompiler.Op.SCENE.id){
+            if(variable!=0||u16(rom,cursor+6)!=0||aux>=sceneCount)return null;
+            return new ScriptOperand(instruction+1,GameScriptCompiler.Op.SCENE,0,aux+1,null);
         }
         if(variable==0||variable==EMPTY_KEY)return null;
         if(opcode==GameScriptCompiler.Op.FLAG.id){
@@ -458,9 +464,20 @@ public final class StudioRomDialogue {
                     int verified=0, names=start+size*8;
                     for(int i=0;i<size;i++){
                         int cursor=start+8*i;
-                        var operand=inspectScriptOperand(rom,cursor,i,size,names,tail);
+                        var operand=inspectScriptOperand(rom,cursor,i,size,names,tail,scenes);
                         if(operand==null)break;
                         if(operand.item()!=null)names+=operand.item().length()+1;
+                        if(operand.sceneDestination()){
+                            int target=operand.targetStep()-1;
+                            if(target==s||!entries.contains(target))break;
+                            verified++;
+                            var choices=new ArrayList<Integer>();
+                            for(int candidate:entries)if(candidate!=s&&candidate!=target)choices.add(candidate+1);
+                            if(!choices.isEmpty())operands.add(new Line(s,e,cursor+1,Integer.toString(target+1),triggers[trigger],3,
+                                    null,0,null,-1,null,null,null,new SceneJump(List.copyOf(choices)),0,null,false,null,
+                                    List.of(),false,operand));
+                            continue;
+                        }
                         verified++;
                         int value=operand.jumpDestination()?operand.targetStep():(short)u16(rom,cursor+6);
                         operands.add(new Line(s,e,cursor+(operand.jumpDestination()?1:6),Integer.toString(value),triggers[trigger],6,
@@ -475,7 +492,7 @@ public final class StudioRomDialogue {
                         }
                     }
                     // A partially inferred program is never editable. Only arithmetic,
-                    // canonical flag states, forward branches and verified item grants are admitted.
+                    // canonical flags, forward branches, scene transitions and verified item grants are admitted.
                     if(verified==size&&allZero(rom,names,tail))bindings.addAll(operands);
                     continue;
                 }

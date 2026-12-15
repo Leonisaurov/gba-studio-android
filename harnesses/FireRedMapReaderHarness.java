@@ -328,9 +328,34 @@ public final class FireRedMapReaderHarness {
         for (int i = 0; i < rows.length; i++) {
             int p = table + i * 16;
             half(x.rom, p, rows[i][0]); half(x.rom, p + 2, rows[i][1]); word(x.rom, p + 12, rows[i][2]);
+            half(x.rom, p + 6, i == 4 ? 0 : 0xffff);
+            half(x.rom, p + 8, 0xff00 + i);
         }
         Files.write(f.toPath(), x.rom);
         var map = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic references");
+        var triggers = RomMapTriggerIndex.read(map, null);
+        expect(triggers.size() == 2 && triggers.get(0).value() == 0 && triggers.get(1).value() == 65535,
+                "raw zero and unsigned trigger words kept in numeric order");
+        var sharedTrigger = triggers.get(1);
+        expect(sharedTrigger.mapCount() == 6
+                && sharedTrigger.rows().stream().map(RomMapTriggerIndex.Row::slot).toList()
+                   .equals(java.util.List.of(0, 1, 2, 3, 5, 6))
+                && sharedTrigger.rows().get(5).index() == 0xff06,
+                "source order and unsigned indices independent of script availability");
+        expect(!sharedTrigger.rows().get(2).canHighlight() && !sharedTrigger.rows().get(3).canHighlight(),
+                "undefined and outside coordinate cells are not highlighted");
+        var triggerCell = TileRectangle.inside(map.width, map.height, 5, 6, 5, 6);
+        var scopedTriggers = RomMapTriggerIndex.read(map, triggerCell);
+        expect(scopedTriggers.size() == 1 && scopedTriggers.get(0).mapCount() == 6
+                && scopedTriggers.get(0).rows().stream().map(RomMapTriggerIndex.Row::slot).toList()
+                   .equals(java.util.List.of(1, 5, 6)), "area retains map-wide counts and stacked source slots");
+        expect(RomMapTriggerIndex.read(map, TileRectangle.inside(map.width, map.height, 7, 7, 7, 7)).isEmpty(),
+                "no placeholder group on empty selection");
+        try {
+            scopedTriggers.get(0).rows().clear();
+            throw new AssertionError("Mutable trigger results");
+        } catch (UnsupportedOperationException expected) { checks++; }
+        System.out.println("STUDIO_SYNTHETIC_COORDINATE_TRIGGER_WORDS_SCOPED_READONLY_OK");
         var all = RomMapCoordinateScripts.read(map, null);
         expect(all.addresses.size() == 2 && all.absent == 1 && all.outsideRom == 1 && all.unclassified == 0,
                 "classifications do not group zero and outside-ROM addresses");

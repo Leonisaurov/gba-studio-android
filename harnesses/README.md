@@ -97,6 +97,14 @@ las entregas. En mGBA, el inventario muestra `POCION X2` frente a
 entregas en un solo BPS, deshacer y los casos de rechazo, sin tocar
 etiquetas, condición ni ROM base.
 
+`run-studio-movement-native.sh script-scene` prueba cambiar el destino de
+`scene` dentro de un script propio, distinto de un salto entre
+instrucciones o de un evento de cambio de escena. Solo ofrece destinos con
+personaje inicial y posición válidos. B abre la escena roja con la ROM
+base y la verde con el BPS; SELECT no cambia la escena. El arnés JVM
+verifica el cambio de un byte, su composición con la edición de otro
+operando y rechazo de destinos y campos inválidos.
+
 ### Authored music playback in BPS
 
 `run-studio-music-playback-pcm.sh` uses the same pinned mGBA build and variables

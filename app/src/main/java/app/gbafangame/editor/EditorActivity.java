@@ -866,7 +866,7 @@ public final class EditorActivity extends Activity {
         String[] labels=scenes.stream().map(n->terrain.scenes().get(n-1).label()
                 +(n.toString().equals(line.original)?" · Original":"")).toArray(String[]::new);
         Runnable back=()->showStudioDialogues(terrain,source,draft);
-        var menu=new AlertDialog.Builder(this).setTitle("Destino del evento")
+        var menu=new AlertDialog.Builder(this).setTitle(line.scriptOperand!=null?"Destino del script":"Destino del evento")
                 .setSingleChoiceItems(labels,scenes.indexOf(Integer.parseInt(draft.text(line))),(picker,i)->{
                     if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
                     try{
@@ -1517,6 +1517,46 @@ public final class EditorActivity extends Activity {
                             report.show();
                         });
                         body.addView(scriptReferences);
+                    }
+                    if(view.entry.coordinateEvents>0){
+                        Button triggers=new Button(this);
+                        triggers.setText("Activadores de coordenadas");
+                        triggers.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            var captured=selection.complete()?selection.preview():null;
+                            java.util.function.BooleanSupplier isCurrent=()->!closed&&!busy&&base==original
+                                &&mapDialog.isShowing()&&(selection.complete()?selection.preview():null)==captured;
+                            var groups=studio.gba.core.RomMapTriggerIndex.read(view.structure,captured);
+                            var report=new AlertDialog.Builder(this).setTitle(captured==null
+                                ?"Activadores del mapa · Solo lectura":"Activadores del área · Solo lectura")
+                                .setNegativeButton("Volver al mapa",null);
+                            if(groups.isEmpty())report.setMessage("No hay registros de coordenadas en esta vista.");
+                            else report.setItems(groups.stream().map(g->g.label()).toArray(String[]::new),(d,i)->{
+                                if(!isCurrent.getAsBoolean())return;
+                                var group=groups.get(i);
+                                new AlertDialog.Builder(this).setTitle(group.label())
+                                    .setItems(group.rows().stream().map(r->r.label()).toArray(String[]::new),(list,pos)->{
+                                        if(!isCurrent.getAsBoolean())return;
+                                        var row=group.rows().get(pos);
+                                        if(!row.canHighlight()){
+                                            new AlertDialog.Builder(this).setTitle("Casilla sin confirmar")
+                                                .setMessage(row.label()).setPositiveButton("Volver al mapa",null).show();
+                                            return;
+                                        }
+                                        if(canvas.outlineRomCell(row.x(),row.y())){
+                                            detail.setText(group.label()+"\n"+row.label());
+                                            area.smoothScrollTo(0,0);
+                                        }
+                                    }).setNegativeButton("Volver al mapa",null).show();
+                            }).setNeutralButton("Alcance",(d,i)->{
+                                if(!isCurrent.getAsBoolean())return;
+                                new AlertDialog.Builder(this).setTitle("Alcance del informe")
+                                    .setMessage("Activador e índice son valores registrados; no confirman cuándo se activa el evento.")
+                                    .setPositiveButton("Volver",null).show();
+                            });
+                            report.show();
+                        });
+                        body.addView(triggers);
                     }
                     body.addView(areaEvents);
                     body.addView(areaTerrain);

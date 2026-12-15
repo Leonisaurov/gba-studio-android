@@ -985,6 +985,69 @@ public final class StudioRomDialogueHarness {
         Files.delete(base);Files.delete(patch);Files.delete(output);
         System.out.println("STUDIO_AUTHORED_SAMPLE_RATE_DURATION_EXACT_BPS_WAVEFORM_AND_GUARDS_OK");
     }
+    private static void scriptSceneDestination(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Destino propio");
+        var scene=project.getStartScene();
+        var oldScene=new GameScene("old","Original","#FF0000");
+        var newScene=new GameScene("new","Alternativa","#00FF00");
+        var noHero=new GameScene("empty","No utilizable","#0000FF");
+        var blocked=new GameScene("blocked","Bloqueada","#000000");
+        project.getScenes().addAll(java.util.List.of(oldScene,newScene,noHero,blocked));
+        for(var target:java.util.List.of(oldScene,newScene,blocked))
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+        var solid=GameTile.create("Muro");solid.setSolid(true);project.getTiles().add(solid);
+        blocked.setTileAt(4,4,1);
+        var script=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                "set estado 8\nscene old\nset estado 11");
+        script.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(script);
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("jump-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(row->row.scriptOperand!=null).toList();
+        require(rows.size()==3&&rows.get(1).sceneJump()&&rows.get(1).scriptOperand.sceneDestination()
+                &&rows.get(1).original.equals("2"),"canonical script scene target and adjacent operands appear");
+        var line=rows.get(1);var draft=source.draft();
+        require(draft.sceneChoices(line).equals(java.util.List.of(2,3)),"original and only one viable alternative");
+        for(String bad:new String[]{"0","1","2","4","5","6","3x","-3"})
+            refuse(()->draft.plan(line,bad),"refuse unchanged, same-scene, malformed and nonviable destinations");
+        draft.add(draft.plan(line,"3"));
+        draft.add(draft.plan(rows.get(0),"9"));
+        var paired=draft.snapshot();
+        draft.undo();
+        require(draft.sceneChoices(line).equals(java.util.List.of(2,3))&&draft.text(line).equals("3")
+                &&draft.text(rows.get(0)).equals("8"),"undo adjacent arithmetic preserves scene choice");
+        var patch=work.resolve("jump.bps");var patched=work.resolve("jump-patched.gba");
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),patched.toFile());
+        int start=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+18;
+        byte[] exact=original.clone();exact[start+9]=2;
+        require(Arrays.equals(exact,Files.readAllBytes(patched))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "one destination byte changes, preserving trigger, condition, opcodes and base");
+        var replay=StudioRomTerrain.open(patched.toFile()).inspectDialogues().lines();
+        require(replay.stream().anyMatch(row->row.sceneJump()&&row.scriptOperand!=null&&row.original.equals("3")),
+                "patched destination reopens");
+        var pair=work.resolve("both.bps");var both=work.resolve("both.gba");
+        paired.export(pair.toFile());BpsPatch.apply(base.toFile(),pair.toFile(),both.toFile());
+        exact[start+6]=9;
+        require(Arrays.equals(exact,Files.readAllBytes(both)),"adjacent arithmetic and destination combine");
+        var guard=work.resolve("guard.gba");
+        for(int target:new int[]{0,3,4,255}){
+            byte[] bad=original.clone();bad[start+9]=(byte)target;Files.write(guard,bad);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(row->row.event==0&&row.scriptOperand!=null),"bad original destination refuses entire script");
+        }
+        for(int at:new int[]{start+10,start+14,start+16,start+24}){
+            byte[] bad=original.clone();bad[at]=99;Files.write(guard,bad);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(row->row.event==0&&row.scriptOperand!=null),"reserved bytes, opaque instructions or footer refuse script");
+        }
+        for(var file:java.util.List.of(guard,pair,both))Files.delete(file);
+        if(!nativeWitness)for(var file:java.util.List.of(base,patch,patched))Files.delete(file);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_SCENE_TARGET_EXACT_ONE_BYTE_BPS_AND_GUARDS_OK");
+    }
+
     private static void scriptGiveAmount(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Entregas propias");
@@ -1416,6 +1479,8 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("script-scene-native")){scriptSceneDestination(Path.of(args[0]),true);return;}
+        if(args.length==1)scriptSceneDestination(Path.of(args[0]).resolve("script-scene"),false);
         if(args.length>1&&args[1].equals("script-give-native")){scriptGiveAmount(Path.of(args[0]),true);return;}
         if(args.length==1)scriptGiveAmount(Path.of(args[0]).resolve("script-give"),false);
         if(args.length>1&&args[1].equals("script-flag-native")){scriptFlagState(Path.of(args[0]),true);return;}
