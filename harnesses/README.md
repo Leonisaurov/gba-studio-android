@@ -82,6 +82,12 @@ del comparador, sin tocar el umbral, destino ni variable. En JVM se
 verifican los seis operadores compactos y amplios, la composición de
 operador/umbral con destino en ambos órdenes y restauración/deshacer.
 
+`run-studio-movement-native.sh script-flag` prueba cambiar de Apagada a
+Encendida en una instrucción `flag` de un script propio. En mGBA, B y SELECT
+abren la escena roja con la ROM base y la verde con el BPS. El arnés JVM
+comprueba el BPS de un byte también en sentido inverso, deshacer y rechazo de
+scripts no canónicos, sin modificar la ROM base. No edita scripts de otras ROMs.
+
 ### Authored music playback in BPS
 
 `run-studio-music-playback-pcm.sh` uses the same pinned mGBA build and variables

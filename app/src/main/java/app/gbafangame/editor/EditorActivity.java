@@ -1087,6 +1087,23 @@ public final class EditorActivity extends Activity {
         dialog.show();
     }
 
+    private void chooseStudioScriptFlag(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var dialog=new AlertDialog.Builder(this).setTitle("Estado de la bandera en el script")
+                .setSingleChoiceItems(new String[]{"Apagada","Encendida"},Integer.parseInt(draft.text(line)),(picker,i)->{
+                    if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                    try{
+                        String value=Integer.toString(i);
+                        if(value.equals(line.original))draft.restore(line);
+                        else if(!value.equals(draft.text(line)))draft.add(draft.plan(line,value));
+                        picker.dismiss();back.run();
+                    }catch(IOException denied){status.setText(denied.getMessage());}
+                }).setNegativeButton("Volver",(d,i)->back.run()).create();
+        dialog.setOnCancelListener(d->back.run());
+        dialog.show();
+    }
+
     private void chooseStudioMovementTarget(StudioRomTerrain terrain,StudioRomDialogue source,
             StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         var objects=line.moveObjects;
@@ -1112,6 +1129,7 @@ public final class EditorActivity extends Activity {
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
+        if(line.scriptOperand!=null&&line.scriptOperand.flagState()){chooseStudioScriptFlag(terrain,source,draft,line);return;}
         if(line.scriptMode()!=null){editStudioScriptMode(terrain,source,draft,line);return;}
         if(line.variableMode()!=null){editStudioVariable(terrain,source,draft,line);return;}
         if(line.musicPlayback()!=null){chooseStudioMusicPlayback(terrain,source,draft,line);return;}
@@ -1457,6 +1475,45 @@ public final class EditorActivity extends Activity {
                             report.show();
                         });
                         body.addView(graphicsReferences);
+                    }
+                    if(view.entry.coordinateEvents>0){
+                        Button scriptReferences=new Button(this);
+                        scriptReferences.setText("Referencias de script");
+                        scriptReferences.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            var captured=selection.complete()?selection.preview():null;
+                            java.util.function.BooleanSupplier isCurrent=()->!closed&&!busy&&base==original
+                                &&mapDialog.isShowing()&&(selection.complete()?selection.preview():null)==captured;
+                            var refs=studio.gba.core.RomMapCoordinateScripts.read(view.structure,captured);
+                            var report=new AlertDialog.Builder(this).setTitle(captured==null
+                                ?"Scripts del mapa · Solo lectura":"Scripts del área · Solo lectura")
+                                .setNegativeButton("Volver al mapa",null);
+                            if(refs.addresses.isEmpty())report.setMessage(refs.summary());
+                            else report.setNeutralButton("Alcance",(d,i)->{
+                                if(!isCurrent.getAsBoolean())return;
+                                new AlertDialog.Builder(this).setTitle("Alcance del informe")
+                                    .setMessage(refs.summary()).setPositiveButton("Volver",null).show();
+                            }).setItems(refs.addresses.stream().map(a->a.label()).toArray(String[]::new),(d,i)->{
+                                if(!isCurrent.getAsBoolean())return;
+                                var address=refs.addresses.get(i);
+                                new AlertDialog.Builder(this).setTitle(address.label())
+                                    .setItems(address.occurrences.stream().map(o->o.label()).toArray(String[]::new),(list,pos)->{
+                                        if(!isCurrent.getAsBoolean())return;
+                                        var row=address.occurrences.get(pos);
+                                        if(!row.canHighlight()){
+                                            new AlertDialog.Builder(this).setTitle("Casilla sin confirmar")
+                                                .setMessage(row.label()).setPositiveButton("Volver al mapa",null).show();
+                                            return;
+                                        }
+                                        if(canvas.outlineRomCell(row.x,row.y)){
+                                            detail.setText(address.label()+"\n"+row.label());
+                                            area.smoothScrollTo(0,0);
+                                        }
+                                    }).setNegativeButton("Volver al mapa",null).show();
+                            });
+                            report.show();
+                        });
+                        body.addView(scriptReferences);
                     }
                     body.addView(areaEvents);
                     body.addView(areaTerrain);

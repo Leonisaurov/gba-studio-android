@@ -315,11 +315,60 @@ public final class FireRedMapReaderHarness {
         expect(Arrays.equals(fixture.rom,Files.readAllBytes(file.toPath())),"draft never writes source");
     }
 
+    private static void coordinateScriptReferences(File f) throws IOException {
+        Fixture x = new Fixture(true, 12, 9);
+        int table = 0xc00;
+        int first = BASE + 0x13ff, second = BASE + 0x13f1;
+        int[][] rows = {
+            {4, 4, 0}, {5, 6, first}, {0, 0, first}, {33, 1, first},
+            {2, 2, second}, {5, 6, BASE + 0x1400}, {5, 6, first}
+        };
+        x.rom[x.events + 2] = (byte) rows.length;
+        word(x.rom, x.events + 12, BASE + table);
+        for (int i = 0; i < rows.length; i++) {
+            int p = table + i * 16;
+            half(x.rom, p, rows[i][0]); half(x.rom, p + 2, rows[i][1]); word(x.rom, p + 12, rows[i][2]);
+        }
+        Files.write(f.toPath(), x.rom);
+        var map = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic references");
+        var all = RomMapCoordinateScripts.read(map, null);
+        expect(all.addresses.size() == 2 && all.absent == 1 && all.outsideRom == 1 && all.unclassified == 0,
+                "classifications do not group zero and outside-ROM addresses");
+        expect(all.addresses.get(0).value == second && all.addresses.get(1).value == first,
+                "literal unsigned address order, with no alignment inference");
+        var shared = all.addresses.get(1);
+        expect(shared.mapCount == 4 && shared.occurrences.size() == 4
+                && shared.occurrences.stream().map(r -> r.slot).toList().equals(java.util.List.of(1, 2, 3, 6)),
+                "one address retains original source order including stacked rows");
+        expect(shared.occurrences.get(0).canHighlight()
+                && shared.occurrences.get(1).location == RomMapEventIndex.Location.UNDEFINED_CELL
+                && !shared.occurrences.get(1).canHighlight()
+                && shared.occurrences.get(2).location == RomMapEventIndex.Location.OUTSIDE_LAYOUT
+                && !shared.occurrences.get(2).canHighlight(), "pointer range never confirms recorded location");
+        var cell = TileRectangle.inside(map.width, map.height, 5, 6, 5, 6);
+        var scoped = RomMapCoordinateScripts.read(map, cell);
+        expect(scoped.addresses.size() == 1 && scoped.absent == 0 && scoped.outsideRom == 1
+                && scoped.addresses.get(0).mapCount == 4
+                && scoped.addresses.get(0).occurrences.stream().map(r -> r.slot).toList().equals(java.util.List.of(1, 6)),
+                "area scopes visible rows without hiding the other map references");
+        expect(java.util.Arrays.equals(Files.readAllBytes(f.toPath()), x.rom), "inspection leaves source bytes unchanged");
+        try {
+            scoped.addresses.get(0).occurrences.clear();
+            throw new AssertionError("Mutable reference results");
+        } catch (UnsupportedOperationException expected) { checks++; }
+        try {
+            RomMapCoordinateScripts.read(map, TileRectangle.inside(32, 32, 11, 0, 12, 0));
+            throw new AssertionError("Accepted selection outside the map");
+        } catch (IndexOutOfBoundsException expected) { checks++; }
+        System.out.println("STUDIO_SYNTHETIC_COORDINATE_SCRIPT_REFERENCES_SCOPED_UNRESOLVED_AND_READONLY_OK");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
         File file = File.createTempFile("firered-map-fixture", ".gba");
         try {
+            coordinateScriptReferences(file);
             Fixture shapeA = new Fixture(false, 12, 9);
             Fixture shapeB = new Fixture(true, 16, 16);
             positive(file, shapeA);

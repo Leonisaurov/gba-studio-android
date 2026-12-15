@@ -191,6 +191,7 @@ public final class StudioRomDialogue {
             this(instruction,operation,key,targetStep,comparator,0);
         }
         public boolean jumpDestination(){return destinationLimit>0;}
+        public boolean flagState(){return operation==GameScriptCompiler.Op.FLAG;}
         public int firstDestination(){
             return operation==GameScriptCompiler.Op.JUMP||operation==GameScriptCompiler.Op.JUMP_IF
                     ?instruction+1:Math.max(instruction+1,33);
@@ -198,7 +199,7 @@ public final class StudioRomDialogue {
         public String label(){
             if(jumpDestination())return "Script · Paso "+instruction+" · "
                     +(comparator==null?"Salto directo":"Destino del salto condicional");
-            String field=comparator==null?operation.name():"Umbral si "+comparator;
+            String field=flagState()?"Estado de la bandera":comparator==null?operation.name():"Umbral si "+comparator;
             return "Script · Paso "+instruction+" · "+field+" · Variable #"+String.format(Locale.ROOT,"%08X",key);
         }
     }
@@ -218,6 +219,10 @@ public final class StudioRomDialogue {
             return new ScriptOperand(instruction+1,GameScriptCompiler.Op.JUMP,0,aux+1,null,size);
         }
         if(variable==0||variable==EMPTY_KEY)return null;
+        if(opcode==GameScriptCompiler.Op.FLAG.id){
+            if(aux!=0||u16(rom,cursor+6)>1)return null;
+            return new ScriptOperand(instruction+1,GameScriptCompiler.Op.FLAG,variable,0,null);
+        }
         var arithmetic=scriptArithmetic(opcode);
         if(arithmetic!=null){
             if(aux!=0||arithmetic==GameScriptCompiler.Op.DIV&&u16(rom,cursor+6)==0)return null;
@@ -448,8 +453,8 @@ public final class StudioRomDialogue {
                                         null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,target));
                         }
                     }
-                    // A partially inferred program is never editable. Only arithmetic
-                    // and canonical forward branches are admitted.
+                    // A partially inferred program is never editable. Only arithmetic,
+                    // canonical flag states and forward branches are admitted.
                     if(verified==size)bindings.addAll(operands);
                     continue;
                 }
@@ -729,6 +734,8 @@ public final class StudioRomDialogue {
                 if(step<line.scriptOperand.firstDestination()||step>line.scriptOperand.destinationLimit())
                     throw new IOException("Elige un paso posterior dentro del mismo script y de la codificación original.");
             }
+            if(line.scriptOperand!=null&&line.scriptOperand.flagState()&&!canonical.equals("0")&&!canonical.equals("1"))
+                throw new IOException("Elige una bandera apagada (0) o encendida (1).");
             if(line.scriptMode()==ScriptMode.DIVIDE&&canonical.equals("0"))
                 throw new IOException("El divisor del script no puede ser cero.");
             if(canonical.equals(line.original))throw new IOException("El valor no cambió.");
@@ -888,6 +895,8 @@ public final class StudioRomDialogue {
         public String editorLabel(Line line){
             if(!lines.contains(line))throw new IllegalArgumentException("Evento de otra ROM.");
             String current=text(line);
+            if(line.scriptOperand!=null&&line.scriptOperand.flagState())return line.label()+" · "+
+                    (current.equals("0")?"Apagada":"Encendida");
             if(line.scriptMode()!=null&&changes.containsKey(line))return line.label()+" → "+scriptMode(line).label+" "+current;
             if(line.variableMode()!=null&&changes.containsKey(line))return line.label()+" → "+variableMode(line).label+" "+current;
             if(line.comparison()!=null&&changes.containsKey(line))return line.label()+" → "+comparison(line).symbol+" "+current;

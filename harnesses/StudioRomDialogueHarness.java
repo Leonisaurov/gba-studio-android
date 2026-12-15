@@ -985,6 +985,65 @@ public final class StudioRomDialogueHarness {
         Files.delete(base);Files.delete(patch);Files.delete(output);
         System.out.println("STUDIO_AUTHORED_SAMPLE_RATE_DURATION_EXACT_BPS_WAVEFORM_AND_GUARDS_OK");
     }
+    private static void scriptFlagState(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Bandera propia");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                "flag estado off\nmul estado 6\nsub estado 3"));
+        for(int i=0;i<2;i++){
+            var target=new GameScene("flag-branch-"+i,"Resultado",i==0?"#FF0000":"#00FF00");
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"estado",i==0?-3:3);
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("branch-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(line->line.scriptOperand!=null&&line.event==0).toList();
+        require(rows.size()==3,"boolean flag and adjacent arithmetic are recognized");
+        var line=rows.get(0);
+        var draft=source.draft();
+        require(line.scriptOperand.flagState()&&line.original.equals("0")&&line.scriptMode()==null,"typed flag is not an arithmetic mode");
+        require(draft.editorLabel(line).contains("Apagada"),"shows current flag state");
+        for(String bad:new String[]{"-1","2","32768","00","on"})
+            refuse(()->draft.plan(line,bad),"reject invalid or unchanged flags");
+        draft.add(draft.plan(line,"1"));
+        require(draft.editorLabel(line).contains("Encendida"),"shows draft state");
+        var first=draft.snapshot();
+        draft.restore(line);
+        require(draft.count()==0&&draft.text(line).equals("0"),"restoring clears the change");
+        draft.undo();
+        require(draft.count()==1&&draft.text(line).equals("1"),"undo restores requested flag state");
+        var patch=work.resolve("branch.bps");var output=work.resolve("branch-patched.gba");
+        first.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+16;
+        byte[] exact=original.clone();exact[at+6]=1;
+        require(Arrays.equals(exact,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "only the flag operand changes; all other data and the source remain exact");
+        var on=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+        var reopened=on.lines().stream().filter(row->row.scriptOperand!=null&&row.scriptOperand.flagState()).findFirst().orElseThrow();
+        require(reopened.original.equals("1"),"patched flag reopens");
+        var back=on.draft();back.add(back.plan(reopened,"0"));
+        var reverse=work.resolve("reverse.bps");var reversed=work.resolve("reversed.gba");
+        back.snapshot().export(reverse.toFile());BpsPatch.apply(output.toFile(),reverse.toFile(),reversed.toFile());
+        require(Arrays.equals(original,Files.readAllBytes(reversed)),"reverse patch recreates base exactly");
+        var guard=work.resolve("guard.gba");
+        for(int i:new int[]{at+1,at+2,at+6,at+7,at+8}){
+            byte[] bad=original.clone();
+            if(i==at+2)Arrays.fill(bad,at+2,at+6,(byte)0);
+            else bad[i]=(byte)(i==at+6?2:i==at+8?99:1);
+            Files.write(guard,bad);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(row->row.event==0&&row.scriptOperand!=null),"noncanonical script is not partially editable");
+        }
+        Files.delete(guard);
+        if(!nativeWitness){Files.delete(base);Files.delete(patch);Files.delete(output);Files.delete(reverse);Files.delete(reversed);}
+        System.out.println("STUDIO_AUTHORED_SCRIPT_FLAG_BOTH_STATES_ONE_BYTE_BPS_AND_GUARDS_OK");
+    }
     private static void scriptOperands(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Operandos propios");
@@ -1304,6 +1363,8 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("script-flag-native")){scriptFlagState(Path.of(args[0]),true);return;}
+        if(args.length==1)scriptFlagState(Path.of(args[0]).resolve("script-flag"),false);
         if(args.length>1&&args[1].equals("script-arithmetic-mode-native")){scriptArithmeticModes(Path.of(args[0]),true);return;}
         if(args.length==1)scriptArithmeticModes(Path.of(args[0]).resolve("arithmetic-modes"),false);
         if(args.length>1&&args[1].equals("script-conditional-target-native")){scriptConditionalDestinations(Path.of(args[0]),true);return;}

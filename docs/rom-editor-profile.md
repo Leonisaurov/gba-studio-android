@@ -65,6 +65,12 @@ sean de tipos diferentes. Solo navega entre mapas del catálogo: no abre
 un acceso del juego, no prueba que un evento se ejecute y no permite editar
 esos bytes.
 
+**Referencias de script** agrupa por dirección literal los disparadores
+de coordenadas. Al marcar un área, filtra las filas visibles y conserva el
+recuento de cada dirección en todo el mapa. Los registros fuera del mapa o
+en terreno sin definir no se pueden señalar como posiciones confirmadas.
+El informe no abre ni valida los scripts y no cubre otros tipos de evento.
+
 La edición de colisión de la ROM importada se abre desde **Vista previa
 del mapa** y sigue limitada al dormitorio descrito abajo. Los editores
 de escenas, diálogos y atlas de las ROM creadas con Studio son una ruta
