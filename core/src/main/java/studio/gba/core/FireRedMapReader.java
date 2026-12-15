@@ -264,6 +264,7 @@ public final class FireRedMapReader {
                 Integer group = null, map = null, warp = null, trigger = null, index = null;
                 Long scriptAddress = null;
                 RomMapView.ObjectMovement movement = null;
+                RomMapView.ObjectCloneTarget cloneTarget = null;
                 RomMapView.HiddenItem hiddenItem = null;
                 RomMapView.ScriptReference scriptReference = null;
                 if (i == 0) {
@@ -277,7 +278,14 @@ public final class FireRedMapReader {
                         // Normal template only: https://github.com/pret/pokefirered/blob/master/include/global.fieldmap.h
                         int packed = u8(rows, p + 10);
                         movement = new RomMapView.ObjectMovement(u8(rows, p + 9), packed & 15, packed >>> 4);
-                    } else elev = null; // other kinds use a different union member
+                    } else {
+                        elev = null; // other kinds use a different union member
+                        // OBJ_KIND_CLONE: group and map are stored as unsigned halfwords.
+                        // https://github.com/pret/pokefirered/blob/master/include/constants/event_objects.h
+                        if (type == 255)
+                            cloneTarget = new RomMapView.ObjectCloneTarget(u16(rows, p + 14),
+                                    u16(rows, p + 12), u8(rows, p + 8));
+                    }
                 } else if (i == 1) {
                     x = (short) u16(rows, p);
                     y = (short) u16(rows, p + 2);
@@ -313,7 +321,7 @@ public final class FireRedMapReader {
                 }
                 out.add(new RomMapView.Overlay(RomMapView.OverlayKind.values()[i], x, y,
                     x >= 0 && x < width && y >= 0 && y < height, elev, localId, graphics, type,
-                    group, map, warp, trigger, index, scriptReference, scriptAddress, i == 1 ? n : null, movement, hiddenItem));
+                    group, map, warp, trigger, index, scriptReference, scriptAddress, i == 1 ? n : null, movement, hiddenItem, cloneTarget));
             }
         }
     }

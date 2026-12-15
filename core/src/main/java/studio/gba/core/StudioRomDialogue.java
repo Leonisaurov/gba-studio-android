@@ -190,9 +190,10 @@ public final class StudioRomDialogue {
             return field==MUSIC_PLAYBACK?MusicPlayback.fromLabel(original):null;
         }
         public boolean movementTarget(){return !moveObjects.isEmpty();}
+        public boolean removalTarget(){return movementTarget()&&scriptOperand!=null&&scriptOperand.removalTarget();}
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
-        public boolean signedNumber(){return conditionOperator!=null||variableAction!=null||itemEffect||scriptOperand!=null&&!scriptOperand.relativeMovement()&&!scriptOperand.absolutePosition();}
+        public boolean signedNumber(){return conditionOperator!=null||variableAction!=null||itemEffect||scriptOperand!=null&&!scriptOperand.relativeMovement()&&!scriptOperand.absolutePosition()&&!scriptOperand.removalTarget();}
         public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
@@ -210,6 +211,7 @@ public final class StudioRomDialogue {
         public boolean jumpDestination(){return destinationLimit>0;}
         public boolean spawnPosition(){return operation==GameScriptCompiler.Op.SPAWN;}
         public boolean absolutePosition(){return operation==GameScriptCompiler.Op.SETPOS||spawnPosition();}
+        public boolean removalTarget(){return operation==GameScriptCompiler.Op.REMOVE;}
         public boolean relativeMovement(){return operation==GameScriptCompiler.Op.MOVE;}
         public boolean sceneDestination(){return operation==GameScriptCompiler.Op.SCENE;}
         public boolean flagState(){return operation==GameScriptCompiler.Op.FLAG||operation==GameScriptCompiler.Op.TOGGLE;}
@@ -218,6 +220,7 @@ public final class StudioRomDialogue {
                     ?instruction+1:Math.max(instruction+1,33);
         }
         public String label(){
+            if(removalTarget())return "Script · Paso "+instruction+" · Retirar decoración activa";
             if(spawnPosition())return "Script · Paso "+instruction+" · Aparición de la copia del objeto "+targetStep;
             if(absolutePosition())return "Script · Paso "+instruction+" · Fijar posición del objeto "+targetStep;
             if(relativeMovement())return "Script · Paso "+instruction+" · Desplazar objeto "+targetStep;
@@ -266,6 +269,10 @@ public final class StudioRomDialogue {
                     ||u16(rom,cursor+6)!=((x&255)<<8|(y&255)))return null;
             var op=opcode==GameScriptCompiler.Op.SPAWN.id?GameScriptCompiler.Op.SPAWN:GameScriptCompiler.Op.SETPOS;
             return new ScriptOperand(instruction+1,op,variable,aux+1,null);
+        }
+        if(opcode==GameScriptCompiler.Op.REMOVE.id){
+            if(variable!=0||u16(rom,cursor+6)!=0)return null;
+            return new ScriptOperand(instruction+1,GameScriptCompiler.Op.REMOVE,0,aux+1,null);
         }
         if(opcode==GameScriptCompiler.Op.MOVE.id){
             if(variable!=0)return null;
@@ -502,6 +509,19 @@ public final class StudioRomDialogue {
                         var operand=inspectScriptOperand(rom,cursor,i,size,names,tail,scenes);
                         if(operand==null)break;
                         if(operand.item()!=null)names+=operand.item().length()+1;
+                        if(operand.removalTarget()){
+                            // REMOVE resolves the highest active instance of this template.
+                            // Keep the selector limited to in-bounds decoration templates.
+                            var decorations=scriptMovable.stream()
+                                    .filter(candidate->candidate.kind()==GameObject.Kind.DECORATION).toList();
+                            int current=operand.targetStep();
+                            if(decorations.stream().noneMatch(candidate->candidate.number()==current))break;
+                            verified++;
+                            if(decorations.size()>1)operands.add(new Line(s,e,cursor+1,Integer.toString(current),
+                                    triggers[trigger],3,null,0,null,-1,null,null,null,null,0,null,false,
+                                    null,decorations,false,operand));
+                            continue;
+                        }
                         if(operand.absolutePosition()){
                             if(operand.spawnPosition()&&u16(rom,scene+2)>=GbaRomExporter.MAX_OBJECTS)break;
                             int object=operand.targetStep();
@@ -552,7 +572,8 @@ public final class StudioRomDialogue {
                         }
                     }
                     // A partially inferred program is never editable. Only arithmetic,
-                    // canonical flags, forward branches, scene transitions, safe positions, relative moves and item grants are admitted.
+                    // canonical flags, forward branches, scene transitions, safe positions, relative moves,
+                    // decoration removal and item grants are admitted.
                     if(verified==size&&allZero(rom,names,tail))bindings.addAll(operands);
                     continue;
                 }
@@ -1018,7 +1039,8 @@ public final class StudioRomDialogue {
             if(line.comparison()!=null&&changes.containsKey(line))return line.label()+" → "+comparison(line).symbol+" "+current;
             if(line.movementTarget()){
                 int selected=Integer.parseInt(current);
-                return "Escena "+(line.scene+1)+" · Evento "+(line.event+1)+" · Objeto del movimiento\n"
+                return "Escena "+(line.scene+1)+" · Evento "+(line.event+1)+" · "
+                        +(line.removalTarget()?line.scriptOperand.label():"Objeto del movimiento")+"\n"
                         +line.moveObjects.stream().filter(object->object.number()==selected).findFirst().orElseThrow().label();
             }
             if(!line.choicePrompt())return current.equals(line.original)?line.label():line.label()+" → "+current;

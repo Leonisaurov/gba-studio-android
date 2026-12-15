@@ -29,6 +29,9 @@ public final class RomMapView {
 
     public record HiddenItem(int itemId, int flagIndex, int quantity, boolean underfoot) {}
 
+    /** Recorded target tuple only, not an established cross-map reference. */
+    public record ObjectCloneTarget(int mapGroup, int mapNumber, int localId) {}
+
     public record ObjectMovement(int type, int rangeX, int rangeY) {}
 
     /** Static event metadata only. This does not identify an active character or a running script. */
@@ -46,6 +49,7 @@ public final class RomMapView {
         public final Long scriptAddress;
         public final ObjectMovement objectMovement;
         public final HiddenItem hiddenItem;
+        public final ObjectCloneTarget objectCloneTarget;
 
         Overlay(OverlayKind kind, int x, int y, boolean inMap, Integer elevation, Integer localId,
                 Integer graphicsId, Integer eventType, Integer destinationMapGroup,
@@ -67,14 +71,14 @@ public final class RomMapView {
                 Integer destinationMapNumber, Integer destinationWarpId, Integer trigger, Integer index,
                 ScriptReference scriptReference, Long scriptAddress, Integer sourceWarpSlot) {
             this(kind, x, y, inMap, elevation, localId, graphicsId, eventType, destinationMapGroup,
-                    destinationMapNumber, destinationWarpId, trigger, index, scriptReference, scriptAddress, sourceWarpSlot, null, null);
+                    destinationMapNumber, destinationWarpId, trigger, index, scriptReference, scriptAddress, sourceWarpSlot, null, null, null);
         }
 
         Overlay(OverlayKind kind, int x, int y, boolean inMap, Integer elevation, Integer localId,
                 Integer graphicsId, Integer eventType, Integer destinationMapGroup,
                 Integer destinationMapNumber, Integer destinationWarpId, Integer trigger, Integer index,
                 ScriptReference scriptReference, Long scriptAddress, Integer sourceWarpSlot, ObjectMovement objectMovement,
-                HiddenItem hiddenItem) {
+                HiddenItem hiddenItem, ObjectCloneTarget objectCloneTarget) {
             this.kind = kind;
             this.x = x;
             this.y = y;
@@ -93,6 +97,7 @@ public final class RomMapView {
             this.sourceWarpSlot = sourceWarpSlot;
             this.objectMovement = objectMovement;
             this.hiddenItem = hiddenItem;
+            this.objectCloneTarget = objectCloneTarget;
         }
     }
 

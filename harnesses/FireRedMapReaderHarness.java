@@ -545,6 +545,46 @@ public final class FireRedMapReaderHarness {
         System.out.println("STUDIO_SYNTHETIC_BACKGROUND_DIRECTIONAL_SCRIPT_READONLY_OK");
     }
 
+    private static void objectCloneTargets(File f) throws IOException {
+        Fixture x = new Fixture(true, 12, 9);
+        int source = x.object + 24;
+        int[][] tuples = {{0, 0, 0}, {0xffff, 0x8042, 255}, {6, 17, 4}};
+        for (int kind : new int[]{0, 1, 254, 255}) {
+            x.rom[source + 2] = (byte) kind;
+            for (int[] tuple : tuples) {
+                for (int coordX : new int[]{2, -2}) {
+                    half(x.rom, source + 4, coordX);
+                    x.rom[source + 8] = (byte) tuple[2];
+                    x.rom[source + 9] = 23;
+                    x.rom[source + 10] = 42;
+                    x.rom[source + 11] = 55;
+                    half(x.rom, source + 12, tuple[1]);
+                    half(x.rom, source + 14, tuple[0]);
+                    word(x.rom, source + 16, BASE + x.header);
+                    Files.write(f.toPath(), x.rom);
+                    var map = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic clone");
+                    var row = map.overlays.get(1);
+                    var inspector = new RomMapEventInspector(map);
+                    var lines = row.inMap ? inspector.details(coordX, 0) : inspector.unresolved();
+                    if (kind == 255) {
+                        expect(new RomMapView.ObjectCloneTarget(tuple[0], tuple[1], tuple[2]).equals(row.objectCloneTarget),
+                                "clone target fields retain unsigned values and field order");
+                        expect(row.elevation == null && row.objectMovement == null && row.scriptReference == null
+                                && row.destinationMapGroup == null, "clone fields are not mixed with other union members");
+                        expect(lines.stream().anyMatch(line -> line.contains("Clon: destino registrado "
+                                + tuple[0] + "/" + tuple[1] + " · ID objetivo " + tuple[2] + " (no comprobado)")),
+                                "clone tuple is visible even for an out-of-map record, but never confirmed");
+                    } else {
+                        expect(row.objectCloneTarget == null && lines.stream().noneMatch(line -> line.contains("Clon:")),
+                                "identical bytes in other kinds are never decoded as a clone");
+                    }
+                    expect(java.util.Arrays.equals(Files.readAllBytes(f.toPath()), x.rom), "no ROM writes");
+                }
+            }
+        }
+        System.out.println("STUDIO_SYNTHETIC_OBJECT_CLONE_TARGET_UNSIGNED_AND_READONLY_OK");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
@@ -556,6 +596,7 @@ public final class FireRedMapReaderHarness {
             objectMovementDiagnostics(file);
             hiddenItemDiagnostics(file);
             backgroundScriptDiagnostics(file);
+            objectCloneTargets(file);
             Fixture shapeA = new Fixture(false, 12, 9);
             Fixture shapeB = new Fixture(true, 16, 16);
             positive(file, shapeA);

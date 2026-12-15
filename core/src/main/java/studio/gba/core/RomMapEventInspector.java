@@ -291,6 +291,11 @@ public final class RomMapEventInspector {
             if (o.graphicsId != null) identifiers += " · Gráfico registrado " + o.graphicsId;
             if (o.eventType != null) identifiers += " · Tipo registrado " + o.eventType;
         }
+        if (o.objectCloneTarget != null) {
+            var target = o.objectCloneTarget;
+            identifiers += " · Clon: destino registrado " + target.mapGroup() + "/"
+                + target.mapNumber() + " · ID objetivo " + target.localId() + " (no comprobado)";
+        }
         if (o.objectMovement != null) {
             var motion = o.objectMovement;
             identifiers += " · Movimiento registrado " + motion.type() + " · Rango X "

@@ -1114,7 +1114,7 @@ public final class EditorActivity extends Activity {
         for(int i=0;i<objects.size();i++)if(objects.get(i).number()==number)selected=i;
         String[] labels=objects.stream().map(StudioRomDialogue.MovableObject::label).toArray(String[]::new);
         Runnable back=()->showStudioDialogues(terrain,source,draft);
-        var dialog=new AlertDialog.Builder(this).setTitle("Objeto que se mueve")
+        var dialog=new AlertDialog.Builder(this).setTitle(line.removalTarget()?"Decoración que se retira":"Objeto que se mueve")
                 .setSingleChoiceItems(labels,selected,(picker,i)->{
                     if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
                     String chosen=Integer.toString(objects.get(i).number());

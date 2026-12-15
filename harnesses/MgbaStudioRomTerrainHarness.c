@@ -72,6 +72,26 @@ static int verifyMove(const char* origin,const char* patched,int spawn){
             :"STUDIO_AUTHORED_MOVEMENT_BPS_EXACT_NATIVE_OBJECT_RECTANGLES_OK");
     return 0;
 }
+static int verifyScriptRemove(const char* origin,const char* patched){
+    static color_t initial[W*H], check[W*H];
+    if(!render(origin,initial,0,NULL)||!render(patched,check,0,NULL)
+            ||memcmp(initial,check,sizeof(initial)))return 18;
+    if(!render(origin,check,5,NULL)||memcmp(initial,check,sizeof(initial))
+            ||!render(patched,check,5,NULL)||memcmp(initial,check,sizeof(initial)))return 20;
+    if(!render(origin,one,4,NULL)||!render(patched,two,4,NULL))return 21;
+    const color_t magenta=mColorFrom555(31u|(31u<<10))&0xffffff;
+    for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+        int i=y*W+x, left=box8(x,y,72,40), right=box8(x,y,104,48);
+        if(((initial[i]&0xffffff)==magenta)!=(left||right)
+                ||((one[i]&0xffffff)==magenta)!=right||((two[i]&0xffffff)==magenta)!=left
+                ||(!left&&initial[i]!=one[i])||(!right&&initial[i]!=two[i])){
+            fprintf(stderr,"unexpected removal pixel %d,%d\n",x,y);
+            return 22;
+        }
+    }
+    puts("STUDIO_AUTHORED_SCRIPT_REMOVE_BPS_NATIVE_OPPOSITE_RECTANGLES_OK");
+    return 0;
+}
 static int verifyManualJump(const char* origin,const char* patched){
     static color_t initial[W*H], current[W*H];
     if(!render(origin,initial,0,NULL)||!render(patched,current,0,NULL)
@@ -410,6 +430,7 @@ int main(int argc,char**argv){
     if(argc==4&&!strcmp(argv[3],"menu-resume"))return verifyWholeMenu(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"manual-jump"))return verifyManualJump(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"movement"))return verifyMove(argv[1],argv[2],0);
+    if(argc==4&&!strcmp(argv[3],"remove"))return verifyScriptRemove(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"spawn"))return verifyMove(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"variables")){
         if(!render(argv[1],one,0,NULL)||!render(argv[2],two,0,NULL))return 14;
