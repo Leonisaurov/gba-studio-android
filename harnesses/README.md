@@ -121,6 +121,13 @@ arnés JVM prueba coordenadas superiores a 255 en ambos ejes y se
 rehúsa a editar un script con ambas copias en desacuerdo. En mGBA, el
 objeto de 8×8 cambia de (64,44) a (88,8) sin afectar otros píxeles.
 
+`run-studio-movement-native.sh script-spawn` comprueba la posición de
+la copia creada por `spawn` en un script propio. La plantilla permanece
+en su lugar: solo cambian las coordenadas donde aparece la copia.
+El BPS conserva el destino dentro del mapa, mantiene coherentes ambos
+campos de coordenadas y no toca la ROM base. El arnés JVM cubre las
+coordenadas superiores a 255 y rechaza plantillas o campos inválidos.
+
 ### Authored music playback in BPS
 
 `run-studio-music-playback-pcm.sh` uses the same pinned mGBA build and variables

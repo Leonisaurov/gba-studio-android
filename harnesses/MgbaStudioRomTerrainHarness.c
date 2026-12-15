@@ -48,7 +48,7 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
 static int box8(int x,int y,int left,int top) {
     return x>=left&&x<left+8&&y>=top&&y<top+8;
 }
-static int verifyMove(const char* origin,const char* patched){
+static int verifyMove(const char* origin,const char* patched,int spawn){
     static color_t initial[W*H], check[W*H];
     if(!render(origin,initial,0,NULL)||!render(patched,check,0,NULL)
             ||memcmp(initial,check,sizeof(initial))
@@ -57,6 +57,7 @@ static int verifyMove(const char* origin,const char* patched){
     for(int y=0;y<H;y++)for(int x=0;x<W;x++){
         int i=y*W+x;
         int was=box8(x,y,72,40), base=box8(x,y,64,44), moved=box8(x,y,88,8);
+        if(spawn){base=base||was;moved=moved||was;}
         if(((initial[i]&0xffffff)==magenta)!=was
                 ||((one[i]&0xffffff)==magenta)!=base
                 ||((two[i]&0xffffff)==magenta)!=moved
@@ -67,7 +68,8 @@ static int verifyMove(const char* origin,const char* patched){
             return 19;
         }
     }
-    puts("STUDIO_AUTHORED_MOVEMENT_BPS_EXACT_NATIVE_OBJECT_RECTANGLES_OK");
+    puts(spawn?"STUDIO_AUTHORED_SPAWN_BPS_NATIVE_ORIGINAL_RETAINED_AND_COPY_RECTANGLES_OK"
+            :"STUDIO_AUTHORED_MOVEMENT_BPS_EXACT_NATIVE_OBJECT_RECTANGLES_OK");
     return 0;
 }
 static int verifyManualJump(const char* origin,const char* patched){
@@ -407,7 +409,8 @@ int main(int argc,char**argv){
     if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2],0);
     if(argc==4&&!strcmp(argv[3],"menu-resume"))return verifyWholeMenu(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"manual-jump"))return verifyManualJump(argv[1],argv[2]);
-    if(argc==4&&!strcmp(argv[3],"movement"))return verifyMove(argv[1],argv[2]);
+    if(argc==4&&!strcmp(argv[3],"movement"))return verifyMove(argv[1],argv[2],0);
+    if(argc==4&&!strcmp(argv[3],"spawn"))return verifyMove(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"variables")){
         if(!render(argv[1],one,0,NULL)||!render(argv[2],two,0,NULL))return 14;
         static const unsigned letterO[]={2,5,5,5,2}, letterK[]={5,5,6,5,5};

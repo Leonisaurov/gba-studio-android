@@ -264,6 +264,7 @@ public final class FireRedMapReader {
                 Integer group = null, map = null, warp = null, trigger = null, index = null;
                 Long scriptAddress = null;
                 RomMapView.ObjectMovement movement = null;
+                RomMapView.HiddenItem hiddenItem = null;
                 RomMapView.ScriptReference scriptReference = null;
                 if (i == 0) {
                     localId = u8(rows, p);
@@ -293,6 +294,14 @@ public final class FireRedMapReader {
                         index = u16(rows, p + 8);
                     } else {
                         type = u8(rows, p + 5);
+                        // Only BG_EVENT_HIDDEN_ITEM uses this packing. The other union arms stay opaque.
+                        // https://github.com/pret/pokefirered/blob/master/include/constants/event_bg.h
+                        // https://github.com/pret/pokefirered/blob/master/include/global.fieldmap.h
+                        if (type == 7) {
+                            long raw = u32(rows, p + 8);
+                            hiddenItem = new RomMapView.HiddenItem((int) raw & 0xffff, (int) (raw >>> 16) & 255,
+                                    (int) (raw >>> 24) & 127, (raw & 0x80000000L) != 0);
+                        }
                     }
                 }
                 if (i == 2 || (i == 0 && type == 0)) {
@@ -304,7 +313,7 @@ public final class FireRedMapReader {
                 }
                 out.add(new RomMapView.Overlay(RomMapView.OverlayKind.values()[i], x, y,
                     x >= 0 && x < width && y >= 0 && y < height, elev, localId, graphics, type,
-                    group, map, warp, trigger, index, scriptReference, scriptAddress, i == 1 ? n : null, movement));
+                    group, map, warp, trigger, index, scriptReference, scriptAddress, i == 1 ? n : null, movement, hiddenItem));
             }
         }
     }

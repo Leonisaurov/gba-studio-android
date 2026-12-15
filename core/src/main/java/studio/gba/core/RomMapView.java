@@ -27,6 +27,8 @@ public final class RomMapView {
 
     public enum ScriptReference { ABSENT, IN_ROM, OUTSIDE_ROM }
 
+    public record HiddenItem(int itemId, int flagIndex, int quantity, boolean underfoot) {}
+
     public record ObjectMovement(int type, int rangeX, int rangeY) {}
 
     /** Static event metadata only. This does not identify an active character or a running script. */
@@ -43,6 +45,7 @@ public final class RomMapView {
         public final ScriptReference scriptReference;
         public final Long scriptAddress;
         public final ObjectMovement objectMovement;
+        public final HiddenItem hiddenItem;
 
         Overlay(OverlayKind kind, int x, int y, boolean inMap, Integer elevation, Integer localId,
                 Integer graphicsId, Integer eventType, Integer destinationMapGroup,
@@ -64,13 +67,14 @@ public final class RomMapView {
                 Integer destinationMapNumber, Integer destinationWarpId, Integer trigger, Integer index,
                 ScriptReference scriptReference, Long scriptAddress, Integer sourceWarpSlot) {
             this(kind, x, y, inMap, elevation, localId, graphicsId, eventType, destinationMapGroup,
-                    destinationMapNumber, destinationWarpId, trigger, index, scriptReference, scriptAddress, sourceWarpSlot, null);
+                    destinationMapNumber, destinationWarpId, trigger, index, scriptReference, scriptAddress, sourceWarpSlot, null, null);
         }
 
         Overlay(OverlayKind kind, int x, int y, boolean inMap, Integer elevation, Integer localId,
                 Integer graphicsId, Integer eventType, Integer destinationMapGroup,
                 Integer destinationMapNumber, Integer destinationWarpId, Integer trigger, Integer index,
-                ScriptReference scriptReference, Long scriptAddress, Integer sourceWarpSlot, ObjectMovement objectMovement) {
+                ScriptReference scriptReference, Long scriptAddress, Integer sourceWarpSlot, ObjectMovement objectMovement,
+                HiddenItem hiddenItem) {
             this.kind = kind;
             this.x = x;
             this.y = y;
@@ -88,6 +92,7 @@ public final class RomMapView {
             this.scriptAddress = scriptAddress;
             this.sourceWarpSlot = sourceWarpSlot;
             this.objectMovement = objectMovement;
+            this.hiddenItem = hiddenItem;
         }
     }
 

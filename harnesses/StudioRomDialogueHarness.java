@@ -985,7 +985,7 @@ public final class StudioRomDialogueHarness {
         Files.delete(base);Files.delete(patch);Files.delete(output);
         System.out.println("STUDIO_AUTHORED_SAMPLE_RATE_DURATION_EXACT_BPS_WAVEFORM_AND_GUARDS_OK");
     }
-    private static void scriptAbsolutePosition(Path work,boolean nativeWitness,boolean wide)throws Exception{
+    private static void scriptAbsolutePosition(Path work,boolean nativeWitness,boolean wide,boolean spawn)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Posición de script");
         var scene=project.getStartScene();
@@ -996,7 +996,7 @@ public final class StudioRomDialogueHarness {
         scene.getObjects().add(prop);
         int x0=wide?320:64,y0=wide?280:44,x1=wide?527:88,y1=wide?535:8;
         var script=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
-                "set estado 8\nsetpos "+prop.getId()+" "+x0+" "+y0+"\nadd estado 3");
+                "set estado 8\n"+(spawn?"spawn":"setpos")+" "+prop.getId()+" "+x0+" "+y0+"\nadd estado 3");
         script.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
         scene.getEvents().add(script);
         byte[] original=new GbaRomExporter().exportProject(project);
@@ -1004,6 +1004,7 @@ public final class StudioRomDialogueHarness {
         var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
         var rows=source.lines().stream().filter(row->row.scriptOperand!=null).toList();
         require(rows.size()==3&&rows.get(1).movement!=null&&rows.get(1).scriptOperand.absolutePosition()
+                &&rows.get(1).scriptOperand.spawnPosition()==spawn
                 &&rows.get(1).original.equals(x0+","+y0),"canonical absolute world coordinates and adjacent operands appear");
         var line=rows.get(1);var draft=source.draft();
         int maxX=line.movement.maxX(),maxY=line.movement.maxY();
@@ -1029,7 +1030,7 @@ public final class StudioRomDialogueHarness {
                 "full and compact coordinates agree; other fields and base remain exact");
         var replay=StudioRomTerrain.open(patched.toFile()).inspectDialogues().lines();
         require(replay.stream().anyMatch(row->row.scriptOperand!=null&&row.scriptOperand.absolutePosition()
-                &&row.original.equals(x1+","+y1)),"patched position reopens with no coordinate truncation");
+                &&row.scriptOperand.spawnPosition()==spawn&&row.original.equals(x1+","+y1)),"patched position reopens with no coordinate truncation");
         var pair=work.resolve("both.bps");var both=work.resolve("both.gba");
         paired.export(pair.toFile());BpsPatch.apply(base.toFile(),pair.toFile(),both.toFile());
         exact[start+6]=9;
@@ -1042,7 +1043,7 @@ public final class StudioRomDialogueHarness {
         }
         for(var file:java.util.List.of(guard,pair,both))Files.delete(file);
         if(!nativeWitness)for(var file:java.util.List.of(base,patch,patched))Files.delete(file);
-        System.out.println("STUDIO_AUTHORED_SCRIPT_SETPOS_EXACT_DUAL_COORDINATES_AND_GUARDS_OK "+(wide?"wide":"normal"));
+        System.out.println("STUDIO_AUTHORED_SCRIPT_"+(spawn?"SPAWN":"SETPOS")+"_EXACT_DUAL_COORDINATES_AND_GUARDS_OK "+(wide?"wide":"normal"));
     }
 
     private static void scriptMoveVector(Path work,boolean nativeWitness)throws Exception{
@@ -1595,8 +1596,10 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
     }
     public static void main(String[] args)throws Exception{
-        if(args.length>1&&args[1].equals("script-setpos-native")){scriptAbsolutePosition(Path.of(args[0]),true,false);return;}
-        if(args.length==1){scriptAbsolutePosition(Path.of(args[0]).resolve("setpos"),false,false);scriptAbsolutePosition(Path.of(args[0]).resolve("setpos-wide"),false,true);}
+        if(args.length>1&&args[1].equals("script-spawn-native")){scriptAbsolutePosition(Path.of(args[0]),true,false,true);return;}
+        if(args.length==1){scriptAbsolutePosition(Path.of(args[0]).resolve("spawn"),false,false,true);scriptAbsolutePosition(Path.of(args[0]).resolve("spawn-wide"),false,true,true);}
+        if(args.length>1&&args[1].equals("script-setpos-native")){scriptAbsolutePosition(Path.of(args[0]),true,false,false);return;}
+        if(args.length==1){scriptAbsolutePosition(Path.of(args[0]).resolve("setpos"),false,false,false);scriptAbsolutePosition(Path.of(args[0]).resolve("setpos-wide"),false,true,false);}
         if(args.length>1&&args[1].equals("script-move-native")){scriptMoveVector(Path.of(args[0]),true);return;}
         if(args.length==1)scriptMoveVector(Path.of(args[0]).resolve("script-move"),false);
         if(args.length>1&&args[1].equals("script-scene-native")){scriptSceneDestination(Path.of(args[0]),true);return;}

@@ -13,6 +13,7 @@ case "${1:-movement}" in
     use) fixture=use-native; stem=use; mode=item-use ;;
     variable) fixture=variable-mode-native; stem=variable-mode; mode=variable-mode ;;
     script-destination) fixture=script-destination-native; stem=branch; mode=script-operand ;;
+    script-spawn) fixture=script-spawn-native; stem=move; mode=spawn ;;
     script-setpos) fixture=script-setpos-native; stem=move; mode=movement ;;
     script-move) fixture=script-move-native; stem=move; mode=movement ;;
     script-scene) fixture=script-scene-native; stem=jump; mode=manual-jump ;;
@@ -23,7 +24,7 @@ case "${1:-movement}" in
     script-comparison) fixture=script-comparison-native; stem=branch; mode=script-operand ;;
     script-comparator) fixture=script-comparator-native; stem=branch; mode=script-operand ;;
     button) fixture=event-key-native; stem=event-key; mode=event-key ;;
-    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|script-comparison|script-comparator|script-destination|script-conditional-target|script-setpos|script-move|script-scene|script-give|script-flag|script-arithmetic-mode|button]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|script-comparison|script-comparator|script-destination|script-conditional-target|script-spawn|script-setpos|script-move|script-scene|script-give|script-flag|script-arithmetic-mode|button]" >&2; exit 2 ;;
 esac
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 mkdir "$out/roms"

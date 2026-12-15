@@ -1145,7 +1145,8 @@ public final class EditorActivity extends Activity {
             body.addView(text("Ejemplo: 120|C4:1,R:1,G4:2. R es silencio. Hasta "+line.musicLimit+" notas; el canal y la repetición no cambian.",14));
         else if(line.scriptOperand!=null&&line.scriptOperand.absolutePosition())
             body.addView(text(line.scriptOperand.label()+" · Escribe X, Y en píxeles: X 0–"+line.movement.maxX()
-                    +", Y 0–"+line.movement.maxY()+". El objeto no cambia.",14));
+                    +", Y 0–"+line.movement.maxY()+". "+(line.scriptOperand.spawnPosition()
+                            ?"Se conserva el objeto original. Solo cambia dónde aparece la copia.":"El objeto no cambia."),14));
         else if(line.scriptOperand!=null&&line.scriptOperand.relativeMovement())
             body.addView(text(line.scriptOperand.label()+" · Escribe X, Y de −128 a 127 píxeles por eje. El objeto no cambia.",14));
         else if(line.movement!=null)            body.addView(text("Desplazamiento X, Y (píxeles). Los negativos mueven a izquierda o arriba. El motor aplica sus límites de movimiento normales.",14));
@@ -1177,8 +1178,9 @@ public final class EditorActivity extends Activity {
         if(line.scriptOperand!=null&&line.scriptOperand.item()!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         else if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null||line.item!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?"Desplazamiento X, Y":line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.scriptOperand!=null&&line.scriptOperand.item()!=null?"Cantidad de "+line.scriptOperand.item():line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Desplazamiento del objeto":line.tone!=null?line.tone.label:line.scriptOperand!=null?"Operando de script":line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
+        boolean absolutePosition=line.scriptOperand!=null&&line.scriptOperand.absolutePosition();
+        input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?(absolutePosition?"Posición X, Y":"Desplazamiento X, Y"):line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.scriptOperand!=null&&line.scriptOperand.item()!=null?"Cantidad de "+line.scriptOperand.item():line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?(absolutePosition?(line.scriptOperand.spawnPosition()?"Posición de la copia":"Posición del objeto"):"Desplazamiento del objeto"):line.tone!=null?line.tone.label:line.scriptOperand!=null?"Operando de script":line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
@@ -1192,7 +1194,7 @@ public final class EditorActivity extends Activity {
             if(!terrainCurrent(terrain)||!editor.isShowing())return;
             try{
                 StudioRomDialogue.Edit edit=draft.plan(line,input.getText().toString());
-                new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Secuencia propuesta":line.movement!=null?"Desplazamiento propuesto":(line.numeric()||line.classicBattle)?"Valor propuesto":"Así se verá el texto")
+                new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Secuencia propuesta":line.movement!=null?(absolutePosition?"Posición propuesta":"Desplazamiento propuesto"):(line.numeric()||line.classicBattle)?"Valor propuesto":"Así se verá el texto")
                         .setMessage(line.movement!=null?edit.replacement+" px":line.tone!=null?edit.replacement+" "+line.tone.unit:line.itemEffect?line.item+" · cambio de variable: "+edit.replacement:line.item!=null?line.item+" × "+edit.replacement:line.variableAction!=null?line.variableAction+": "+edit.replacement
                                 :line.conditionOperator==null?edit.replacement:"Variable "+line.conditionOperator+" "+edit.replacement)
                         .setNegativeButton("Volver",null)

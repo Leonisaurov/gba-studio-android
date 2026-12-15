@@ -194,7 +194,8 @@ public final class StudioRomDialogue {
             this(instruction,operation,key,targetStep,comparator,0);
         }
         public boolean jumpDestination(){return destinationLimit>0;}
-        public boolean absolutePosition(){return operation==GameScriptCompiler.Op.SETPOS;}
+        public boolean spawnPosition(){return operation==GameScriptCompiler.Op.SPAWN;}
+        public boolean absolutePosition(){return operation==GameScriptCompiler.Op.SETPOS||spawnPosition();}
         public boolean relativeMovement(){return operation==GameScriptCompiler.Op.MOVE;}
         public boolean sceneDestination(){return operation==GameScriptCompiler.Op.SCENE;}
         public boolean flagState(){return operation==GameScriptCompiler.Op.FLAG;}
@@ -203,6 +204,7 @@ public final class StudioRomDialogue {
                     ?instruction+1:Math.max(instruction+1,33);
         }
         public String label(){
+            if(spawnPosition())return "Script · Paso "+instruction+" · Aparición de la copia del objeto "+targetStep;
             if(absolutePosition())return "Script · Paso "+instruction+" · Fijar posición del objeto "+targetStep;
             if(relativeMovement())return "Script · Paso "+instruction+" · Desplazar objeto "+targetStep;
             if(sceneDestination())return "Script · Paso "+instruction+" · Destino de escena";
@@ -244,11 +246,12 @@ public final class StudioRomDialogue {
             if(variable!=0||u16(rom,cursor+6)!=0||aux>=sceneCount)return null;
             return new ScriptOperand(instruction+1,GameScriptCompiler.Op.SCENE,0,aux+1,null);
         }
-        if(opcode==GameScriptCompiler.Op.SETPOS.id){
+        if(opcode==GameScriptCompiler.Op.SETPOS.id||opcode==GameScriptCompiler.Op.SPAWN.id){
             int x=variable>>>16,y=variable&0xffff;
             if(x>=GameScene.MAX_TILE_MAP_WIDTH*GameScene.TILE_SIZE||y>=GameScene.MAX_TILE_MAP_HEIGHT*GameScene.TILE_SIZE
                     ||u16(rom,cursor+6)!=((x&255)<<8|(y&255)))return null;
-            return new ScriptOperand(instruction+1,GameScriptCompiler.Op.SETPOS,variable,aux+1,null);
+            var op=opcode==GameScriptCompiler.Op.SPAWN.id?GameScriptCompiler.Op.SPAWN:GameScriptCompiler.Op.SETPOS;
+            return new ScriptOperand(instruction+1,op,variable,aux+1,null);
         }
         if(opcode==GameScriptCompiler.Op.MOVE.id){
             if(variable!=0)return null;
@@ -484,6 +487,7 @@ public final class StudioRomDialogue {
                         if(operand==null)break;
                         if(operand.item()!=null)names+=operand.item().length()+1;
                         if(operand.absolutePosition()){
+                            if(operand.spawnPosition()&&u16(rom,scene+2)>=GbaRomExporter.MAX_OBJECTS)break;
                             int object=operand.targetStep();
                             if(scriptMovable.stream().noneMatch(candidate->candidate.number()==object))break;
                             int objectAt=scene+GbaRomExporter.SCENE_HEADER_SIZE+(object-1)*GbaRomExporter.OBJECT_SIZE;

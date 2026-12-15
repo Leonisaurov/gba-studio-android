@@ -314,6 +314,12 @@ public final class RomMapEventInspector {
         }
         if (o.kind == RomMapView.OverlayKind.BACKGROUND && o.eventType != null)
             identifiers += " · Tipo registrado " + o.eventType;
+        if (o.hiddenItem != null) {
+            var item = o.hiddenItem;
+            identifiers += " · Objeto oculto registrado " + item.itemId() + " · Índice de bandera "
+                + item.flagIndex() + " · Cantidad registrada " + item.quantity()
+                + " · Marca bajo los pies: " + (item.underfoot() ? "sí" : "no");
+        }
         if (o.sourceWarpSlot != null) identifiers += " · Ranura local #" + o.sourceWarpSlot;
         if (o.destinationMapGroup != null && o.destinationMapNumber != null && o.destinationWarpId != null)
             identifiers += " · Destino registrado " + o.destinationMapGroup + "/"

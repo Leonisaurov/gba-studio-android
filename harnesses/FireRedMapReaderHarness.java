@@ -73,7 +73,7 @@ public final class FireRedMapReaderHarness {
             half(rom, coord, 5); half(rom, coord + 2, 6);
             rom[coord + 4] = 1; half(rom, coord + 6, 0x40d2); half(rom, coord + 8, 0xdd00);
             half(rom, bg, 7); half(rom, bg + 2, 2); rom[bg + 4] = 9; rom[bg + 5] = 7;
-            word(rom, bg + 8, 0x87654321); // overlay kind only, never interpreted as a script
+            word(rom, bg + 8, 0x87654321); // packed hidden item fields, never interpreted as a script
         }
     }
 
@@ -476,6 +476,35 @@ public final class FireRedMapReaderHarness {
         System.out.println("STUDIO_SYNTHETIC_OBJECT_MOVEMENT_NIBBLES_AND_BOUNDARY_READONLY_OK");
     }
 
+    private static void hiddenItemDiagnostics(File f) throws IOException {
+        Fixture x = new Fixture(true, 12, 9);
+        word(x.rom, x.bg + 8, 0xffff9876);
+        Files.write(f.toPath(), x.rom);
+        var map = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic hidden item");
+        var row = map.overlays.get(4);
+        expect(row.hiddenItem.equals(new RomMapView.HiddenItem(0x9876, 255, 127, true))
+                && row.scriptAddress == null, "isolates all unsigned packed fields and high bit");
+        expect(new RomMapEventInspector(map).details(7, 2).get(0).contains(
+                "Objeto oculto registrado 39030 · Índice de bandera 255 · Cantidad registrada 127 · Marca bajo los pies: sí"),
+                "details exposes exact recorded values");
+        word(x.rom, x.bg + 8, 0);
+        Files.write(f.toPath(), x.rom);
+        row = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic zero item").overlays.get(4);
+        expect(row.hiddenItem.equals(new RomMapView.HiddenItem(0, 0, 0, false)),
+                "zero payload retains discriminator and is not converted into defaults");
+        for (int kind : new int[]{0, 4, 6, 8, 255}) {
+            x.rom[x.bg + 5] = (byte) kind;
+            word(x.rom, x.bg + 8, 0xffff9876);
+            Files.write(f.toPath(), x.rom);
+            var otherwise = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic other background");
+            expect(otherwise.overlays.get(4).hiddenItem == null
+                    && !new RomMapEventInspector(otherwise).details(7, 2).get(0).contains("Objeto oculto"),
+                    "non-hidden union remains opaque");
+            expect(java.util.Arrays.equals(Files.readAllBytes(f.toPath()), x.rom), "ROM is never changed");
+        }
+        System.out.println("STUDIO_SYNTHETIC_HIDDEN_ITEM_FIELDS_AND_UNION_READONLY_OK");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
@@ -485,6 +514,7 @@ public final class FireRedMapReaderHarness {
             objectScriptReferences(file);
             elevationDiagnostics(file);
             objectMovementDiagnostics(file);
+            hiddenItemDiagnostics(file);
             Fixture shapeA = new Fixture(false, 12, 9);
             Fixture shapeB = new Fixture(true, 16, 16);
             positive(file, shapeA);
