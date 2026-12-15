@@ -615,6 +615,35 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_STATIC_WARP_EXACT_STACKED_RECORD_AND_STALE_VIEW_OK");
     }
 
+    private static void terrainProfiles(File path) throws IOException {
+        var cart=fixture()
+            .putShort(0x600,(short)0x03ff) // only the exact sentinel is undefined
+            .putShort(0x602,(short)0xffff)
+            .putShort(0x604,(short)0x1401)
+            .putShort(0x608,(short)0x1402)
+            .putShort(0x60a,(short)0x0801);
+        read(path,cart);
+        byte[] source=Files.readAllBytes(path.toPath());
+        var view=decode(path,TWO);
+        var map=RomMapTerrainProfile.read(view,null);
+        check(map.defined==11&&map.undefined==1,"whole map accounts for every tile");
+        check(map.rows.stream().map(RomMapTerrainProfile.Row::label).toList().equals(List.of(
+            "Altura 0 · Colisión 0 · 7 casillas","Altura 0 · Colisión 2 · 1 casilla",
+            "Altura 1 · Colisión 1 · 2 casillas","Altura 15 · Colisión 3 · 1 casilla")),
+            "merge different metatiles, distinguish flags, and keep deterministic order");
+        var area=RomMapTerrainProfile.read(view,TileRectangle.inside(4,3,1,1,0,0));
+        check(area.defined==3&&area.undefined==1&&area.rows.size()==3
+            &&area.rows.get(1).elevation==1&&area.rows.get(1).count==1,"inclusive normalized area");
+        var none=RomMapTerrainProfile.read(view,TileRectangle.inside(4,3,0,0,0,0));
+        check(none.defined==0&&none.undefined==1&&none.rows.isEmpty(),"undefined-only report");
+        try{RomMapTerrainProfile.read(view,TileRectangle.inside(10,10,3,2,4,2));
+            throw new AssertionError("bad area read");}catch(IndexOutOfBoundsException expected){}
+        try{area.rows.clear();throw new AssertionError("mutable result");}catch(UnsupportedOperationException expected){}
+        check(map.summary().contains("No confirman si se puede pasar")&&java.util.Arrays.equals(source,Files.readAllBytes(path.toPath())),
+            "disclaims runtime movement and never changes cartridge bytes");
+        System.out.println("STUDIO_IMPORTED_TERRAIN_PROFILES_EXACT_FLAGS_AREA_UNDEFINED_AND_READ_ONLY_OK");
+    }
+
     private static void synthetic() throws IOException{
         File p=File.createTempFile("studio-map-catalog-test",".gba");
         try{
@@ -646,6 +675,7 @@ public final class FireRedMapCatalogHarness {
             returnGeometry(p);
             layoutAliases(p);
             warpNavigation(p);
+            terrainProfiles(p);
         }finally{Files.delete(p.toPath());}
     }
     private static void exact(File rom)throws IOException{

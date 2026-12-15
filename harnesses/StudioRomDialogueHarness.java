@@ -930,7 +930,64 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_CLASSIC_BATTLE_EXACT_BPS_GUARDS_OK");
     }
 
+    private static void sampleActions(Path work)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Muestra propia");
+        var scene=project.getStartScene();
+        String wave="0123456789ABCDEFEDCBA98765432100";
+        var gated=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.PLAY_SAMPLE,
+                "A","440,8,"+wave,"");
+        gated.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"puntos",-7);
+        scene.getEvents().add(gated);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.PLAY_SAMPLE,
+                "B","65,1,"+wave,""));
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("sample-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(line->line.tone!=null&&line.tone.sample()).toList();
+        require(rows.size()==4&&rows.get(0).tone==StudioRomDialogue.ToneField.SAMPLE_FREQUENCY
+                &&rows.get(1).tone==StudioRomDialogue.ToneField.SAMPLE_DURATION
+                &&rows.get(0).original.equals("441")&&rows.get(2).original.equals("65"),"both sample ABI variants");
+        var frequency=rows.get(0);
+        var duration=rows.get(1);
+        var draft=source.draft();
+        for(String bad:new String[]{"064","2001","440","441","2.5","-8"})
+            refuse(()->draft.plan(frequency,bad),"sample frequency bounds and quantized no-op");
+        for(String bad:new String[]{"0","16","8","-1"})
+            refuse(()->draft.plan(duration,bad),"sample duration bounds and no-op");
+        draft.add(draft.plan(frequency,"880"));
+        draft.add(draft.plan(duration,"15"));
+        var snapshot=draft.snapshot();
+        draft.undo();
+        require(draft.count()==1&&draft.text(duration).equals("8"),"sample duration undo is independent");
+        var patch=work.resolve("sample.bps");
+        var output=work.resolve("sample-patched.gba");
+        snapshot.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        byte[] expected=original.clone();
+        int period=2048-131072/880;
+        expected[at+8]=(byte)period;expected[at+9]=(byte)(period>>>8);expected[at+10]=15;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "only encoded pitch and duration change, not waveform, condition, button, second sample or source");
+        var replay=StudioRomTerrain.open(output.toFile()).inspectDialogues().lines();
+        require(replay.get(0).original.equals(Integer.toString(131072/(2048-period)))&&replay.get(1).original.equals("15"),
+                "sample edit opens again as typed data");
+        for(int offset:new int[]{at+2,at+18,at+38}){
+            byte[] bad=original.clone();bad[offset]=(byte)(offset==at+2?3:1);
+            Files.write(base,bad);
+            var limited=StudioRomTerrain.open(base.toFile()).inspectDialogues().lines();
+            require(limited.stream().noneMatch(line->line.event==0&&line.tone!=null&&line.tone.sample())
+                    &&limited.stream().anyMatch(line->line.event==1&&line.tone!=null&&line.tone.sample()),
+                    "bad button, condition payload or padding is not edited");
+        }
+        Files.write(base,original);
+        Files.delete(base);Files.delete(patch);Files.delete(output);
+        System.out.println("STUDIO_AUTHORED_SAMPLE_RATE_DURATION_EXACT_BPS_WAVEFORM_AND_GUARDS_OK");
+    }
     public static void main(String[] args)throws Exception{
+        if(args.length==1||args[1].equals("sample-only"))sampleActions(Path.of(args[0]));
+        if(args.length>1&&args[1].equals("sample-only"))return;
         if(args.length>1&&args[1].equals("classic-battle-native")){classicBattleActions(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("target-native")){targetActions(Path.of(args[0]),true);return;}
         if(args.length==1)targetActions(Path.of(args[0]),false);

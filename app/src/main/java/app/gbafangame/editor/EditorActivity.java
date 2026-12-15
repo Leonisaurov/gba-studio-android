@@ -1061,7 +1061,8 @@ public final class EditorActivity extends Activity {
         else if(line.movement!=null)            body.addView(text("Desplazamiento X, Y (píxeles). Los negativos mueven a izquierda o arriba. El motor aplica sus límites de movimiento normales.",14));
         else if(line.tone!=null)
             body.addView(text(line.tone.min+"–"+line.tone.max+" "+line.tone.unit+". El activador y la condición se conservan."
-                    +(line.tone==StudioRomDialogue.ToneField.FREQUENCY?" La vista previa muestra la frecuencia nominal del tono codificado.":""),14));
+                    +(line.tone.sample()?" La forma de onda no cambia.":"")
+                    +(line.tone.frequency()?" La vista previa muestra la frecuencia nominal codificada.":""),14));
         else if(line.classicBattle)
             body.addView(text("Vida rival (1–99), ataque propio (1–30), ataque rival (1–99). Escribe los tres separados por comas.",14));
         else if(line.itemEffect)
@@ -1336,6 +1337,17 @@ public final class EditorActivity extends Activity {
                         body.addView(markers);
                     }
                     body.addView(inspectArea);
+                    Button terrainProfile=new Button(this);
+                    terrainProfile.setText("Perfil de altura y colisión");
+                    terrainProfile.setOnClickListener(v->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                        var captured=selection.complete()?selection.preview():null;
+                        var profile=studio.gba.core.RomMapTerrainProfile.read(view.structure,captured);
+                        new AlertDialog.Builder(this).setTitle(captured==null
+                                ?"Perfil del mapa · Solo lectura":"Perfil del área · Solo lectura")
+                            .setMessage(profile.summary()).setPositiveButton("Volver al mapa",null).show();
+                    });
+                    body.addView(terrainProfile);
                     body.addView(areaEvents);
                     body.addView(areaTerrain);
                     body.addView(areaIncoming);

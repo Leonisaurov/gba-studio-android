@@ -24,13 +24,19 @@ public final class StudioRomDialogue {
         FREQUENCY("Frecuencia del tono",65,2000,"Hz") {
             @Override int encode(int value){return GbaRomExporter.toneRegister(value);}
         },
-        DURATION("Duración del tono",1,15,"cuadros");
+        DURATION("Duración del tono",1,15,"cuadros"),
+        SAMPLE_FREQUENCY("Frecuencia de la muestra",65,2000,"Hz") {
+            @Override int encode(int value){return GbaRomExporter.toneRegister(value);}
+        },
+        SAMPLE_DURATION("Duración de la muestra",1,15,"cuadros");
         public final String label,unit;
         public final int min,max;
         ToneField(String label,int min,int max,String unit){
             this.label=label;this.min=min;this.max=max;this.unit=unit;
         }
         int encode(int value){return value;}
+        public boolean frequency(){return this==FREQUENCY||this==SAMPLE_FREQUENCY;}
+        public boolean sample(){return this==SAMPLE_FREQUENCY||this==SAMPLE_DURATION;}
     }
 
     public enum VariableMode {
@@ -304,6 +310,26 @@ public final class StudioRomDialogue {
                     }
                     continue;
                 }
+                if(action==GameEvent.Action.PLAY_SAMPLE.ordinal()){
+                    int reg=u16(rom,at+8),duration=u16(rom,at+10);
+                    int hz=nominalToneHz(reg);
+                    boolean unconditional=condition==GameEvent.Condition.NONE.ordinal();
+                    int parameters=at+16+(conditions[condition].comparesVariable()?2:0);
+                    int wave=parameters+(unconditional?0:4);
+                    int key=u32(rom,at+12);
+                    if(trigger==GameEvent.Trigger.BUTTON.ordinal()&&Integer.bitCount(rom[at+2]&255)==1
+                            &&(rom[at+3]&255)==255&&(rom[at+4]&255)==255&&(rom[at+5]&255)==255
+                            &&hz>=ToneField.SAMPLE_FREQUENCY.min&&GbaRomExporter.toneRegister(hz)==reg
+                            &&duration>=ToneField.SAMPLE_DURATION.min&&duration<=ToneField.SAMPLE_DURATION.max
+                            &&(unconditional?key==EMPTY_KEY:key!=0&&key!=EMPTY_KEY&&u32(rom,parameters)==EMPTY_KEY)
+                            &&allZero(rom,wave+16,tail)){
+                        bindings.add(new Line(s,e,at+8,Integer.toString(hz),triggers[trigger],
+                                4,null,0,null,-1,null,ToneField.SAMPLE_FREQUENCY));
+                        bindings.add(new Line(s,e,at+10,Integer.toString(duration),triggers[trigger],
+                                2,null,0,null,-1,null,ToneField.SAMPLE_DURATION));
+                    }
+                    continue;
+                }
                 if(action==GameEvent.Action.PLAY_TONE.ordinal()){
                     int reg=u16(rom,at+8), duration=u16(rom,at+10);
                     int hz=nominalToneHz(reg);
@@ -541,10 +567,10 @@ public final class StudioRomDialogue {
             if(!number.matches("[0-9]{1,4}"))
                 throw new IOException("Escribe un entero entre "+tone.min+" y "+tone.max+" "+tone.unit+".");
             int value=Integer.parseInt(number);
-            if(value<tone.min||value>tone.max)throw new IOException("Valor fuera del rango del tono.");
+            if(value<tone.min||value>tone.max)throw new IOException("Valor fuera del rango del sonido.");
             if(tone.encode(value)==tone.encode(Integer.parseInt(line.original)))
-                throw new IOException("El tono no cambió.");
-            int nominal=tone==ToneField.FREQUENCY?nominalToneHz(tone.encode(value)):value;
+                throw new IOException("El valor del sonido no cambió.");
+            int nominal=tone.frequency()?nominalToneHz(tone.encode(value)):value;
             return new Edit(line,Integer.toString(nominal));
         }
         if(line.signedNumber()){
