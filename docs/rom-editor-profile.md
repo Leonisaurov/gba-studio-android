@@ -129,3 +129,8 @@ and leaves the source unchanged. Never send a commercial ROM to hosted CI.
 This is a collision-only editor for this one room. The graph is not
 game movement emulation or proof for every future story state: directional
 warps, scripts, sprites, events, layout size and graphics are not edited.
+
+El inspector también muestra **Patrón de borde**: dimensiones y palabras
+de 16 bits de la cuadrícula de borde almacenada en la disposición, en orden
+por filas. No son las casillas del mapa ni las salidas hacia otros mapas.
+La vista es de solo lectura y no deduce apariencia ni transitabilidad.

@@ -190,7 +190,8 @@ public final class StudioRomDialogue {
             return field==MUSIC_PLAYBACK?MusicPlayback.fromLabel(original):null;
         }
         public boolean movementTarget(){return !moveObjects.isEmpty();}
-        public boolean scriptMoveTarget(){return movementTarget()&&scriptOperand!=null&&scriptOperand.relativeMovement();}
+        public boolean scriptMoveTarget(){return movementTarget()&&scriptOperand!=null
+                &&(scriptOperand.relativeMovement()||scriptOperand.absolutePosition());}
         public boolean removalTarget(){return movementTarget()&&scriptOperand!=null&&scriptOperand.removalTarget();}
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
@@ -222,8 +223,8 @@ public final class StudioRomDialogue {
         }
         public String label(){
             if(removalTarget())return "Script · Paso "+instruction+" · Retirar decoración activa";
-            if(spawnPosition())return "Script · Paso "+instruction+" · Aparición de la copia del objeto "+targetStep;
-            if(absolutePosition())return "Script · Paso "+instruction+" · Fijar posición del objeto "+targetStep;
+            if(spawnPosition())return "Script · Paso "+instruction+" · Posición de la copia";
+            if(absolutePosition())return "Script · Paso "+instruction+" · Posición absoluta";
             if(relativeMovement())return "Script · Paso "+instruction+" · Desplazamiento relativo";
             if(sceneDestination())return "Script · Paso "+instruction+" · Destino de escena";
             if(item!=null)return "Script · Paso "+instruction+" · Entregar "+item;
@@ -526,13 +527,26 @@ public final class StudioRomDialogue {
                         if(operand.absolutePosition()){
                             if(operand.spawnPosition()&&u16(rom,scene+2)>=GbaRomExporter.MAX_OBJECTS)break;
                             int object=operand.targetStep();
-                            if(scriptMovable.stream().noneMatch(candidate->candidate.number()==object))break;
-                            int objectAt=scene+GbaRomExporter.SCENE_HEADER_SIZE+(object-1)*GbaRomExporter.OBJECT_SIZE;
-                            int maxX=u16(rom,scene+8)*GameScene.TILE_SIZE-u16(rom,objectAt+4);
-                            int maxY=u16(rom,scene+10)*GameScene.TILE_SIZE-u16(rom,objectAt+6);
+                            var current=scriptMovable.stream().filter(candidate->candidate.number()==object)
+                                    .findFirst().orElse(null);
+                            if(current==null)break;
+                            int objectStart=scene+GbaRomExporter.SCENE_HEADER_SIZE;
+                            int objectAt=objectStart+(object-1)*GbaRomExporter.OBJECT_SIZE;
+                            int width=u16(rom,objectAt+4),height=u16(rom,objectAt+6);
+                            int maxX=u16(rom,scene+8)*GameScene.TILE_SIZE-width;
+                            int maxY=u16(rom,scene+10)*GameScene.TILE_SIZE-height;
                             int x=operand.key()>>>16,y=operand.key()&0xffff;
                             if(x>maxX||y>maxY)break;
                             verified++;
+                            // Equal footprints keep the coordinate validation valid for either draft order.
+                            var candidates=scriptMovable.stream().filter(candidate->{
+                                int candidateAt=objectStart+(candidate.number()-1)*GbaRomExporter.OBJECT_SIZE;
+                                return candidate.kind()==current.kind()&&u16(rom,candidateAt+4)==width
+                                        &&u16(rom,candidateAt+6)==height;
+                            }).toList();
+                            if(candidates.size()>1)operands.add(new Line(s,e,cursor+1,Integer.toString(object),
+                                    triggers[trigger],3,null,0,null,-1,null,null,null,null,0,null,false,
+                                    null,candidates,false,operand));
                             operands.add(new Line(s,e,cursor+2,x+","+y,triggers[trigger],9,null,0,null,-1,
                                     null,null,new Movement(object,maxX,maxY),null,0,null,false,null,List.of(),false,operand));
                             continue;
@@ -1054,7 +1068,10 @@ public final class StudioRomDialogue {
                 int selected=Integer.parseInt(current);
                 return "Escena "+(line.scene+1)+" · Evento "+(line.event+1)+" · "
                         +(line.removalTarget()?line.scriptOperand.label():line.scriptMoveTarget()
-                        ?"Script · Paso "+line.scriptOperand.instruction()+" · Objeto que se mueve":"Objeto del movimiento")+"\n"
+                        ?"Script · Paso "+line.scriptOperand.instruction()+" · "
+                        +(line.scriptOperand.spawnPosition()?"Objeto que se copia":
+                            line.scriptOperand.absolutePosition()?"Objeto que se recoloca":"Objeto que se mueve")
+                        :"Objeto del movimiento")+"\n"
                         +line.moveObjects.stream().filter(object->object.number()==selected).findFirst().orElseThrow().label();
             }
             if(!line.choicePrompt())return current.equals(line.original)?line.label():line.label()+" → "+current;

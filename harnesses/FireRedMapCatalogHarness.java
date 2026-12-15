@@ -77,6 +77,30 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_STATIC_MAP_FILTERS_KEEP_FULL_CATALOG_NAVIGATION_OK");
     }
 
+    private static void borderPattern(File path)throws IOException{
+        var fixture=fixture();
+        fixture.putShort(0x280,(short)0x1234).putShort(0x282,(short)0xabcd)
+               .putShort(0x284,(short)0x03ff).putShort(0x286,(short)0xffff);
+        fixture.putInt(0x248,pointer(0x290)).put(0x258,(byte)3).put(0x259,(byte)1);
+        fixture.putShort(0x294,(short)0x8180);
+        var rows=read(path,fixture);
+        var border=rows.get(0).border;
+        check(border.width==2&&border.height==2&&border.wordAt(0,0)==0x1234&&border.wordAt(1,0)==0xabcd
+                &&border.wordAt(0,1)==0x03ff&&border.wordAt(1,1)==0xffff,"exact unsigned words by row");
+        check(rows.get(1).border.wordAt(1,1)==0xffff,"shared layout reads same pattern");
+        var other=rows.get(2).border;
+        check(other.width==3&&other.height==1&&other.wordAt(2,0)==0x8180,"non-square layout reads separate pattern");
+        for(int[] xy:new int[][]{{-1,0},{0,-1},{2,0},{0,2},{Integer.MAX_VALUE,1}}){
+            try{border.wordAt(xy[0],xy[1]);throw new AssertionError("out-of-range border coordinates");}
+            catch(IndexOutOfBoundsException expected){}
+        }
+        check(read(path,fixture.putShort(0x280,(short)0)).get(0).border.wordAt(0,0)==0
+                &&border.wordAt(0,0)==0x1234,"prior snapshot is immutable");
+        rejects(path,fixture.putInt(0x248,pointer(0x7fc)),"truncated non-square border");
+        rejects(path,fixture.putInt(0x248,pointer(0x291)),"misaligned border");
+        System.out.println("STUDIO_LAYOUT_BORDER_EXACT_WORDS_DIMENSIONS_AND_BOUNDS_OK");
+    }
+
     private static void eventStorage(File path)throws IOException{
         var bytes=fixture();
         bytes.put(0x300,(byte)2); // Two object rows [0x380,0x3b0).
@@ -910,6 +934,7 @@ public final class FireRedMapCatalogHarness {
             catch(IOException expected){}
             directMapLookup(p);
             catalogFilters(p);
+            borderPattern(p);
             tilesetReferences(p);
             eventStorage(p);
             sharedHeaders(p);

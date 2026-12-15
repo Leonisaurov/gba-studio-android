@@ -61,10 +61,25 @@ public final class FireRedMapCatalog {
         }
     }
 
+    /** Recorded layout border words, not a rendered or walkable map section. */
+    public static final class BorderPattern {
+        public final int width, height;
+        private final byte[] words;
+        private BorderPattern(int width, int height, byte[] words) {
+            this.width = width; this.height = height; this.words = words;
+        }
+        public int wordAt(int x, int y) {
+            if (x < 0 || y < 0 || x >= width || y >= height)
+                throw new IndexOutOfBoundsException("Casilla fuera del patrón de borde");
+            return u16(words, 2 * (y * width + x));
+        }
+    }
+
     public static final class Entry {
         public final int group, map, width, height, layoutId;
         public final int objects, warps, coordinateEvents, backgroundEvents;
         public final boolean mapScripts;
+        public final BorderPattern border;
         public final List<Link> links;
         private final long anchor;
         final long layoutRecord, gridStart, gridEnd, primaryTileset, secondaryTileset;
@@ -74,7 +89,7 @@ public final class FireRedMapCatalog {
         final List<WarpCell> warpCells;
         final List<EventSpan> eventSpans;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
-                      long eventRoot, long scriptRoot, long connectionRoot, List<Link> links,
+                      long eventRoot, long scriptRoot, long connectionRoot, List<Link> links, BorderPattern border,
                       long anchor, long layoutRecord, long gridStart,
                       long primaryTileset, long secondaryTileset,
                       Object catalogIdentity, List<StaticWarp> staticWarps,
@@ -85,7 +100,7 @@ public final class FireRedMapCatalog {
             this.coordinateEvents = counts[2]; this.backgroundEvents = counts[3];
             this.eventRoot = eventRoot; this.scriptRoot = scriptRoot; this.connectionRoot = connectionRoot;
             this.mapScripts = scriptRoot != 0; this.links = Collections.unmodifiableList(links);
-            this.anchor = anchor;
+            this.anchor = anchor; this.border = border;
             this.layoutRecord = layoutRecord;
             this.gridStart = gridStart;
             this.gridEnd = gridStart + 2L * width * height;
@@ -197,7 +212,7 @@ public final class FireRedMapCatalog {
         int bw = u8(geometry, 24), bh = u8(geometry, 25);
         if (w < 1 || h < 1 || w > LIMIT_AXIS || h > LIMIT_AXIS || bw < 1 || bh < 1 || bw > 16 || bh > 16)
             throw invalid("dimensiones del mapa");
-        range(file, u32(geometry, 8), 2L * bw * bh, 2);
+        BorderPattern border = new BorderPattern(bw, bh, read(file, u32(geometry, 8), 2 * bw * bh, 2));
         long grid = u32(geometry, 12);
         range(file, grid, 2L * w * h, 2);
         long primaryTileset = u32(geometry, 16), secondaryTileset = u32(geometry, 20);
@@ -256,7 +271,7 @@ public final class FireRedMapCatalog {
             }
         }
         return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, events, scripts, connection,
-                links, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, warpCells, eventSpans);
+                links, border, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, warpCells, eventSpans);
     }
 
     private static boolean validId(int group, int map, int[] limits) {

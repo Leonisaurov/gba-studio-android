@@ -114,6 +114,32 @@ static int verifyScriptMoveTarget(const char* origin,const char* patched){
     puts("STUDIO_AUTHORED_SCRIPT_MOVE_TARGET_BPS_NATIVE_BOTH_RECTANGLES_OK");
     return 0;
 }
+static int verifyScriptAbsoluteTarget(const char* origin,const char* patched,int spawn){
+    static color_t initial[W*H], check[W*H];
+    if(!render(origin,initial,0,NULL)||!render(patched,check,0,NULL)
+            ||memcmp(initial,check,sizeof(initial)))return 18;
+    if(!render(origin,check,5,NULL)||memcmp(initial,check,sizeof(initial))
+            ||!render(patched,check,5,NULL)||memcmp(initial,check,sizeof(initial)))return 20;
+    if(!render(origin,one,4,NULL)||!render(patched,two,4,NULL))return 21;
+    const color_t magenta=mColorFrom555(31u|(31u<<10))&0xffffff;
+    const color_t cyan=mColorFrom555((31u<<5)|(31u<<10))&0xffffff;
+    for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+        int i=y*W+x, left=box8(x,y,72,40), right=box8(x,y,104,48);
+        int destination=box8(x,y,164,48);
+        if(((initial[i]&0xffffff)==magenta)!=left||((initial[i]&0xffffff)==cyan)!=right
+                ||((one[i]&0xffffff)==magenta)!=(destination||(spawn&&left))
+                ||((one[i]&0xffffff)==cyan)!=right
+                ||((two[i]&0xffffff)==magenta)!=left
+                ||((two[i]&0xffffff)==cyan)!=(destination||(spawn&&right))
+                ||(!left&&!destination&&initial[i]!=one[i])
+                ||(!right&&!destination&&initial[i]!=two[i])){
+            fprintf(stderr,"unexpected absolute target pixel %d,%d\n",x,y);
+            return 22;
+        }
+    }
+    puts(spawn?"STUDIO_AUTHORED_SCRIPT_SPAWN_TEMPLATE_BPS_NATIVE_OK":"STUDIO_AUTHORED_SCRIPT_SETPOS_TARGET_BPS_NATIVE_OK");
+    return 0;
+}
 static int verifyManualJump(const char* origin,const char* patched){
     static color_t initial[W*H], current[W*H];
     if(!render(origin,initial,0,NULL)||!render(patched,current,0,NULL)
@@ -452,6 +478,8 @@ int main(int argc,char**argv){
     if(argc==4&&!strcmp(argv[3],"menu-resume"))return verifyWholeMenu(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"manual-jump"))return verifyManualJump(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"movement"))return verifyMove(argv[1],argv[2],0);
+    if(argc==4&&!strcmp(argv[3],"script-setpos-target"))return verifyScriptAbsoluteTarget(argv[1],argv[2],0);
+    if(argc==4&&!strcmp(argv[3],"script-spawn-template"))return verifyScriptAbsoluteTarget(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"script-move-target"))return verifyScriptMoveTarget(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"remove"))return verifyScriptRemove(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"spawn"))return verifyMove(argv[1],argv[2],1);

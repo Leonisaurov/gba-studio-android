@@ -1114,7 +1114,9 @@ public final class EditorActivity extends Activity {
         for(int i=0;i<objects.size();i++)if(objects.get(i).number()==number)selected=i;
         String[] labels=objects.stream().map(StudioRomDialogue.MovableObject::label).toArray(String[]::new);
         Runnable back=()->showStudioDialogues(terrain,source,draft);
-        var dialog=new AlertDialog.Builder(this).setTitle(line.removalTarget()?"Decoración que se retira":"Objeto que se mueve")
+        var dialog=new AlertDialog.Builder(this).setTitle(line.removalTarget()?"Decoración que se retira":line.scriptMoveTarget()&&line.scriptOperand.spawnPosition()
+                        ?"Objeto que se copia":line.scriptMoveTarget()&&line.scriptOperand.absolutePosition()
+                        ?"Objeto que se recoloca":"Objeto que se mueve")
                 .setSingleChoiceItems(labels,selected,(picker,i)->{
                     if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
                     String chosen=Integer.toString(objects.get(i).number());
@@ -1378,6 +1380,29 @@ public final class EditorActivity extends Activity {
                     resources.setText("Recursos gráficos compartidos");
                     resources.setOnClickListener(v->showMapTilesetUses(base,navigation,mapDialog));
                     body.addView(resources);
+                    Button borderPattern=new Button(this);
+                    borderPattern.setText("Patrón de borde ("+e.border.width+" × "+e.border.height+")");
+                    borderPattern.setOnClickListener(v->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                        StringBuilder words=new StringBuilder();
+                        for(int y=0;y<e.border.height;y++){
+                            if(y>0)words.append('\n');
+                            for(int x=0;x<e.border.width;x++){
+                                if(x>0)words.append("  ");
+                                words.append(String.format(java.util.Locale.ROOT,"%04X",e.border.wordAt(x,y)));
+                            }
+                        }
+                        TextView grid=text(words.toString(),14);
+                        grid.setTypeface(android.graphics.Typeface.MONOSPACE);
+                        grid.setPadding(dp(16),dp(12),dp(16),dp(12));
+                        android.widget.HorizontalScrollView across=new android.widget.HorizontalScrollView(this);
+                        across.addView(grid);
+                        ScrollView down=new ScrollView(this);
+                        down.addView(across);
+                        new AlertDialog.Builder(this).setTitle("Patrón de borde · Valores hexadecimales")
+                            .setView(down).setPositiveButton("Volver al mapa",null).show();
+                    });
+                    body.addView(borderPattern);
                     var eventOverlaps=navigation.eventOverlaps();
                     if(!eventOverlaps.isEmpty()){
                         Button sharedEvents=new Button(this);

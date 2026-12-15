@@ -1157,6 +1157,73 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_SCRIPT_MOVE_EXACT_TARGET_AND_GUARDS_OK");
     }
 
+    private static void scriptAbsoluteTarget(Path work,boolean nativeWitness,boolean spawn)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Objeto que se mueve");
+        var scene=project.getStartScene();
+        scene.getObjects().add(GameObject.create(GameObject.Kind.HERO,24,80));
+        var left=GameObject.create(GameObject.Kind.DECORATION,72,40);
+        left.setWidth(8);left.setHeight(8);left.setColor("#FF00FF");left.setSpritePixels("c".repeat(64));
+        scene.getObjects().add(left);
+        var right=GameObject.create(GameObject.Kind.DECORATION,104,48);
+        right.setWidth(8);right.setHeight(8);right.setColor("#00FFFF");right.setSpritePixels("c".repeat(64));
+        scene.getObjects().add(right);
+        if(!nativeWitness){
+            scene.getObjects().add(GameObject.create(GameObject.Kind.ITEM,152,72));
+            var taller=GameObject.create(GameObject.Kind.DECORATION,152,72);
+            taller.setHeight(16);taller.setWidth(8);
+            scene.getObjects().add(taller);
+        }
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                "set estado 8\n"+(spawn?"spawn ":"setpos ")+left.getId()+" 164 48\nadd estado 3"));
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("absolute-target-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(row->row.scriptOperand!=null).toList();
+        require(rows.size()==4,"target, coordinates and surrounding script steps verified");
+        var line=rows.get(1);var draft=source.draft();
+        require(line.scriptMoveTarget()&&!line.numeric()&&line.original.equals("2")&&line.moveObjects.size()==2,
+                "both decoration templates offered without hero, item or taller template");
+        for(String bad:new String[]{"0","1","2","4","5","255","65536","3,4"})
+            refuse(()->draft.plan(line,bad),"noncandidate or unchanged decoration rejected");
+        draft.add(draft.plan(line,"3"));
+        require(draft.editorLabel(line).contains(spawn?"Objeto que se copia":"Objeto que se recoloca")&&draft.editorLabel(line).contains("104, 48"),"draft labels the selected decoration");
+        draft.add(draft.plan(rows.get(0),"9"));
+        draft.undo();
+        require(draft.text(line).equals("3")&&draft.text(rows.get(0)).equals("8"),"undo is independent");
+        var vector=rows.get(2);
+        require(vector.movement!=null&&vector.original.equals("164,48"),"target retains both coordinates");
+        draft.add(draft.plan(vector,"176,52"));
+        var pair=work.resolve("both.bps");
+        var paired=work.resolve("both.gba");
+        draft.snapshot().export(pair.toFile());
+        BpsPatch.apply(base.toFile(),pair.toFile(),paired.toFile());
+        draft.undo();
+        var patch=work.resolve("absolute-target.bps");var patched=work.resolve("absolute-target-patched.gba");
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),patched.toFile());
+        int start=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+16;
+        byte[] expected=original.clone();expected[start+9]=2;
+        require(Arrays.equals(expected,Files.readAllBytes(patched))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "exactly one template byte changed in copy only");
+        require(StudioRomTerrain.open(patched.toFile()).inspectDialogues().lines().stream()
+                .anyMatch(row->row.scriptMoveTarget()&&row.original.equals("3")),"patched selection reopens");
+        expected[start+10]=52;expected[start+12]=(byte)176;expected[start+14]=52;expected[start+15]=(byte)176;
+        require(Arrays.equals(expected,Files.readAllBytes(paired)),"target and coordinate patches compose in one BPS");
+        Files.delete(pair);Files.delete(paired);
+        var guard=work.resolve("absolute-target-guard.gba");
+        for(int relative:new int[]{9,10,16,24}){
+            byte[] bad=original.clone();
+            bad[start+relative]=(byte)(relative==9?0:99);
+            Files.write(guard,bad);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream().noneMatch(row->row.scriptOperand!=null),
+                    "hero template, noncanonical attributes, unknown neighbor or opaque suffix refuse editing");
+        }
+        Files.delete(guard);
+        if(!nativeWitness)for(var file:java.util.List.of(base,patch,patched))Files.delete(file);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_ABSOLUTE_EXACT_TARGET_AND_GUARDS_OK");
+    }
+
     private static void scriptAbsolutePosition(Path work,boolean nativeWitness,boolean wide,boolean spawn)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Posición de script");
@@ -1826,6 +1893,12 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("script-setpos-target-native")){scriptAbsoluteTarget(Path.of(args[0]),true,false);return;}
+        if(args.length>1&&args[1].equals("script-spawn-template-native")){scriptAbsoluteTarget(Path.of(args[0]),true,true);return;}
+        if(args.length==1){
+            scriptAbsoluteTarget(Path.of(args[0]).resolve("setpos-target"),false,false);
+            scriptAbsoluteTarget(Path.of(args[0]).resolve("spawn-template"),false,true);
+        }
         if(args.length>1&&args[1].equals("script-move-target-native")){scriptMoveTarget(Path.of(args[0]),true);return;}
         if(args.length==1)scriptMoveTarget(Path.of(args[0]).resolve("move-target"),false);
         if(args.length>1&&args[1].equals("script-remove-native")){scriptRemoval(Path.of(args[0]),true);return;}
