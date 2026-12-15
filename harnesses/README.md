@@ -105,12 +105,18 @@ las entregas. En mGBA, el inventario muestra `POCION X2` frente a
 entregas en un solo BPS, deshacer y los casos de rechazo, sin tocar
 etiquetas, condición ni ROM base.
 
-`run-studio-movement-native.sh script-give-name` retargetea una entrega de
-un script propio a otro nombre del mismo ancho para no desplazar el sufijo.
+`run-studio-movement-native.sh script-give-name` prueba cambiar una entrega
+dentro de un script propio a otro nombre del mismo ancho.
 Compara el inventario de mGBA (`POCION X2` → `BOCION X2`) y conserva el resto
 de la imagen, incluidos la segunda entrega y los cuadros previos. El BPS
 cambia solo la clave y el texto de este paso; la cantidad puede editarse por
 separado en ambos órdenes. No renombra el objeto en otros eventos.
+
+`run-studio-movement-native.sh script-give-resize` cambia el ancho del nombre
+de una entrega y recompone solo el sufijo de nombres del evento. En mGBA,
+`POCION X2, BOLSA X3` pasa a `ORBE X2, BOLSA X3`, con los dos contadores
+intactos. JVM prueba alargar y acortar ambos nombres, el presupuesto
+compartido de los terminadores y el rechazo de borradores obsoletos.
 
 `run-studio-movement-native.sh script-scene` prueba cambiar el destino de
 `scene` dentro de un script propio, distinto de un salto entre

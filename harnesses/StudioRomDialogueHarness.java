@@ -1482,7 +1482,7 @@ public final class StudioRomDialogueHarness {
         System.arraycopy(label,0,exact,start+16,label.length);
         var patched=work.resolve("grant-patched.gba");var patch=work.resolve("grant.bps");
         var draft=source.draft();
-        for(String bad:new String[]{"A","DEMASIADO","BOC!ON","poción","      "})
+        for(String bad:new String[]{"A".repeat(64),"BOC!ON","poción","      "})
             refuse(()->draft.plan(name,bad),"wrong size, invalid or equivalent canonical label");
         draft.add(draft.plan(name,"boción"));
         require(draft.scriptGrantItem(quantity).equals("BOCION")&&draft.editorLabel(quantity).contains("Entregar BOCION"),"quantity editor reflects pending retarget");
@@ -1507,6 +1507,75 @@ public final class StudioRomDialogueHarness {
         }
         Files.delete(patch);
         System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_RETARGET_EXACT_BPS_AND_COMPOSITION_OK");
+    }
+
+    private static void scriptGiveResize(Path work)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Mover nombres de entrega");
+        var scene=project.getStartScene();
+        var grant=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"A","",
+                "give POCION 2\ngive BOLSA 3");
+        grant.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(grant);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.OPEN_INVENTORY,"B","",""));
+        byte[] original=new GbaRomExporter().exportProject(project), exact=original.clone();
+        var base=Files.write(work.resolve("grant-resize-origin.gba"),original);
+        var out=work.resolve("grant-resize-patched.gba");var patch=work.resolve("resize.bps");
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(StudioRomDialogue.Line::scriptItemName).toList();
+        require(rows.size()==2,"two names are editable");
+        int event=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        int code=event+18,suffix=code+16;
+        var draft=source.draft();draft.add(draft.plan(rows.get(0),"ORBE"));
+        draft.snapshot().export(patch.toFile());BpsPatch.apply(base.toFile(),patch.toFile(),out.toFile());
+        expectedGrantNames(exact,event,code,suffix,"ORBE","BOLSA",false);
+        require(Arrays.equals(exact,Files.readAllBytes(out))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "shrink shifts only the valid names and updates only the edited key");
+        var reread=StudioRomTerrain.open(out.toFile()).inspectDialogues();
+        require(reread.lines().stream().filter(StudioRomDialogue.Line::scriptItemName).map(l->l.original).toList()
+                .equals(java.util.List.of("ORBE","BOLSA")),"reopens shifted sibling by its original key");
+        var reordered=work.resolve("order.gba");
+        for(boolean first:new boolean[]{true,false}){
+            var multi=source.draft();
+            for(int i:first?new int[]{0,1}:new int[]{1,0})
+                multi.add(multi.plan(rows.get(i),i==0?"POCIONES AZULES":"SOL"));
+            multi.snapshot().export(patch.toFile());BpsPatch.apply(base.toFile(),patch.toFile(),reordered.toFile());
+            expectedGrantNames(exact,event,code,suffix,"POCIONES AZULES","SOL",true);
+            require(Arrays.equals(exact,Files.readAllBytes(reordered)),"grow and shrink are independent of edit order");
+            Files.delete(reordered);
+        }
+        grant.setText("add puntos 0\n".repeat(124)+"give POCION 2\ngive BOLSA 3");
+        var tight=Files.write(work.resolve("tight.gba"),new GbaRomExporter().exportProject(project));
+        var tightDialogues=StudioRomTerrain.open(tight.toFile()).inspectDialogues();
+        var tightRows=tightDialogues.lines().stream().filter(StudioRomDialogue.Line::scriptItemName).toList();
+        require(tightRows.size()==2,"exact-capacity check has two active rows");
+        var capped=tightDialogues.draft();
+        require(capped.limit(tightRows.get(0))==7&&capped.limit(tightRows.get(1))==6,"uses only unused bytes after terminators");
+        var stale=capped.plan(tightRows.get(1),"BOLSAS");
+        capped.add(capped.plan(tightRows.get(0),"POCIMOS"));
+        refuse(()->capped.add(stale),"reject stale plan after another name uses the last byte");
+        capped.add(capped.plan(tightRows.get(0),"PEZ"));
+        capped.add(capped.plan(tightRows.get(1),"BOLSAS"));
+        capped.add(capped.plan(tightRows.get(1),"BOLSONES"));
+        refuse(()->capped.restore(tightRows.get(0)),"restoration cannot exceed shared suffix capacity");
+        capped.undo();
+        require(capped.text(tightRows.get(1)).equals("BOLSAS"),"undo recovers last valid layout");
+        Files.delete(tight);Files.delete(patch);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_RESIZE_SUFFIX_EXACT_BPS_AND_BUDGET_OK");
+    }
+
+    private static void expectedGrantNames(byte[] expected,int event,int code,int suffix,String first,String second,boolean both){
+        var words=java.nio.ByteBuffer.wrap(expected).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        java.util.Arrays.fill(expected,suffix,event+GbaRomExporter.EVENT_DATA_SIZE,(byte)0);
+        int offset=suffix;
+        String[] labels={first,second};
+        for(int i=0;i<labels.length;i++){
+            byte[] label=labels[i].getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            int key=0x811c9dc5;
+            for(byte value:label)key=(key^(value&255))*0x01000193;
+            if(i==0||both)words.putInt(code+8*i+2,key);
+            System.arraycopy(label,0,expected,offset,label.length);offset+=label.length+1;
+        }
     }
 
     private static void scriptFlagToggle(Path work,boolean nativeWitness)throws Exception{
@@ -1968,6 +2037,7 @@ public final class StudioRomDialogueHarness {
         if(args.length==1)scriptMoveVector(Path.of(args[0]).resolve("script-move"),false);
         if(args.length>1&&args[1].equals("script-scene-native")){scriptSceneDestination(Path.of(args[0]),true);return;}
         if(args.length==1)scriptSceneDestination(Path.of(args[0]).resolve("script-scene"),false);
+        if(args.length>1&&args[1].equals("script-give-resize-native")){scriptGiveResize(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("script-give-name-native")){scriptGiveName(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("script-give-native")){scriptGiveAmount(Path.of(args[0]),true);return;}
         if(args.length==1)scriptGiveAmount(Path.of(args[0]).resolve("script-give"),false);

@@ -195,7 +195,7 @@ public final class StudioRomDialogue {
         public boolean removalTarget(){return movementTarget()&&scriptOperand!=null&&scriptOperand.removalTarget();}
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
-        public boolean scriptItemName(){return scriptOperand!=null&&scriptOperand.itemNameOffset()>=0;}
+        public boolean scriptItemName(){return scriptOperand!=null&&scriptOperand.itemNames()!=null;}
         public boolean signedNumber(){return conditionOperator!=null||variableAction!=null||itemEffect||scriptOperand!=null&&!scriptItemName()&&!scriptOperand.relativeMovement()&&!scriptOperand.absolutePosition()&&!scriptOperand.removalTarget();}
         public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
@@ -204,9 +204,11 @@ public final class StudioRomDialogue {
                 +(scriptOperand!=null?" · "+scriptOperand.label():classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicPlayback()!=null?" · Reproducción musical":musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
-    public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit,String item,int itemNameOffset) {
+    private record ScriptNames(int start,int end) {}
+
+    public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit,String item,ScriptNames itemNames) {
         ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit,String item){
-            this(instruction,operation,key,targetStep,comparator,destinationLimit,item,-1);
+            this(instruction,operation,key,targetStep,comparator,destinationLimit,item,null);
         }
         ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit){
             this(instruction,operation,key,targetStep,comparator,destinationLimit,null);
@@ -230,7 +232,7 @@ public final class StudioRomDialogue {
             if(absolutePosition())return "Script · Paso "+instruction+" · Posición absoluta";
             if(relativeMovement())return "Script · Paso "+instruction+" · Desplazamiento relativo";
             if(sceneDestination())return "Script · Paso "+instruction+" · Destino de escena";
-            if(itemNameOffset>=0)return "Script · Paso "+instruction+" · Objeto que se entrega";
+            if(itemNames!=null)return "Script · Paso "+instruction+" · Objeto que se entrega";
             if(item!=null)return "Script · Paso "+instruction+" · Entregar "+item;
             if(jumpDestination())return "Script · Paso "+instruction+" · "
                     +(comparator==null?"Salto directo":"Destino del salto condicional");
@@ -516,13 +518,14 @@ public final class StudioRomDialogue {
                             ||size<1||size>GameScriptCompiler.MAX_INSTRUCTIONS||start+size*8>tail)continue;
                     var operands=new ArrayList<Line>();
                     int verified=0, names=start+size*8;
+                    var nameRange=new ScriptNames(names,tail);
                     for(int i=0;i<size;i++){
                         int cursor=start+8*i;
                         var operand=inspectScriptOperand(rom,cursor,i,size,names,tail,scenes);
                         if(operand==null)break;
                         if(operand.item()!=null){
-                            var nameOperand=new ScriptOperand(operand.instruction(),operand.operation(),operand.key(),0,null,0,null,names);
-                            operands.add(new Line(s,e,cursor+2,operand.item(),triggers[trigger],operand.item().length(),
+                            var nameOperand=new ScriptOperand(operand.instruction(),operand.operation(),operand.key(),0,null,0,null,nameRange);
+                            operands.add(new Line(s,e,cursor+2,operand.item(),triggers[trigger],Math.max(DISPLAY_CHARS,operand.item().length()),
                                     null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,nameOperand));
                             names+=operand.item().length()+1;
                         }
@@ -895,8 +898,6 @@ public final class StudioRomDialogue {
         if(line.scriptItemName()){
             String item=normalizeText(entered,limit);
             int key=scriptItemKey(item);
-            if(item.length()!=line.original.length())
-                throw new IOException("Conserva exactamente "+line.original.length()+" caracteres para no mover otros nombres.");
             if(key==0||key==EMPTY_KEY||key==line.scriptOperand.key())
                 throw new IOException("El nombre no distingue otro objeto del inventario.");
             return new Edit(line,item);
@@ -958,6 +959,13 @@ public final class StudioRomDialogue {
         }
         public int limit(Line line){
             if(!lines.contains(line))throw new IllegalArgumentException("Diálogo de otra ROM.");
+            if(line.scriptItemName()){
+                var group=line.scriptOperand.itemNames();
+                int available=group.end()-group.start()-1;
+                for(Line other:lines)if(other!=line&&other.scriptItemName()&&other.scriptOperand.itemNames().equals(group))
+                    available-=text(other).length()+1;
+                return Math.min(line.maxChars,available);
+            }
             if(line.choice==null)return line.maxChars;
             int available=line.choice.capacity-line.choice.originals.length;
             for(Line other:lines)if(other!=line&&other.choice==line.choice)
@@ -1071,6 +1079,8 @@ public final class StudioRomDialogue {
             if(next!=null&&old==null&&changes.size()==MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
             if(line.buttonBinding()&&next!=null&&occupiedInDraft(line,next.replacement))
                 throw new IOException("Otro evento del borrador ya usa ese botón.");
+            if(line.scriptItemName()&&(next==null?line.original:next.replacement).length()>limit(line))
+                throw new IOException("Los nombres del script superan su espacio. Acorta primero otro nombre.");
             if(line.choice!=null&&(next==null?line.original:next.replacement).length()>limit(line))
                 throw new IOException("El encabezado y las opciones superan juntos el espacio del menú.");
             remember(List.of(new Change(line,old)));
@@ -1173,12 +1183,25 @@ public final class StudioRomDialogue {
         int count(){return edits.size();}
         void apply(byte[] rom){
             var menus=new java.util.LinkedHashMap<Choice,String[]>();
+            var names=new java.util.LinkedHashMap<ScriptNames,java.util.Map<Line,String>>();
             for(Edit edit:edits){
                 var line=edit.line;
                 if(line.choice==null)edit.writeDialogue(rom);
                 else menus.computeIfAbsent(line.choice,key->key.originals.clone())[line.field]=edit.replacement;
+                if(line.scriptItemName())names.computeIfAbsent(line.scriptOperand.itemNames(),key->new java.util.HashMap<>())
+                        .put(line,edit.replacement);
             }
             menus.forEach((menu,values)->menu.write(rom,values));
+            names.forEach((range,values)->{
+                // Rebuild each validated suffix once, in original instruction order.
+                int cursor=range.start();
+                java.util.Arrays.fill(rom,range.start(),range.end(),(byte)0);
+                for(Line line:lines)if(line.scriptItemName()&&line.scriptOperand.itemNames().equals(range)){
+                    byte[] label=values.getOrDefault(line,line.original).getBytes(StandardCharsets.US_ASCII);
+                    System.arraycopy(label,0,rom,cursor,label.length);
+                    cursor+=label.length+1;
+                }
+            });
         }
     }
 
@@ -1207,8 +1230,6 @@ public final class StudioRomDialogue {
             if(line.scriptItemName()){
                 int key=scriptItemKey(replacement);
                 for(int i=0;i<4;i++)rom[line.start+i]=(byte)(key>>>(8*i));
-                byte[] name=replacement.getBytes(StandardCharsets.US_ASCII);
-                System.arraycopy(name,0,rom,line.scriptOperand.itemNameOffset(),name.length);
                 return;
             }
             if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination()){

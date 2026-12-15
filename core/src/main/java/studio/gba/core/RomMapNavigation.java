@@ -515,6 +515,65 @@ public final class RomMapNavigation {
         return moveTo(overlap.map, null);
     }
 
+    /** A recorded terrain/border cell overlaps opaque bytes interpreted as event rows. */
+    public static final class GridEventOverlap {
+        public final FireRedMapCatalog.Entry map;
+        public final boolean sourceGrid, border;
+        public final int firstX, firstY, lastX, lastY;
+        public final long bytes;
+        private final Object origin;
+        private final String eventRows;
+
+        private GridEventOverlap(RomMapNavigation nav, FireRedMapCatalog.Entry map,
+                                 FireRedMapCatalog.EventSpan events, boolean sourceGrid, boolean border,
+                                 long start, int width, long lo, long hi) {
+            this.origin = nav.stamp; this.map = map; this.sourceGrid = sourceGrid; this.border = border;
+            this.bytes = hi - lo;
+            int first = (int)((lo - start) / 2), last = (int)((hi - 1 - start) / 2);
+            firstX = first % width; firstY = first / width;
+            lastX = last % width; lastY = last / width;
+            eventRows = events.label(lo, hi);
+        }
+
+        public String label() {
+            String cells = (border ? "Borde" : "Terreno") + " (" + firstX + ", " + firstY + ")";
+            if (firstX != lastX || firstY != lastY) cells += " → (" + lastX + ", " + lastY + ")";
+            return map.label() + "\n" + (sourceGrid ? cells + " · " + eventRows : eventRows + " · " + cells)
+                    + " · " + bytes + " bytes";
+        }
+    }
+
+    private void gridEventRows(List<GridEventOverlap> rows, FireRedMapCatalog.Entry candidate,
+                               FireRedMapCatalog.Entry grid, List<FireRedMapCatalog.EventSpan> spans,
+                               boolean sourceGrid) {
+        for (var span : spans) {
+            long lo = Math.max(grid.gridStart, span.start), hi = Math.min(grid.gridEnd, span.end);
+            if (lo < hi) rows.add(new GridEventOverlap(this, candidate, span, sourceGrid, false,
+                    grid.gridStart, grid.width, lo, hi));
+            lo = Math.max(grid.border.start, span.start); hi = Math.min(grid.border.end, span.end);
+            if (lo < hi) rows.add(new GridEventOverlap(this, candidate, span, sourceGrid, true,
+                    grid.border.start, grid.border.width, lo, hi));
+        }
+    }
+
+    public List<GridEventOverlap> gridEventOverlaps() {
+        var rows = new ArrayList<GridEventOverlap>();
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        for (var candidate : maps) {
+            if (candidate.catalogIdentity != current.catalogIdentity) continue;
+            gridEventRows(rows, candidate, current, candidate.eventSpans, true);
+            if (candidate != current) gridEventRows(rows, candidate, candidate, current.eventSpans, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectGridEventOverlap(GridEventOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.map.group, row.map.map)) != row.map)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return row.map == current ? this : moveTo(row.map, null);
+    }
+
     /** Header slots only: equality does not resolve downstream calls, bytes, or execution. */
     public enum HeaderSlot {
         EVENTS("Descriptor de eventos"), SCRIPTS("Inicio de scripts de mapa"),

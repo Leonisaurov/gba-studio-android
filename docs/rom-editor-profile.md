@@ -139,3 +139,8 @@ Si una cuadrícula de borde y una de terreno se solapan en la ROM, **Borde y
 terreno solapados** indica el primer valor compartido en las coordenadas
 propias de cada cuadrícula y permite inspeccionar el otro mapa. Advertir de
 esta dependencia no autoriza editarla ni implica una conexión en el juego.
+
+**Cuadrículas y eventos solapados** advierte cuando el mismo tramo está
+registrado tanto en el terreno o borde como en una tabla de objetos, accesos
+o eventos. Indica las celdas y filas afectadas. No ejecuta eventos ni habilita
+la edición de esos bytes, incluso si pertenecen al mapa que ya está abierto.

@@ -1159,8 +1159,8 @@ public final class EditorActivity extends Activity {
                     +(line.tone.sample()?" La forma de onda no cambia.":"")
                     +(line.tone.frequency()?" La vista previa muestra la frecuencia nominal codificada.":""),14));
         else if(line.scriptItemName())
-            body.addView(text("Elige qué objeto entrega este paso. Conserva "+line.maxChars
-                    +" caracteres. No cambia la cantidad ni se renombran otros eventos.",14));
+            body.addView(text("Elige qué objeto entrega este paso. Hasta "+draft.limit(line)
+                    +" caracteres según el espacio del script. No cambia la cantidad ni se renombran otros eventos.",14));
         else if(line.scriptOperand!=null&&line.scriptOperand.item()!=null)
             body.addView(text("Cantidad de "+draft.scriptGrantItem(line)+" (1–32767). Se conservan el objeto, la condición y el disparador.",14));
         else if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination())
@@ -1181,7 +1181,8 @@ public final class EditorActivity extends Activity {
             body.addView(text("Variable "+line.conditionOperator+" valor · entero de -32768 a 32767. No cambia la variable ni el operador.",14));
         else body.addView(text("Hasta "+draft.limit(line)+" letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
         EditText input=new EditText(this);
-        input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
+        input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(
+                line.scriptItemName()?Math.max(1,draft.limit(line)):200)});
         if(line.scriptOperand!=null&&line.scriptOperand.item()!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         else if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null||line.item!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
@@ -1431,6 +1432,22 @@ public final class EditorActivity extends Activity {
                                 .setItems(labels,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     var next=navigation.inspectBorderTerrainOverlap(borderTerrain.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
+                    var gridEvents=navigation.gridEventOverlaps();
+                    if(!gridEvents.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Cuadrículas y eventos solapados ("+gridEvents.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=gridEvents.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectGridEventOverlap(gridEvents.get(i));
                                     if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });

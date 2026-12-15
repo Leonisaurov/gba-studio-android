@@ -172,6 +172,40 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_BORDER_TERRAIN_CROSS_ROLE_STORAGE_ALIASES_OK");
     }
 
+    private static void gridEventOverlaps(File path)throws IOException{
+        var f=fixture().putInt(0x304,pointer(0x5d4)).putInt(0x248,pointer(0x5d0));
+        var maps=read(path,f);
+        var nav=RomMapNavigation.start(maps,maps.get(0));
+        var rows=nav.gridEventOverlaps();
+        check(rows.size()==3,"self, shared terrain and one distinct border");
+        var self=rows.get(0);
+        check(self.map==maps.get(0)&&self.sourceGrid&&!self.border&&self.bytes==4
+                &&self.firstX==10&&self.firstY==8&&self.lastX==11&&self.lastY==8,
+                "partial object row crosses two real terrain cells");
+        check(self.label().contains("Objetos · Fila 0")&&nav.inspectGridEventOverlap(self)==nav,
+                "self dependency displays the true row without adding navigation history");
+        check(rows.get(1).map==maps.get(1)&&!rows.get(1).sourceGrid&&!rows.get(1).border,
+                "shared terrain of another map has its own dependency");
+        var peer=rows.get(2);
+        check(peer.map==maps.get(2)&&!peer.sourceGrid&&peer.border&&peer.bytes==4
+                &&peer.firstX==0&&peer.firstY==1&&peer.lastX==1&&peer.lastY==1,
+                "same object bytes overlap the other map's border, not its terrain");
+        var next=nav.inspectGridEventOverlap(peer);
+        var back=next.gridEventOverlaps().get(0);
+        check(back.sourceGrid&&back.border&&back.map==maps.get(0)&&back.bytes==peer.bytes,
+                "dependency appears in both directions");
+        try{next.inspectGridEventOverlap(peer);throw new AssertionError("stale row accepted");}
+        catch(IllegalArgumentException expected){}
+        try{rows.clear();throw new AssertionError("mutable rows");}
+        catch(UnsupportedOperationException expected){}
+        var adjacent=read(path,f.putInt(0x304,pointer(0x5d8)));
+        check(RomMapNavigation.start(adjacent,adjacent.get(0)).gridEventOverlaps().isEmpty(),
+                "adjacent spans do not overlap");
+        check(RomMapNavigation.start(List.of(maps.get(0),maps.get(1),adjacent.get(2)),maps.get(0))
+                .gridEventOverlaps().size()==2,"identical addresses in foreign snapshots are not related");
+        System.out.println("STUDIO_GRID_EVENT_CROSS_ROLE_EXACT_CELLS_ROWS_AND_SNAPSHOT_OK");
+    }
+
     private static void eventStorage(File path)throws IOException{
         var bytes=fixture();
         bytes.put(0x300,(byte)2); // Two object rows [0x380,0x3b0).
@@ -1008,6 +1042,7 @@ public final class FireRedMapCatalogHarness {
             borderPattern(p);
             borderPeers(p);
             borderTerrainOverlaps(p);
+            gridEventOverlaps(p);
             tilesetReferences(p);
             eventStorage(p);
             sharedHeaders(p);

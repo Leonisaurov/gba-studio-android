@@ -23,6 +23,7 @@ case "${1:-movement}" in
     script-scene) fixture=script-scene-native; stem=jump; mode=manual-jump ;;
     script-give) fixture=script-give-native; stem=item; mode=item-quantity ;;
     script-give-name) fixture=script-give-name-native; stem=grant; mode=script-grant-name ;;
+    script-give-resize) fixture=script-give-resize-native; stem=grant-resize; mode=script-grant-resize ;;
     script-toggle) fixture=script-toggle-native; stem=flag; mode=flag ;;
     script-flag) fixture=script-flag-native; stem=branch; mode=script-operand ;;
     script-arithmetic-mode) fixture=script-arithmetic-mode-native; stem=branch; mode=script-operand ;;
@@ -31,7 +32,7 @@ case "${1:-movement}" in
     script-comparator) fixture=script-comparator-native; stem=branch; mode=script-operand ;;
     script-button) fixture=script-button-native; stem=script-button; mode=event-key ;;
     button) fixture=event-key-native; stem=event-key; mode=event-key ;;
-    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|script-comparison|script-comparator|script-destination|script-conditional-target|script-spawn|script-remove|script-setpos|script-move|script-move-target|script-setpos-target|script-spawn-template|script-scene|script-give|script-give-name|script-toggle|script-flag|script-arithmetic-mode|script-button|button]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|script-comparison|script-comparator|script-destination|script-conditional-target|script-spawn|script-remove|script-setpos|script-move|script-move-target|script-setpos-target|script-spawn-template|script-scene|script-give|script-give-name|script-give-resize|script-toggle|script-flag|script-arithmetic-mode|script-button|button]" >&2; exit 2 ;;
 esac
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 mkdir "$out/roms"
@@ -58,5 +59,7 @@ if [[ "$negative" == 0 ]]; then
 fi
 if [[ "$mode" == script-grant-name ]]; then
     test "$negative" -eq 54
+elif [[ "$mode" == script-grant-resize ]]; then
+    test "$negative" -eq 57
 fi
 "$out/mgba" "$base" "$out/roms/$stem-patched.gba" "$mode"
