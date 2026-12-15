@@ -113,6 +113,14 @@ los límites y rechaza instrucciones no reconocidas y objetos inválidos.
 En mGBA, la decoración de 8×8 aparece en (64,44) en la base y en (88,8)
 con el parche, sin cambios fuera de los rectángulos esperados.
 
+`run-studio-movement-native.sh script-setpos` prueba la posición
+absoluta `setpos` de una decoración dentro de un script propio. La
+posición debe dejar el objeto entero dentro del mapa. El BPS mantiene
+coherentes las coordenadas completas y su copia de bytes bajos. El
+arnés JVM prueba coordenadas superiores a 255 en ambos ejes y se
+rehúsa a editar un script con ambas copias en desacuerdo. En mGBA, el
+objeto de 8×8 cambia de (64,44) a (88,8) sin afectar otros píxeles.
+
 ### Authored music playback in BPS
 
 `run-studio-music-playback-pcm.sh` uses the same pinned mGBA build and variables

@@ -985,6 +985,66 @@ public final class StudioRomDialogueHarness {
         Files.delete(base);Files.delete(patch);Files.delete(output);
         System.out.println("STUDIO_AUTHORED_SAMPLE_RATE_DURATION_EXACT_BPS_WAVEFORM_AND_GUARDS_OK");
     }
+    private static void scriptAbsolutePosition(Path work,boolean nativeWitness,boolean wide)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Posición de script");
+        var scene=project.getStartScene();
+        if(wide)scene.setMapSize(80,80);
+        scene.getObjects().add(GameObject.create(GameObject.Kind.HERO,24,80));
+        var prop=GameObject.create(GameObject.Kind.DECORATION,72,40);
+        prop.setWidth(8);prop.setHeight(8);prop.setColor("#FF00FF");prop.setSpritePixels("c".repeat(64));
+        scene.getObjects().add(prop);
+        int x0=wide?320:64,y0=wide?280:44,x1=wide?527:88,y1=wide?535:8;
+        var script=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                "set estado 8\nsetpos "+prop.getId()+" "+x0+" "+y0+"\nadd estado 3");
+        script.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(script);
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("move-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(row->row.scriptOperand!=null).toList();
+        require(rows.size()==3&&rows.get(1).movement!=null&&rows.get(1).scriptOperand.absolutePosition()
+                &&rows.get(1).original.equals(x0+","+y0),"canonical absolute world coordinates and adjacent operands appear");
+        var line=rows.get(1);var draft=source.draft();
+        int maxX=line.movement.maxX(),maxY=line.movement.maxY();
+        for(String bad:new String[]{"-1,0","0,-1",(maxX+1)+",0","0,"+(maxY+1),line.original,"1,2,3"})
+            refuse(()->draft.plan(line,bad),"invalid or unchanged positions are rejected");
+        require(draft.plan(line,maxX+","+maxY).replacement.equals(maxX+","+maxY),"last point with whole prop inside");
+        if(wide)require(draft.plan(line,"0,0").replacement.equals("0,0"),"origin is a valid canonical position");
+        draft.add(draft.plan(line,x1+","+y1));
+        draft.add(draft.plan(rows.get(0),"9"));
+        var paired=draft.snapshot();
+        draft.undo();
+        require(draft.text(rows.get(0)).equals("8")&&draft.text(line).equals(x1+","+y1),"undo neighbor preserves position");
+        var patch=work.resolve("move.bps");var patched=work.resolve("move-patched.gba");
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),patched.toFile());
+        int start=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+18;
+        int at=start+8;
+        byte[] exact=original.clone();
+        exact[at+2]=(byte)y1;exact[at+3]=(byte)(y1>>>8);
+        exact[at+4]=(byte)x1;exact[at+5]=(byte)(x1>>>8);
+        exact[at+6]=(byte)y1;exact[at+7]=(byte)x1;
+        require(Arrays.equals(exact,Files.readAllBytes(patched))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "full and compact coordinates agree; other fields and base remain exact");
+        var replay=StudioRomTerrain.open(patched.toFile()).inspectDialogues().lines();
+        require(replay.stream().anyMatch(row->row.scriptOperand!=null&&row.scriptOperand.absolutePosition()
+                &&row.original.equals(x1+","+y1)),"patched position reopens with no coordinate truncation");
+        var pair=work.resolve("both.bps");var both=work.resolve("both.gba");
+        paired.export(pair.toFile());BpsPatch.apply(base.toFile(),pair.toFile(),both.toFile());
+        exact[start+6]=9;
+        require(Arrays.equals(exact,Files.readAllBytes(both)),"position and adjacent arithmetic compose");
+        var guard=work.resolve("guard.gba");
+        for(int offset:new int[]{at+1,at+4,at+6,at+8}){
+            byte[] bad=original.clone();bad[offset]=(byte)(offset==at+1?0:99);Files.write(guard,bad);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(row->row.event==0&&row.scriptOperand!=null),"hero, conflicting coordinates or unknown neighbor refuses script");
+        }
+        for(var file:java.util.List.of(guard,pair,both))Files.delete(file);
+        if(!nativeWitness)for(var file:java.util.List.of(base,patch,patched))Files.delete(file);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_SETPOS_EXACT_DUAL_COORDINATES_AND_GUARDS_OK "+(wide?"wide":"normal"));
+    }
+
     private static void scriptMoveVector(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Movimiento de script");
@@ -1535,6 +1595,8 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("script-setpos-native")){scriptAbsolutePosition(Path.of(args[0]),true,false);return;}
+        if(args.length==1){scriptAbsolutePosition(Path.of(args[0]).resolve("setpos"),false,false);scriptAbsolutePosition(Path.of(args[0]).resolve("setpos-wide"),false,true);}
         if(args.length>1&&args[1].equals("script-move-native")){scriptMoveVector(Path.of(args[0]),true);return;}
         if(args.length==1)scriptMoveVector(Path.of(args[0]).resolve("script-move"),false);
         if(args.length>1&&args[1].equals("script-scene-native")){scriptSceneDestination(Path.of(args[0]),true);return;}

@@ -27,6 +27,8 @@ public final class RomMapView {
 
     public enum ScriptReference { ABSENT, IN_ROM, OUTSIDE_ROM }
 
+    public record ObjectMovement(int type, int rangeX, int rangeY) {}
+
     /** Static event metadata only. This does not identify an active character or a running script. */
     public static final class Overlay {
         public final OverlayKind kind;
@@ -40,6 +42,7 @@ public final class RomMapView {
         public final Integer sourceWarpSlot;
         public final ScriptReference scriptReference;
         public final Long scriptAddress;
+        public final ObjectMovement objectMovement;
 
         Overlay(OverlayKind kind, int x, int y, boolean inMap, Integer elevation, Integer localId,
                 Integer graphicsId, Integer eventType, Integer destinationMapGroup,
@@ -60,6 +63,14 @@ public final class RomMapView {
                 Integer graphicsId, Integer eventType, Integer destinationMapGroup,
                 Integer destinationMapNumber, Integer destinationWarpId, Integer trigger, Integer index,
                 ScriptReference scriptReference, Long scriptAddress, Integer sourceWarpSlot) {
+            this(kind, x, y, inMap, elevation, localId, graphicsId, eventType, destinationMapGroup,
+                    destinationMapNumber, destinationWarpId, trigger, index, scriptReference, scriptAddress, sourceWarpSlot, null);
+        }
+
+        Overlay(OverlayKind kind, int x, int y, boolean inMap, Integer elevation, Integer localId,
+                Integer graphicsId, Integer eventType, Integer destinationMapGroup,
+                Integer destinationMapNumber, Integer destinationWarpId, Integer trigger, Integer index,
+                ScriptReference scriptReference, Long scriptAddress, Integer sourceWarpSlot, ObjectMovement objectMovement) {
             this.kind = kind;
             this.x = x;
             this.y = y;
@@ -76,6 +87,7 @@ public final class RomMapView {
             this.scriptReference = scriptReference;
             this.scriptAddress = scriptAddress;
             this.sourceWarpSlot = sourceWarpSlot;
+            this.objectMovement = objectMovement;
         }
     }
 

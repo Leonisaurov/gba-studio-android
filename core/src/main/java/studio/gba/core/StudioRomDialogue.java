@@ -178,7 +178,7 @@ public final class StudioRomDialogue {
         public boolean movementTarget(){return !moveObjects.isEmpty();}
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
-        public boolean signedNumber(){return conditionOperator!=null||variableAction!=null||itemEffect||scriptOperand!=null&&!scriptOperand.relativeMovement();}
+        public boolean signedNumber(){return conditionOperator!=null||variableAction!=null||itemEffect||scriptOperand!=null&&!scriptOperand.relativeMovement()&&!scriptOperand.absolutePosition();}
         public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
@@ -194,6 +194,7 @@ public final class StudioRomDialogue {
             this(instruction,operation,key,targetStep,comparator,0);
         }
         public boolean jumpDestination(){return destinationLimit>0;}
+        public boolean absolutePosition(){return operation==GameScriptCompiler.Op.SETPOS;}
         public boolean relativeMovement(){return operation==GameScriptCompiler.Op.MOVE;}
         public boolean sceneDestination(){return operation==GameScriptCompiler.Op.SCENE;}
         public boolean flagState(){return operation==GameScriptCompiler.Op.FLAG;}
@@ -202,6 +203,7 @@ public final class StudioRomDialogue {
                     ?instruction+1:Math.max(instruction+1,33);
         }
         public String label(){
+            if(absolutePosition())return "Script · Paso "+instruction+" · Fijar posición del objeto "+targetStep;
             if(relativeMovement())return "Script · Paso "+instruction+" · Desplazar objeto "+targetStep;
             if(sceneDestination())return "Script · Paso "+instruction+" · Destino de escena";
             if(item!=null)return "Script · Paso "+instruction+" · Entregar "+item;
@@ -241,6 +243,12 @@ public final class StudioRomDialogue {
         if(opcode==GameScriptCompiler.Op.SCENE.id){
             if(variable!=0||u16(rom,cursor+6)!=0||aux>=sceneCount)return null;
             return new ScriptOperand(instruction+1,GameScriptCompiler.Op.SCENE,0,aux+1,null);
+        }
+        if(opcode==GameScriptCompiler.Op.SETPOS.id){
+            int x=variable>>>16,y=variable&0xffff;
+            if(x>=GameScene.MAX_TILE_MAP_WIDTH*GameScene.TILE_SIZE||y>=GameScene.MAX_TILE_MAP_HEIGHT*GameScene.TILE_SIZE
+                    ||u16(rom,cursor+6)!=((x&255)<<8|(y&255)))return null;
+            return new ScriptOperand(instruction+1,GameScriptCompiler.Op.SETPOS,variable,aux+1,null);
         }
         if(opcode==GameScriptCompiler.Op.MOVE.id){
             if(variable!=0)return null;
@@ -475,6 +483,19 @@ public final class StudioRomDialogue {
                         var operand=inspectScriptOperand(rom,cursor,i,size,names,tail,scenes);
                         if(operand==null)break;
                         if(operand.item()!=null)names+=operand.item().length()+1;
+                        if(operand.absolutePosition()){
+                            int object=operand.targetStep();
+                            if(scriptMovable.stream().noneMatch(candidate->candidate.number()==object))break;
+                            int objectAt=scene+GbaRomExporter.SCENE_HEADER_SIZE+(object-1)*GbaRomExporter.OBJECT_SIZE;
+                            int maxX=u16(rom,scene+8)*GameScene.TILE_SIZE-u16(rom,objectAt+4);
+                            int maxY=u16(rom,scene+10)*GameScene.TILE_SIZE-u16(rom,objectAt+6);
+                            int x=operand.key()>>>16,y=operand.key()&0xffff;
+                            if(x>maxX||y>maxY)break;
+                            verified++;
+                            operands.add(new Line(s,e,cursor+2,x+","+y,triggers[trigger],9,null,0,null,-1,
+                                    null,null,new Movement(object,maxX,maxY),null,0,null,false,null,List.of(),false,operand));
+                            continue;
+                        }
                         if(operand.relativeMovement()){
                             int object=operand.targetStep();
                             if(scriptMovable.stream().noneMatch(candidate->candidate.number()==object))break;
@@ -509,7 +530,7 @@ public final class StudioRomDialogue {
                         }
                     }
                     // A partially inferred program is never editable. Only arithmetic,
-                    // canonical flags, forward branches, scene transitions, relative moves and item grants are admitted.
+                    // canonical flags, forward branches, scene transitions, safe positions, relative moves and item grants are admitted.
                     if(verified==size&&allZero(rom,names,tail))bindings.addAll(operands);
                     continue;
                 }
@@ -758,6 +779,8 @@ public final class StudioRomDialogue {
                 throw new IOException("Escribe los dos valores enteros X, Y separados por una coma.");
             String[] parts=pair.split(",",2);
             int dx=Integer.parseInt(parts[0].trim()),dy=Integer.parseInt(parts[1].trim());
+            if(line.scriptOperand!=null&&line.scriptOperand.absolutePosition()&&(dx<0||dy<0))
+                throw new IOException("Las coordenadas de la posición no pueden ser negativas.");
             if(line.scriptOperand!=null&&line.scriptOperand.relativeMovement()
                     &&(dx<Byte.MIN_VALUE||dx>Byte.MAX_VALUE||dy<Byte.MIN_VALUE||dy>Byte.MAX_VALUE))
                 throw new IOException("El desplazamiento del script limita cada eje a −128–127 px.");
@@ -1112,6 +1135,12 @@ public final class StudioRomDialogue {
             if(line.movement!=null){
                 String[] delta=replacement.split(",",2);
                 int dx=Integer.parseInt(delta[0]),dy=Integer.parseInt(delta[1]);
+                if(line.scriptOperand!=null&&line.scriptOperand.absolutePosition()){
+                    rom[line.start]=(byte)dy;rom[line.start+1]=(byte)(dy>>>8);
+                    rom[line.start+2]=(byte)dx;rom[line.start+3]=(byte)(dx>>>8);
+                    rom[line.start+4]=(byte)dy;rom[line.start+5]=(byte)dx;
+                    return;
+                }
                 rom[line.start]=(byte)dx;
                 if(line.scriptOperand!=null&&line.scriptOperand.relativeMovement()){
                     rom[line.start+1]=(byte)dy;

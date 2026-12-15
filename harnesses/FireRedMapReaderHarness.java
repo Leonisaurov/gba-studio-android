@@ -449,6 +449,33 @@ public final class FireRedMapReaderHarness {
         System.out.println("STUDIO_SYNTHETIC_EVENT_HEIGHT_VS_TERRAIN_READONLY_OK");
     }
 
+    private static void objectMovementDiagnostics(File f) throws IOException {
+        Fixture x = new Fixture(true, 12, 9);
+        // Normal ranges exactly touch the layout edge. Clone uses the same byte
+        // patterns in its distinct union member but must never look like movement.
+        x.rom[x.object + 9] = (byte) 0xff;
+        x.rom[x.object + 10] = 0x12;
+        x.rom[x.object + 11] = (byte) 0xfd;
+        half(x.rom, x.object + 28, 2); half(x.rom, x.object + 30, 1);
+        x.rom[x.object + 33] = (byte) 0xff;
+        x.rom[x.object + 34] = (byte) 0xfe;
+        Files.write(f.toPath(), x.rom);
+        var map = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic movement");
+        var details = new RomMapEventInspector(map).details(2, 1);
+        expect(details.size() == 2 && details.get(0).contains("Movimiento registrado 255 · Rango X 2 / Y 1")
+                && !details.get(0).contains("fuera del mapa"), "byte and nibbles exact, touching edge is not outside");
+        expect(map.overlays.get(1).objectMovement == null && !details.get(1).contains("Movimiento"),
+                "clone union bytes not interpreted as normal motion");
+        x.rom[x.object + 10] = (byte) 0xf0;
+        Files.write(f.toPath(), x.rom);
+        var outside = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic boundary");
+        var line = new RomMapEventInspector(outside).details(2, 1).get(0);
+        expect(line.contains("Rango X 0 / Y 15") && line.contains("fuera del mapa (no es una ruta)"),
+                "full unsigned range and zero preserved; raw geometry is not gameplay");
+        expect(java.util.Arrays.equals(Files.readAllBytes(f.toPath()), x.rom), "read-only movement diagnostics");
+        System.out.println("STUDIO_SYNTHETIC_OBJECT_MOVEMENT_NIBBLES_AND_BOUNDARY_READONLY_OK");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
@@ -457,6 +484,7 @@ public final class FireRedMapReaderHarness {
             coordinateScriptReferences(file);
             objectScriptReferences(file);
             elevationDiagnostics(file);
+            objectMovementDiagnostics(file);
             Fixture shapeA = new Fixture(false, 12, 9);
             Fixture shapeB = new Fixture(true, 16, 16);
             positive(file, shapeA);

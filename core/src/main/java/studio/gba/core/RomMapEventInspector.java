@@ -291,6 +291,15 @@ public final class RomMapEventInspector {
             if (o.graphicsId != null) identifiers += " · Gráfico registrado " + o.graphicsId;
             if (o.eventType != null) identifiers += " · Tipo registrado " + o.eventType;
         }
+        if (o.objectMovement != null) {
+            var motion = o.objectMovement;
+            identifiers += " · Movimiento registrado " + motion.type() + " · Rango X "
+                    + motion.rangeX() + " / Y " + motion.rangeY();
+            if (entry.location == RomMapEventIndex.Location.DEFINED_CELL
+                    && (o.x - motion.rangeX() < 0 || o.y - motion.rangeY() < 0
+                        || o.x + motion.rangeX() >= width || o.y + motion.rangeY() >= height))
+                identifiers += " · Margen del rango fuera del mapa (no es una ruta)";
+        }
         if (o.kind == RomMapView.OverlayKind.COORDINATE && o.trigger != null) {
             identifiers += " · Activador " + o.trigger;
             // Keep the raw pair: an index alone does not identify a runtime condition.

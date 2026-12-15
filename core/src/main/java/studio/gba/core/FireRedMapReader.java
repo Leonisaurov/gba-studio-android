@@ -263,6 +263,7 @@ public final class FireRedMapReader {
                 Integer elev, localId = null, graphics = null, type = null;
                 Integer group = null, map = null, warp = null, trigger = null, index = null;
                 Long scriptAddress = null;
+                RomMapView.ObjectMovement movement = null;
                 RomMapView.ScriptReference scriptReference = null;
                 if (i == 0) {
                     localId = u8(rows, p);
@@ -270,7 +271,12 @@ public final class FireRedMapReader {
                     type = u8(rows, p + 2);
                     x = (short) u16(rows, p + 4);
                     y = (short) u16(rows, p + 6);
-                    elev = type == 0 ? u8(rows, p + 8) : null; // other kinds use a union
+                    if (type == 0) {
+                        elev = u8(rows, p + 8);
+                        // Normal template only: https://github.com/pret/pokefirered/blob/master/include/global.fieldmap.h
+                        int packed = u8(rows, p + 10);
+                        movement = new RomMapView.ObjectMovement(u8(rows, p + 9), packed & 15, packed >>> 4);
+                    } else elev = null; // other kinds use a different union member
                 } else if (i == 1) {
                     x = (short) u16(rows, p);
                     y = (short) u16(rows, p + 2);
@@ -298,7 +304,7 @@ public final class FireRedMapReader {
                 }
                 out.add(new RomMapView.Overlay(RomMapView.OverlayKind.values()[i], x, y,
                     x >= 0 && x < width && y >= 0 && y < height, elev, localId, graphics, type,
-                    group, map, warp, trigger, index, scriptReference, scriptAddress, i == 1 ? n : null));
+                    group, map, warp, trigger, index, scriptReference, scriptAddress, i == 1 ? n : null, movement));
             }
         }
     }
