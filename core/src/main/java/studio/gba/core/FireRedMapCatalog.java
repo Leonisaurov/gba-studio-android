@@ -65,8 +65,10 @@ public final class FireRedMapCatalog {
     public static final class BorderPattern {
         public final int width, height;
         private final byte[] words;
-        private BorderPattern(int width, int height, byte[] words) {
+        final long start, end;
+        private BorderPattern(int width, int height, long start, byte[] words) {
             this.width = width; this.height = height; this.words = words;
+            this.start = start; this.end = start + words.length;
         }
         public int wordAt(int x, int y) {
             if (x < 0 || y < 0 || x >= width || y >= height)
@@ -212,7 +214,8 @@ public final class FireRedMapCatalog {
         int bw = u8(geometry, 24), bh = u8(geometry, 25);
         if (w < 1 || h < 1 || w > LIMIT_AXIS || h > LIMIT_AXIS || bw < 1 || bh < 1 || bw > 16 || bh > 16)
             throw invalid("dimensiones del mapa");
-        BorderPattern border = new BorderPattern(bw, bh, read(file, u32(geometry, 8), 2 * bw * bh, 2));
+        long borderAddress = u32(geometry, 8);
+        BorderPattern border = new BorderPattern(bw, bh, borderAddress, read(file, borderAddress, 2 * bw * bh, 2));
         long grid = u32(geometry, 12);
         range(file, grid, 2L * w * h, 2);
         long primaryTileset = u32(geometry, 16), secondaryTileset = u32(geometry, 20);

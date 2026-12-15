@@ -71,9 +71,11 @@ does not recognize or edit scripts imported from retail ROMs.
 
 `run-studio-movement-native.sh script-conditional-target` comprueba un salto
 condicional tomado en un juego propio. B y SELECT van a la escena roja con
-el destino original y a la verde con el BPS de un byte. El arnés JVM cubre
-los seis comparadores en ambos formatos y combina destino y umbral en un
-mismo borrador, verificando todos los bytes y conservando la ROM base.
+el destino original (paso 33) y a la verde con el BPS (paso 32). El
+editor recodifica automáticamente la instrucción al cruzar ese límite sin
+desplazar el resto del script. El arnés JVM cubre los seis comparadores
+en ambos sentidos y combina destino, operador y umbral en ambos órdenes
+de edición, verificando todos los bytes y conservando la ROM base.
 
 `run-studio-movement-native.sh script-arithmetic-mode` comprueba con mGBA
 un cambio de ADD a SET dentro de un script propio. B y SELECT van a la escena

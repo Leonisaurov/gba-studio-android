@@ -218,8 +218,7 @@ public final class StudioRomDialogue {
         public boolean sceneDestination(){return operation==GameScriptCompiler.Op.SCENE;}
         public boolean flagState(){return operation==GameScriptCompiler.Op.FLAG||operation==GameScriptCompiler.Op.TOGGLE;}
         public int firstDestination(){
-            return operation==GameScriptCompiler.Op.JUMP||operation==GameScriptCompiler.Op.JUMP_IF
-                    ?instruction+1:Math.max(instruction+1,33);
+            return instruction+1;
         }
         public String label(){
             if(removalTarget())return "Script · Paso "+instruction+" · Retirar decoración activa";
@@ -587,10 +586,9 @@ public final class StudioRomDialogue {
                         operands.add(new Line(s,e,cursor+(operand.jumpDestination()?1:6),original,triggers[trigger],6,
                                 null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,operand));
                         if(operand.comparator()!=null){
-                            int limit=operand.operation()==GameScriptCompiler.Op.JUMP_IF?Math.min(32,size):size;
                             var target=new ScriptOperand(operand.instruction(),operand.operation(),operand.key(),
-                                    operand.targetStep(),operand.comparator(),limit);
-                            if(target.firstDestination()<limit)
+                                    operand.targetStep(),operand.comparator(),size);
+                            if(target.firstDestination()<size)
                                 operands.add(new Line(s,e,cursor+1,Integer.toString(target.targetStep()),triggers[trigger],6,
                                         null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,target));
                         }
@@ -883,7 +881,7 @@ public final class StudioRomDialogue {
             if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination()){
                 int step=Integer.parseInt(canonical);
                 if(step<line.scriptOperand.firstDestination()||step>line.scriptOperand.destinationLimit())
-                    throw new IOException("Elige un paso posterior dentro del mismo script y de la codificación original.");
+                    throw new IOException("Elige un paso posterior dentro del mismo script.");
             }
             if(line.scriptOperand!=null&&line.scriptOperand.item()!=null&&Integer.parseInt(canonical)<1)
                 throw new IOException("La cantidad del script debe estar entre 1 y 32767.");
@@ -1172,9 +1170,14 @@ public final class StudioRomDialogue {
         private void writeDialogue(byte[] rom){
             if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination()){
                 int target=Integer.parseInt(replacement)-1;
-                if(line.scriptOperand.operation()==GameScriptCompiler.Op.JUMP_IF)
-                    target=(target<<3)|(rom[line.start]&7);
-                rom[line.start]=(byte)target;
+                if(line.scriptOperand.comparator()!=null){
+                    int at=line.start-1;
+                    // The comparison row may already have changed the selector.
+                    int selector=(rom[at]&255)==GameScriptCompiler.Op.JUMP_IF.id
+                            ?rom[at+1]&7:(rom[at]&255)-GameScriptCompiler.Op.JUMP_IF_EQ.id;
+                    rom[at]=(byte)(target<32?GameScriptCompiler.Op.JUMP_IF.id:WIDE_SCRIPT_COMPARISONS.get(selector).id);
+                    rom[at+1]=(byte)(target<32?(target<<3)|selector:target);
+                }else rom[line.start]=(byte)target;
                 return;
             }
             if(line.musicPlayback()!=null){
@@ -1256,8 +1259,8 @@ public final class StudioRomDialogue {
                 if(comparison!=null){
                     if(line.scriptOperand!=null){
                         int selector=SCRIPT_COMPARATORS.indexOf(comparison.symbol);
-                        if(line.scriptOperand.operation()==GameScriptCompiler.Op.JUMP_IF){
-                            // The destination row shares this byte, and may be applied first.
+                        // The destination row can already have changed the encoding.
+                        if((rom[line.start-6]&255)==GameScriptCompiler.Op.JUMP_IF.id){
                             int aux=line.start-5;
                             rom[aux]=(byte)((rom[aux]&0xf8)|selector);
                         }else rom[line.start-6]=(byte)WIDE_SCRIPT_COMPARISONS.get(selector).id;

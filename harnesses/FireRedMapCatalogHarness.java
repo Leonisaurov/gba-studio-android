@@ -101,6 +101,40 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_LAYOUT_BORDER_EXACT_WORDS_DIMENSIONS_AND_BOUNDS_OK");
     }
 
+    private static void borderPeers(File path)throws IOException{
+        var f=fixture().putInt(0x248,pointer(0x286)).put(0x258,(byte)3).put(0x259,(byte)1);
+        var maps=read(path,f);
+        var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(1),maps.get(0)),maps.get(0));
+        var peers=nav.borderPeers();
+        check(peers.size()==2&&peers.get(0).map==maps.get(1)&&peers.get(1).map==maps.get(2),
+                "border peers are ordered and include distinct layouts");
+        var exact=peers.get(0);
+        check(exact.sameRange&&exact.words==4&&exact.sourceX==0&&exact.sourceY==0
+                &&exact.targetX==0&&exact.targetY==0,"exact border range and first coordinates");
+        var partial=peers.get(1);
+        check(!partial.sameRange&&partial.words==1&&partial.sourceX==1&&partial.sourceY==1
+                &&partial.targetX==0&&partial.targetY==0,"partial overlap at actual row coordinates");
+        var other=nav.inspectBorderPeer(partial);
+        check(other.current==maps.get(2),"can navigate to inspect an indexed peer");
+        var reversed=other.borderPeers().get(0);
+        check(reversed.sourceX==0&&reversed.sourceY==0&&reversed.targetX==1&&reversed.targetY==1,
+                "reverse mapping is shaped by the destination pattern");
+        try {other.inspectBorderPeer(partial);throw new AssertionError("stale peer accepted");}
+        catch(IllegalArgumentException expected){}
+        try {peers.clear();throw new AssertionError("mutable border peer list");}
+        catch(UnsupportedOperationException expected){}
+        var touching=read(path,f.putInt(0x248,pointer(0x288)));
+        check(RomMapNavigation.start(touching,touching.get(0)).borderPeers().size()==1,
+                "merely touching ranges and equal words at distinct addresses are not aliases");
+        check(RomMapNavigation.start(List.of(maps.get(0),touching.get(1),maps.get(2)),maps.get(0))
+                .borderPeers().size()==1,"matching offsets in different snapshots are not aliases");
+        var shape=read(path,f.putInt(0x248,pointer(0x280)).put(0x258,(byte)4));
+        check(RomMapNavigation.start(shape,shape.get(0)).borderPeers().get(1).sameRange
+                &&shape.get(2).border.height!=shape.get(0).border.height,
+                "identical range does not require identical row shape");
+        System.out.println("STUDIO_LAYOUT_BORDER_STORAGE_ALIASES_NAVIGATION_OK");
+    }
+
     private static void eventStorage(File path)throws IOException{
         var bytes=fixture();
         bytes.put(0x300,(byte)2); // Two object rows [0x380,0x3b0).
@@ -935,6 +969,7 @@ public final class FireRedMapCatalogHarness {
             directMapLookup(p);
             catalogFilters(p);
             borderPattern(p);
+            borderPeers(p);
             tilesetReferences(p);
             eventStorage(p);
             sharedHeaders(p);

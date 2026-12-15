@@ -312,6 +312,52 @@ public final class RomMapNavigation {
         return moveTo(peer.map, null);
     }
 
+    /** A common storage range between two recorded border patterns, not a link in the game. */
+    public static final class BorderPeer {
+        public final FireRedMapCatalog.Entry map;
+        public final boolean sameRange;
+        public final int words, sourceX, sourceY, targetX, targetY;
+        private final FireRedMapCatalog.Entry source;
+
+        private BorderPeer(FireRedMapCatalog.Entry source, FireRedMapCatalog.Entry map,
+                           long first, long end) {
+            this.source = source;
+            this.map = map;
+            var a = source.border;
+            var b = map.border;
+            sameRange = a.start == b.start && a.end == b.end;
+            words = (int)((end - first) / 2);
+            int i = (int)((first - a.start) / 2), j = (int)((first - b.start) / 2);
+            sourceX = i % a.width; sourceY = i / a.width;
+            targetX = j % b.width; targetY = j / b.width;
+        }
+
+        public String label() {
+            return map.label() + " · " + (sameRange ? "Mismo tramo" : "Tramo solapado")
+                + " · " + words + (words == 1 ? " valor" : " valores")
+                + "\nDesde (" + sourceX + ", " + sourceY + ") → (" + targetX + ", " + targetY + ")";
+        }
+    }
+
+    public List<BorderPeer> borderPeers() {
+        var a = current.border;
+        var rows = new ArrayList<BorderPeer>();
+        for (var map : catalog.values()) {
+            if (map == current || map.catalogIdentity != current.catalogIdentity) continue;
+            var b = map.border;
+            long first = Math.max(a.start, b.start), end = Math.min(a.end, b.end);
+            if (first < end) rows.add(new BorderPeer(current, map, first, end));
+        }
+        rows.sort(java.util.Comparator.comparingInt(row -> id(row.map.group, row.map.map)));
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectBorderPeer(BorderPeer peer) {
+        if (peer == null || peer.source != current || catalog.get(id(peer.map.group, peer.map.map)) != peer.map)
+            throw new IllegalArgumentException("El patrón no pertenece a este mapa abierto");
+        return moveTo(peer.map, null);
+    }
+
     public static final class TilesetPeer {
         public final FireRedMapCatalog.Entry map;
         private final Object origin;

@@ -1380,8 +1380,10 @@ public final class EditorActivity extends Activity {
                     resources.setText("Recursos gráficos compartidos");
                     resources.setOnClickListener(v->showMapTilesetUses(base,navigation,mapDialog));
                     body.addView(resources);
+                    var borderPeers=navigation.borderPeers();
                     Button borderPattern=new Button(this);
-                    borderPattern.setText("Patrón de borde ("+e.border.width+" × "+e.border.height+")");
+                    borderPattern.setText("Patrón de borde ("+e.border.width+" × "+e.border.height+")"
+                        +(borderPeers.isEmpty()?"":" · Compartido"));
                     borderPattern.setOnClickListener(v->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
                         StringBuilder words=new StringBuilder();
@@ -1399,8 +1401,20 @@ public final class EditorActivity extends Activity {
                         across.addView(grid);
                         ScrollView down=new ScrollView(this);
                         down.addView(across);
-                        new AlertDialog.Builder(this).setTitle("Patrón de borde · Valores hexadecimales")
-                            .setView(down).setPositiveButton("Volver al mapa",null).show();
+                        var borderDialog=new AlertDialog.Builder(this)
+                            .setTitle("Patrón de borde · Valores hexadecimales")
+                            .setView(down).setPositiveButton("Volver al mapa",null);
+                        if(!borderPeers.isEmpty())borderDialog.setNeutralButton("Otros mapas ("+borderPeers.size()+")",
+                            (dialog,which)->{
+                                if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                String[] labels=borderPeers.stream().map(row->row.label()).toArray(String[]::new);
+                                new AlertDialog.Builder(this).setTitle("Bordes compartidos · Solo lectura")
+                                    .setItems(labels,(picker,i)->{
+                                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                        showMapStructure(base,navigation.inspectBorderPeer(borderPeers.get(i)),mapDialog);
+                                    }).setNegativeButton("Volver al mapa",null).show();
+                            });
+                        borderDialog.show();
                     });
                     body.addView(borderPattern);
                     var eventOverlaps=navigation.eventOverlaps();

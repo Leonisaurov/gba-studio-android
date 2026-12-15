@@ -1770,9 +1770,9 @@ public final class StudioRomDialogueHarness {
         String[] symbols={"==","!=",">","<",">=","<="};
         for(int i=0;i<(nativeWitness?1:12);i++){
             int comparison=nativeWitness?4:i%6;
-            // The wide case reaches step 34 and can retarget exactly to the first wide step, 33.
-            // The packed case reaches step 32 and cannot cross into the existing step 33.
-            String before="add estado 0\n".repeat(i>=6?29:27);
+            // Exercise both directions across the canonical encoding boundary (steps 32/33).
+            // The native witness moves from step 33 to 32, making the skipped SET execute.
+            String before="add estado 0\n".repeat(nativeWitness?28:i>=6?29:27);
             scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
                     "set estado -3\nset puntos 0\nif puntos "+symbols[comparison]+" -7 jump final\n"
                             +before+"set estado 3\nlabel final\nadd estado 0\nadd estado 0"));
@@ -1796,16 +1796,19 @@ public final class StudioRomDialogueHarness {
         for(int i=0;i<rows.size();i++){
             var line=rows.get(i);
             var meta=line.scriptOperand;
-            boolean packed=i<6;
-            int old=packed?32:34, replacement=old-1;
+            boolean packed=!nativeWitness&&i<6;
+            int old=nativeWitness?33:packed?32:34, replacement=packed?33:32;
+            int limit=nativeWitness?34:packed?33:35;
             require(line.event==i&&meta.instruction()==3&&meta.targetStep()==old
-                    &&meta.firstDestination()==(packed?4:33)&&meta.destinationLimit()==(packed?32:35),
-                    "typed bounds preserve original encoding");
-            for(String illegal:new String[]{"-1","3",Integer.toString(old),packed?"33":"32","36","1e1"})
-                refuse(()->draft.plan(line,illegal),"reject backwards, unchanged, missing or cross-encoding target");
+                    &&meta.firstDestination()==4&&meta.destinationLimit()==limit,
+                    "typed bounds span the entire forward script");
+            for(String illegal:new String[]{"-1","3",Integer.toString(old),Integer.toString(limit+1),"1e1"})
+                refuse(()->draft.plan(line,illegal),"reject backwards, unchanged and missing targets");
             int at=eventStart+i*GbaRomExporter.EVENT_DATA_SIZE+16+2*8;
             var targetEdit=draft.plan(line,Integer.toString(replacement));
-            expected[at+1]=(byte)(packed?((replacement-1)<<3)|(original[at+1]&7):replacement-1);
+            int selector=nativeWitness?4:i%6;
+            expected[at]=(byte)(packed?GameScriptCompiler.Op.JUMP_IF_EQ.id+selector:GameScriptCompiler.Op.JUMP_IF.id);
+            expected[at+1]=(byte)(packed?replacement-1:((replacement-1)<<3)|selector);
             if(!nativeWitness){
                 var threshold=source.lines().stream().filter(r->r.event==line.event&&r.scriptOperand!=null
                         &&r.scriptOperand.comparator()!=null&&!r.scriptOperand.jumpDestination()).findFirst().orElseThrow();
@@ -1816,13 +1819,15 @@ public final class StudioRomDialogueHarness {
                 refuse(()->draft.planComparison(line,next,"-8"),"destination does not own the operator");
                 refuse(()->draft.planComparison(threshold,null,"-8"),"null operator");
                 var edit=draft.planComparison(threshold,next,"-8");
-                if(i%2==0){draft.add(edit);draft.add(targetEdit);}
-                else{draft.add(targetEdit);draft.add(edit);}
+                draft.add(edit);
                 draft.restore(threshold);
                 require(draft.comparison(threshold)==threshold.comparison(),"restore original comparator");
                 draft.undo();
                 require(draft.comparison(threshold)==next&&draft.text(threshold).equals("-8"),"undo restores both operands");
-                if(packed)expected[at+1]=(byte)((expected[at+1]&0xf8)|next.ordinal());
+                draft.restore(threshold);
+                if(i%2==0){draft.add(edit);draft.add(targetEdit);}
+                else{draft.add(targetEdit);draft.add(edit);}
+                if(!packed)expected[at+1]=(byte)((expected[at+1]&0xf8)|next.ordinal());
                 else expected[at]=(byte)(GameScriptCompiler.Op.JUMP_IF_EQ.id+next.ordinal());
                 expected[at+6]=(byte)-8;
             }else draft.add(targetEdit);
@@ -1835,7 +1840,7 @@ public final class StudioRomDialogueHarness {
                 "exact independent target/threshold writes and unchanged original");
         var reopened=StudioRomTerrain.open(output.toFile()).inspectDialogues().lines();
         require(reopened.stream().filter(r->r.scriptOperand!=null&&r.scriptOperand.comparator()!=null
-                &&r.scriptOperand.jumpDestination()&&r.original.equals(r.event<6?"31":"33")).count()==rows.size(),
+                &&r.scriptOperand.jumpDestination()&&r.original.equals(!nativeWitness&&r.event<6?"33":"32")).count()==rows.size(),
                 "patched targets reopen");
         if(!nativeWitness){
             var malformed=work.resolve("conditional-destination-malformed.gba");
@@ -1846,7 +1851,7 @@ public final class StudioRomDialogueHarness {
                     row->row.event==0&&row.scriptOperand!=null),"reserved comparator hides every row in its script");
             Files.delete(malformed);Files.delete(base);Files.delete(patch);Files.delete(output);
         }
-        System.out.println("STUDIO_AUTHORED_CONDITIONAL_DESTINATIONS_SAME_ENCODING_EXACT_BPS_OK");
+        System.out.println("STUDIO_AUTHORED_CONDITIONAL_DESTINATIONS_CROSS_ENCODING_EXACT_BPS_OK");
     }
     private static void scriptDestination(Path work)throws Exception{
         Files.createDirectories(work);
