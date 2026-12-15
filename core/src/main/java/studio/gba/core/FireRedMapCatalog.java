@@ -26,6 +26,7 @@ public final class FireRedMapCatalog {
         }
     }
 
+    /** A literal destination record, including off-grid or undefined source locations. */
     static final class StaticWarp {
         final int slot, x, y, group, map, targetSlot;
         StaticWarp(int slot, int x, int y, int group, int map, int targetSlot) {
@@ -230,8 +231,7 @@ public final class FireRedMapCatalog {
                         location = RomMapEventIndex.Location.UNDEFINED_CELL;
                     else location = RomMapEventIndex.Location.DEFINED_CELL;
                     warpCells.add(new WarpCell(x, y, location));
-                    if (location != RomMapEventIndex.Location.DEFINED_CELL
-                            || !validId(g, m, limits) || g == 255 || m == 255 || target == 255) continue;
+                    if (!validId(g, m, limits) || g == 255 || m == 255 || target == 255) continue;
                     staticWarps.add(new StaticWarp(slot, x, y, g, m, target));
                 }
             }

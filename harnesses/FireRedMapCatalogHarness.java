@@ -559,6 +559,28 @@ public final class FireRedMapCatalogHarness {
                 &&incoming.get(0).x==3&&incoming.get(0).y==2,
               "only exact static slot lands; dynamic, out-of-bounds and bad slot excluded");
         check(from.incomingWarps(catalog.get(2),opened).isEmpty(),"cannot show incoming for a different open map");
+        byte[] beforeAudit=Files.readAllBytes(p.toPath());
+        var audit=visit.incomingReferences(catalog.get(2),opened);
+        check(audit.stream().map(row->row.sourceSlot).toList().equals(List.of(0,2,3)),
+                "audit preserves original slots without inventing a destination for the dynamic record");
+        check(audit.get(0).confirmed()!=null
+                && audit.get(0).confirmed().source==catalog.get(1)
+                && audit.get(0).confirmed().targetSlot==1,
+                "audit confirms the exact origin map and indexed destination");
+        check(audit.get(1).confirmed()==null&&audit.get(1).targetSlot==2
+                &&audit.get(1).landing==RomMapNavigation.IncomingLanding.SLOT_NOT_INDEXED
+                &&audit.get(1).label().contains("Acceso no registrado"),
+                "undefined landing slot is reported, not made navigable");
+        check(audit.get(2).confirmed()==null&&audit.get(2).sourceX==-1
+                &&audit.get(2).sourceLocation==RomMapEventIndex.Location.OUTSIDE_LAYOUT
+                &&audit.get(2).landing==RomMapNavigation.IncomingLanding.CONFIRMED
+                &&audit.get(2).label().contains("Origen fuera del trazado"),
+                "source validity is independent of the destination geometry");
+        check(from.incomingReferences(catalog.get(2),opened).isEmpty(),
+                "audit belongs to the opened map");
+        check(java.util.Arrays.equals(beforeAudit,Files.readAllBytes(p.toPath())),
+                "inspecting references writes no source bytes");
+
         var area=new RomMapEventAreaSelection(inspector,incoming);
         area.begin();area.capture(3,2);
         check(area.incomingRows().isEmpty(),"preview alone must not offer incoming references");
@@ -585,6 +607,11 @@ public final class FireRedMapCatalogHarness {
             "a stale reference cannot silently land on different in-bounds coordinates");
         check(visit.incomingWarps(catalog.get(2),decode(p,TWO)).isEmpty(),
             "stale coordinates cannot count as a confirmed incoming reference");
+        var staleAudit=visit.incomingReferences(catalog.get(2),decode(p,TWO));
+        check(staleAudit.get(0).confirmed()==null
+                &&staleAudit.get(0).landing==RomMapNavigation.IncomingLanding.DISAGREES_WITH_CATALOG,
+                "stale landing still explains why the slot cannot be highlighted");
+
         writeWarp(b,targetRows+8,6,2,255,255,255);
         var outsideCatalog=read(p,b);
         var outsideNav=RomMapNavigation.start(outsideCatalog,outsideCatalog.get(1));
@@ -594,6 +621,11 @@ public final class FireRedMapCatalogHarness {
             "indexed outside destination remains diagnostic only; same-map reference is unaffected");
         check(visit.arrival(outbound,catalog.get(2),decode(p,TWO))==null,
             "an out-of-layout landing is not navigable after verification");
+        var outsideAudit=RomMapNavigation.start(outsideCatalog,outsideCatalog.get(2))
+            .incomingReferences(outsideCatalog.get(2),decode(p,TWO));
+        check(outsideAudit.get(0).landing==RomMapNavigation.IncomingLanding.OUTSIDE_LAYOUT
+                &&outsideAudit.get(0).confirmed()==null,"out-of-layout landing retained as diagnostic");
+
         writeWarp(b,targetRows+8,3,2,255,255,255);
         b.putShort(0x600+2*(2*4+3),(short)0x03ff);
         var undefinedCatalog=read(p,b);
@@ -602,6 +634,11 @@ public final class FireRedMapCatalogHarness {
         check(undefinedRow.status==RomMapNavigation.WarpStatus.LANDING_UNDEFINED
                 &&undefinedRow.label().contains("Acceso #1 (3, 2)")&&undefinedNav.warps(undefinedCatalog.get(1),source).size()==1,
             "indexed void destination cannot appear in navigation choices");
+
+        var undefinedAudit=RomMapNavigation.start(undefinedCatalog,undefinedCatalog.get(2))
+            .incomingReferences(undefinedCatalog.get(2),decode(p,TWO));
+        check(undefinedAudit.get(0).landing==RomMapNavigation.IncomingLanding.UNDEFINED_CELL
+                &&undefinedAudit.get(0).confirmed()==null,"void landing is not an outside landing");
         System.out.println("STUDIO_CATALOG_LANDING_EXACT_DYNAMIC_STACKED_OUTSIDE_VOID_STALE_READONLY_OK");
         check(visit.arrival(outbound,catalog.get(2),decode(p,TWO))==null,
             "an undefined destination cell is not navigable");
@@ -610,6 +647,20 @@ public final class FireRedMapCatalogHarness {
         var newer=read(p,b);
         var invalidSource=RomMapNavigation.start(newer,newer.get(2));
         check(invalidSource.incomingWarps(newer.get(2),decode(p,TWO)).isEmpty(),"undefined source does not count");
+
+        var voidSourceAudit=invalidSource.incomingReferences(newer.get(2),decode(p,TWO));
+        check(voidSourceAudit.get(0).confirmed()==null
+                &&voidSourceAudit.get(0).sourceLocation==RomMapEventIndex.Location.UNDEFINED_CELL,
+                "undefined origin remains visible but not selectable");
+        var selfAudit=from.incomingReferences(catalog.get(1),source).get(0);
+        check(selfAudit.sourceSlot==5&&selfAudit.confirmed()!=null,
+                "audit retains exact same-map reference");
+        writeWarp(b,sourceRows+40,5,1,0,1,0);
+        Files.write(p.toPath(),b.array());
+        var staleSelf=from.incomingReferences(catalog.get(1),decode(p,ONE)).get(0);
+        check(staleSelf.sourceLocation==RomMapEventIndex.Location.DISAGREES_WITH_MAP
+                &&staleSelf.confirmed()==null,"changed same-map origin cannot be confirmed");
+        System.out.println("STUDIO_INBOUND_AUDIT_STATIC_SLOT_ORIGIN_LANDING_AND_READONLY_OK");
         System.out.println("STUDIO_INCOMING_STATIC_SLOT_AND_RECTANGLE_EXCLUDES_UNPLACED_OK");
         System.out.println("STUDIO_STATIC_WARP_NAVIGATION_CONFIRMED_ARRIVAL_AND_BACK_OK");
         System.out.println("STUDIO_STATIC_WARP_EXACT_STACKED_RECORD_AND_STALE_VIEW_OK");

@@ -1044,7 +1044,75 @@ public final class StudioRomDialogueHarness {
         if(!nativeWitness){Files.delete(base);Files.delete(patch);Files.delete(output);}
         System.out.println("STUDIO_AUTHORED_SCRIPT_OPERANDS_SIGNED_TYPES_GUARDS_AND_EXACT_BPS_OK");
     }
+    private static void scriptComparisons(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Umbral de script");
+        var scene=project.getStartScene();
+        String[] symbols={"==","!=",">","<",">=","<="}, labels={"=","≠",">","<","≥","≤"};
+        for(int i=0;i<(nativeWitness?1:12);i++){
+            int comparison=nativeWitness?4:i%6;
+            String steps=i>=6?"add estado 0\n".repeat(29):"";
+            scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                    "set estado -3\nset puntos 0\nif puntos "+symbols[comparison]+" -7 jump final\n"
+                            +steps+"set estado 3\nlabel final\nadd estado 0"));
+        }
+        for(int i=0;i<2;i++){
+            var target=new GameScene("branch-"+i,"Destino",i==0?"#FF0000":"#00FF00");
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"estado",i==0?-3:3);
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project), exact=original.clone();
+        var base=Files.write(work.resolve("branch-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(line->line.scriptOperand!=null&&line.scriptOperand.comparator()!=null).toList();
+        require(rows.size()==(nativeWitness?1:12),"all six packed and wide comparisons are visible");
+        var draft=source.draft();
+        int eventStart=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        for(int i=0;i<rows.size();i++){
+            var line=rows.get(i);
+            var operand=line.scriptOperand;
+            require(line.event==i&&operand.instruction()==3&&operand.targetStep()==(i<6?5:34)
+                    &&operand.comparator().equals(labels[nativeWitness?4:i%6])
+                    &&line.signedNumber()&&line.original.equals("-7"),"typed comparator, forward target and signed threshold");
+            refuse(()->draft.plan(line,"32768"),"reject overflow");
+            refuse(()->draft.plan(line,"-007"),"reject equivalent numeric input");
+            draft.add(draft.plan(line,"5"));
+            int value=eventStart+i*GbaRomExporter.EVENT_DATA_SIZE+16+2*8+6;
+            exact[value]=5;exact[value+1]=0;
+        }
+        var patch=work.resolve("branch.bps");var output=work.resolve("branch-patched.gba");
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        require(Arrays.equals(exact,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "only signed threshold changes: preserves opcode/comparator, key, target, trigger and other events");
+        require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream().filter(
+                line->line.scriptOperand!=null&&line.scriptOperand.comparator()!=null&&line.original.equals("5")).count()==rows.size(),
+                "all patched thresholds reopen individually");
+        if(!nativeWitness){
+            var guard=work.resolve("branch-guard.gba");
+            int shortBranch=eventStart+16+2*8, wideBranch=shortBranch+6*GbaRomExporter.EVENT_DATA_SIZE;
+            // Packed comparator 6, back-edge, absent target, noncanonical wide short target,
+            // wide out-of-bounds, unfamiliar preceding opcode and an empty variable fingerprint.
+            int[][] bad={{0,shortBranch+1,38},{0,shortBranch+1,8},{0,shortBranch+1,40},
+                    {6,wideBranch+1,31},{6,wideBranch+1,34},{0,shortBranch-8,99}};
+            for(int[] mutant:bad){
+                byte[] invalid=original.clone();invalid[mutant[1]]=(byte)mutant[2];Files.write(guard,invalid);
+                require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream().noneMatch(
+                        line->line.event==mutant[0]&&line.scriptOperand!=null),"invalid branch hides the entire program");
+            }
+            byte[] empty=original.clone();Arrays.fill(empty,shortBranch+2,shortBranch+6,(byte)0);Files.write(guard,empty);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream().noneMatch(
+                    line->line.event==0&&line.scriptOperand!=null),"zero variable hides the entire program");
+            Files.delete(guard);Files.delete(base);Files.delete(patch);Files.delete(output);
+        }
+        System.out.println("STUDIO_AUTHORED_SCRIPT_COMPARISON_THRESHOLDS_PACKED_WIDE_EXACT_BPS_OK");
+    }
     public static void main(String[] args)throws Exception{
+        if(args.length==1||args[1].equals("script-comparison-native"))scriptComparisons(Path.of(args[0]),args.length>1);
+        if(args.length>1&&args[1].equals("script-comparison-native"))return;
         if(args.length==1||args[1].equals("script-native"))scriptOperands(Path.of(args[0]),args.length>1);
         if(args.length>1&&args[1].equals("script-native"))return;
         if(args.length==1||args[1].equals("sample-only"))sampleActions(Path.of(args[0]));

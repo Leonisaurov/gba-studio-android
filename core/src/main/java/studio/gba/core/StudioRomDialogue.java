@@ -151,9 +151,10 @@ public final class StudioRomDialogue {
                 +(scriptOperand!=null?" · "+scriptOperand.label():classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
-    public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key) {
+    public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator) {
         public String label(){
-            return "Script · Paso "+instruction+" · "+operation.name()+" · Variable #"+String.format(Locale.ROOT,"%08X",key);
+            return "Script · Paso "+instruction+" · "+(comparator==null?operation.name():"Si "+comparator+" → paso "+targetStep)
+                    +" · Variable #"+String.format(Locale.ROOT,"%08X",key);
         }
     }
     private static GameScriptCompiler.Op scriptArithmetic(int opcode){
@@ -163,6 +164,33 @@ public final class StudioRomDialogue {
     private static final List<GameScriptCompiler.Op> SCRIPT_ARITHMETIC=List.of(
             GameScriptCompiler.Op.SET,GameScriptCompiler.Op.ADD,GameScriptCompiler.Op.SUB,
             GameScriptCompiler.Op.MUL,GameScriptCompiler.Op.DIV);
+    private static final List<GameScriptCompiler.Op> WIDE_SCRIPT_COMPARISONS=List.of(
+            GameScriptCompiler.Op.JUMP_IF_EQ,GameScriptCompiler.Op.JUMP_IF_NE,GameScriptCompiler.Op.JUMP_IF_GT,
+            GameScriptCompiler.Op.JUMP_IF_LT,GameScriptCompiler.Op.JUMP_IF_GE,GameScriptCompiler.Op.JUMP_IF_LE);
+    private static final List<String> SCRIPT_COMPARATORS=List.of("=","≠",">","<","≥","≤");
+
+    private static ScriptOperand inspectScriptOperand(byte[] rom,int cursor,int instruction,int size){
+        int opcode=rom[cursor]&255, aux=rom[cursor+1]&255, variable=u32(rom,cursor+2);
+        if(variable==0||variable==EMPTY_KEY)return null;
+        var arithmetic=scriptArithmetic(opcode);
+        if(arithmetic!=null){
+            if(aux!=0||arithmetic==GameScriptCompiler.Op.DIV&&u16(rom,cursor+6)==0)return null;
+            return new ScriptOperand(instruction+1,arithmetic,variable,0,null);
+        }
+        if(opcode==GameScriptCompiler.Op.JUMP_IF.id){
+            int index=aux&7, target=aux>>>3;
+            if(index>=SCRIPT_COMPARATORS.size()||target<=instruction||target>=size)return null;
+            return new ScriptOperand(instruction+1,GameScriptCompiler.Op.JUMP_IF,variable,target+1,SCRIPT_COMPARATORS.get(index));
+        }
+        for(int index=0;index<WIDE_SCRIPT_COMPARISONS.size();index++){
+            var op=WIDE_SCRIPT_COMPARISONS.get(index);
+            if(op.id!=opcode)continue;
+            if(aux<32||aux<=instruction||aux>=size)return null;
+            return new ScriptOperand(instruction+1,op,variable,aux+1,SCRIPT_COMPARATORS.get(index));
+        }
+        return null;
+    }
+
     public record Movement(int object,int maxX,int maxY) {}
     public record MovableObject(int number,GameObject.Kind kind,int x,int y) {
         public String label(){
@@ -340,19 +368,18 @@ public final class StudioRomDialogue {
                             ||u16(rom,at+10)!=0||(unconditional?key!=EMPTY_KEY:key==0||key==EMPTY_KEY)
                             ||size<1||size>GameScriptCompiler.MAX_INSTRUCTIONS||start+size*8>tail
                             ||!allZero(rom,start+size*8,tail))continue;
-                    var arithmetic=new ArrayList<Line>();
+                    var operands=new ArrayList<Line>();
                     for(int i=0;i<size;i++){
-                        int cursor=start+8*i, variable=u32(rom,cursor+2);
-                        var op=scriptArithmetic(rom[cursor]&255);
+                        int cursor=start+8*i;
+                        var operand=inspectScriptOperand(rom,cursor,i,size);
+                        if(operand==null)break;
                         int value=(short)u16(rom,cursor+6);
-                        if(op==null||rom[cursor+1]!=0||variable==0||variable==EMPTY_KEY
-                                ||op==GameScriptCompiler.Op.DIV&&value==0)break;
-                        arithmetic.add(new Line(s,e,cursor+6,Integer.toString(value),triggers[trigger],6,
-                                null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,
-                                new ScriptOperand(i+1,op,variable)));
+                        operands.add(new Line(s,e,cursor+6,Integer.toString(value),triggers[trigger],6,
+                                null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,operand));
                     }
-                    // Refuse the entire script if any instruction or payload is unfamiliar.
-                    if(arithmetic.size()==size)bindings.addAll(arithmetic);
+                    // A partially inferred program is never editable. Only arithmetic
+                    // and canonical forward conditional branches are admitted.
+                    if(operands.size()==size)bindings.addAll(operands);
                     continue;
                 }
                 if(action==GameEvent.Action.PLAY_SAMPLE.ordinal()){

@@ -37,3 +37,16 @@ Con `MGBA_SRC` y `MGBA_BUILD` de mGBA 0.10.5 fijado, el arnés
 comprueba PCM del canal 3, cambio de flancos y duración, silencio
 del botón alternativo y rechazo de la comparación base contra base.
 No usa una ROM externa.
+
+## Umbrales de scripts propios modificados con BPS
+
+`StudioRomDialogueHarness` prueba los seis comparadores de saltos condicionales
+en ambos formatos del compilador (destinos de pasos 1–32 y 33–128). Solo
+admite saltos hacia delante y bloques compuestos por operaciones aritméticas
+y comparaciones reconocidas; un paso no reconocido oculta el bloque completo.
+El editor cambia únicamente el valor numérico con signo, no la variable, el
+comparador, el destino ni el activador. No se aplica a scripts de ROMs comerciales.
+
+`run-studio-movement-native.sh script-comparison` usa mGBA para pulsar B y
+luego SELECT en una ROM propia: el umbral original da rojo y el BPS da verde.
+Requiere `MGBA_SRC` y `MGBA_BUILD`; una ROM que no cambió debe fallar.

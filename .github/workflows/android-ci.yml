@@ -44,6 +44,12 @@ jobs:
           MGBA_BUILD="$PWD/build/mgba-rom-harness/mgba-core" \
           MGBA_LIB="$PWD/build/mgba-rom-harness/mgba-core/libmgba_core.a" \
             bash ./harnesses/run-studio-rom-terrain-mgba.sh
+      - name: Verify patched GBA music in stock mGBA
+        run: |
+          MGBA_SRC="$PWD/app/src/main/cpp/mgba" \
+          MGBA_BUILD="$PWD/build/mgba-rom-harness/mgba-core" \
+          MGBA_LIB="$PWD/build/mgba-rom-harness/mgba-core/libmgba_core.a" \
+            bash ./harnesses/run-studio-score-pcm.sh
       - name: Verify patched GBA sample audio in stock mGBA
         run: |
           MGBA_SRC="$PWD/app/src/main/cpp/mgba" \

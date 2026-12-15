@@ -1064,7 +1064,8 @@ public final class EditorActivity extends Activity {
                     +(line.tone.sample()?" La forma de onda no cambia.":"")
                     +(line.tone.frequency()?" La vista previa muestra la frecuencia nominal codificada.":""),14));
         else if(line.scriptOperand!=null)
-            body.addView(text(line.scriptOperand.label()+" · Entero de −32768 a 32767. Se conservan la operación, la variable y el disparador.",14));
+            body.addView(text(line.scriptOperand.label()+" · Entero de −32768 a 32767. Se conservan la operación, la variable y el disparador."
+                    +(line.scriptOperand.comparator()!=null?" No cambia el destino del salto.":""),14));
         else if(line.classicBattle)
             body.addView(text("Vida rival (1–99), ataque propio (1–30), ataque rival (1–99). Escribe los tres separados por comas.",14));
         else if(line.itemEffect)
@@ -1233,7 +1234,9 @@ public final class EditorActivity extends Activity {
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
                 var sharedTerrain=navigation.layoutPeers();
-                var incoming=navigation.incomingWarps(view);
+                var incomingReferences=navigation.incomingReferences(view);
+                var incoming=new ArrayList<RomMapNavigation.IncomingWarp>();
+                for(var row:incomingReferences)if(row.confirmed()!=null)incoming.add(row.confirmed());
                 var outgoing=navigation.outgoingWarps(view);
                 var warps=navigation.warps(view);
                 var events=new studio.gba.core.RomMapEventInspector(view.structure);
@@ -1587,6 +1590,30 @@ public final class EditorActivity extends Activity {
                             picker.setNegativeButton("Volver",null).show();
                         });
                         body.addView(origins);
+                    }
+                    if(!incomingReferences.isEmpty()){
+                        Button incomingReport=new Button(this);
+                        incomingReport.setText("Revisar accesos entrantes ("+incoming.size()
+                            +" confirmados / "+incomingReferences.size()+")");
+                        incomingReport.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=incomingReferences.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Referencias entrantes del mapa · Solo lectura")
+                                .setItems(labels,(picker,index)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var confirmed=incomingReferences.get(index).confirmed();
+                                    if(confirmed==null){
+                                        new AlertDialog.Builder(this).setTitle("Referencia sin ubicación confirmada")
+                                            .setMessage(labels[index]).setPositiveButton("Volver al mapa",null).show();
+                                        return;
+                                    }
+                                    clearSelection.run();
+                                    canvas.outlineRomCell(confirmed.x,confirmed.y);
+                                    detail.setText(labels[index]);
+                                    area.smoothScrollTo(0,0);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(incomingReport);
                     }
                     if(!outgoing.isEmpty()){
                         outgoingReport.setText("Inspeccionar salidas ("+outgoing.size()+")");

@@ -509,31 +509,110 @@ public final class RomMapNavigation {
         }
     }
 
-    /** Static references only. Dynamic entries, off-map sources and unconfirmed landings are excluded. */
+    public enum IncomingLanding {
+        CONFIRMED, SLOT_NOT_INDEXED, OUTSIDE_LAYOUT, UNDEFINED_CELL, DISAGREES_WITH_CATALOG
+    }
+
+    /** A literal inbound record, even if its origin or landing is unusable. */
+    public static final class IncomingReference {
+        public final FireRedMapCatalog.Entry source;
+        public final int sourceSlot, sourceX, sourceY, targetSlot;
+        public final RomMapEventIndex.Location sourceLocation;
+        public final IncomingLanding landing;
+        private final FireRedMapCatalog.WarpCell indexed;
+        private final IncomingWarp confirmed;
+
+        private IncomingReference(FireRedMapCatalog.Entry source, FireRedMapCatalog.StaticWarp warp,
+                                  RomMapEventIndex.Location sourceLocation, IncomingLanding landing,
+                                  FireRedMapCatalog.WarpCell indexed, RomMapView.Overlay current) {
+            this.source = source;
+            sourceSlot = warp.slot; sourceX = warp.x; sourceY = warp.y; targetSlot = warp.targetSlot;
+            this.sourceLocation = sourceLocation; this.landing = landing; this.indexed = indexed;
+            confirmed = sourceLocation == RomMapEventIndex.Location.DEFINED_CELL
+                    && landing == IncomingLanding.CONFIRMED ? new IncomingWarp(source, warp, current) : null;
+        }
+
+        /** Only these rows may highlight a cell in the opened map. */
+        public IncomingWarp confirmed() { return confirmed; }
+
+        public String label() {
+            String result = source.label() + " · Acceso #" + sourceSlot + " (" + sourceX + ", " + sourceY + ")";
+            switch (sourceLocation) {
+                case OUTSIDE_LAYOUT: result += " · Origen fuera del trazado"; break;
+                case UNDEFINED_CELL: result += " · Terreno de origen sin definir"; break;
+                case DISAGREES_WITH_MAP: result += " · Origen distinto al catálogo"; break;
+                default: break;
+            }
+            result += "\n→ Acceso #" + targetSlot + " de este mapa";
+            if (indexed != null) result += " (" + indexed.x + ", " + indexed.y + ")";
+            switch (landing) {
+                case SLOT_NOT_INDEXED: return result + " · Acceso no registrado";
+                case OUTSIDE_LAYOUT: return result + " · Llegada fuera del trazado";
+                case UNDEFINED_CELL: return result + " · Terreno de llegada sin definir";
+                case DISAGREES_WITH_CATALOG: return result + " · Llegada distinta al catálogo";
+                case CONFIRMED: return result + " · Ubicación registrada, no tránsito confirmado";
+                default: throw new AssertionError(landing);
+            }
+        }
+    }
+
+    public List<IncomingReference> incomingReferences(FireRedMapCatalog.MapView opened) {
+        return incomingReferences(opened.entry, opened.structure);
+    }
+
+    List<IncomingReference> incomingReferences(FireRedMapCatalog.Entry opened, RomMapView structure) {
+        if (!sameMap(current, opened) || current.width != structure.width || current.height != structure.height)
+            return List.of();
+        List<RomMapEventIndex.Entry> landings = new ArrayList<>();
+        for (var row : new RomMapEventIndex(structure).entries)
+            if (row.overlay.kind == RomMapView.OverlayKind.WARP) landings.add(row);
+        // Do not index a possibly shifted table.
+        if (landings.size() != current.warps) return List.of();
+        List<IncomingReference> result = new ArrayList<>();
+        for (var source : catalog.values()) for (var warp : source.staticWarps) {
+            if (warp.group != current.group || warp.map != current.map) continue;
+            var sourceLocation = source.warpCells.get(warp.slot).location;
+            if (source == current) {
+                var actual = landings.get(warp.slot);
+                if (actual.overlay.x != warp.x || actual.overlay.y != warp.y || actual.location != sourceLocation
+                        || !Integer.valueOf(warp.group).equals(actual.overlay.destinationMapGroup)
+                        || !Integer.valueOf(warp.map).equals(actual.overlay.destinationMapNumber)
+                        || !Integer.valueOf(warp.targetSlot).equals(actual.overlay.destinationWarpId))
+                    sourceLocation = RomMapEventIndex.Location.DISAGREES_WITH_MAP;
+            }
+            if (warp.targetSlot >= landings.size()) {
+                result.add(new IncomingReference(source, warp, sourceLocation, IncomingLanding.SLOT_NOT_INDEXED, null, null));
+                continue;
+            }
+            var actual = landings.get(warp.targetSlot);
+            var indexed = current.warpCells.get(warp.targetSlot);
+            IncomingLanding status;
+            if (actual.overlay.x != indexed.x || actual.overlay.y != indexed.y || actual.location != indexed.location)
+                status = IncomingLanding.DISAGREES_WITH_CATALOG;
+            else {
+                switch (indexed.location) {
+                    case DEFINED_CELL: status = IncomingLanding.CONFIRMED; break;
+                    case OUTSIDE_LAYOUT: status = IncomingLanding.OUTSIDE_LAYOUT; break;
+                    case UNDEFINED_CELL: status = IncomingLanding.UNDEFINED_CELL; break;
+                    default: status = IncomingLanding.DISAGREES_WITH_CATALOG; break;
+                }
+            }
+            result.add(new IncomingReference(source, warp, sourceLocation, status, indexed, actual.overlay));
+        }
+        result.sort(java.util.Comparator.comparingInt((IncomingReference row) -> row.source.group)
+                .thenComparingInt(row -> row.source.map).thenComparingInt(row -> row.sourceSlot));
+        return Collections.unmodifiableList(result);
+    }
+
+    /** Confirmed geometry only. Unusable records remain visible in the read-only audit. */
     public List<IncomingWarp> incomingWarps(FireRedMapCatalog.MapView opened) {
         return incomingWarps(opened.entry, opened.structure);
     }
 
     List<IncomingWarp> incomingWarps(FireRedMapCatalog.Entry opened, RomMapView structure) {
-        if (!sameMap(current, opened) || current.width != structure.width || current.height != structure.height)
-            return List.of();
-        List<RomMapView.Overlay> landings = new ArrayList<>();
-        for (var row : new RomMapEventIndex(structure).entries)
-            if (row.overlay.kind == RomMapView.OverlayKind.WARP)
-                landings.add(row.location == RomMapEventIndex.Location.DEFINED_CELL ? row.overlay : null);
-        if (landings.size() != current.warps) return List.of();
         List<IncomingWarp> result = new ArrayList<>();
-        for (var source : catalog.values()) for (var warp : source.staticWarps) {
-            if (warp.group == current.group && warp.map == current.map && warp.targetSlot < landings.size()) {
-                var landing = landings.get(warp.targetSlot);
-                var indexed = current.warpCells.get(warp.targetSlot);
-                if (landing != null && indexed.location == RomMapEventIndex.Location.DEFINED_CELL
-                        && indexed.x == landing.x && indexed.y == landing.y)
-                    result.add(new IncomingWarp(source, warp, landing));
-            }
-        }
-        result.sort(java.util.Comparator.comparingInt((IncomingWarp row) -> row.source.group)
-                .thenComparingInt(row -> row.source.map).thenComparingInt(row -> row.sourceSlot));
+        for (var reference : incomingReferences(opened, structure))
+            if (reference.confirmed() != null) result.add(reference.confirmed());
         return Collections.unmodifiableList(result);
     }
 
