@@ -321,6 +321,19 @@ static int itemGlyph(const color_t* pixels,int x0,const unsigned rows[5]){
         if((pixels[(120+y)*W+x0+x]&0xffffff)!=((rows[y]&(1u<<(2-x)))?fg:0))return 0;
     return 1;
 }
+static int verifyScriptGrantName(const char* origin,const char* patched){
+    if(!inventoryFrame(origin,one,0)||!inventoryFrame(patched,two,0)||memcmp(one,two,sizeof(one)))return 53;
+    if(!inventoryFrame(origin,one,1)||!inventoryFrame(patched,two,1))return 53;
+    const int left=14+4*9, top=120; // "OBJETOS: "
+    static const unsigned pGlyph[]={6,5,6,4,4}, bGlyph[]={6,5,6,5,6};
+    if(!itemGlyph(one,left,pGlyph)||!itemGlyph(two,left,bGlyph))return 54;
+    for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+        if(x>=left&&x<left+3&&y>=top&&y<top+5)continue;
+        if(one[y*W+x]!=two[y*W+x])return 55;
+    }
+    puts("STUDIO_AUTHORED_SCRIPT_GIVE_NATIVE_RETARGET_ONLY_OK");
+    return 0;
+}
 static int useItemVariant(const char* path,color_t* pixels,int patched){
     static const unsigned oneGlyph[]={2,6,2,2,7}, vGlyph[]={5,5,5,5,2};
     struct mCore* c=startCore(path,pixels);
@@ -473,6 +486,7 @@ int main(int argc,char**argv){
     }
     if(argc==4&&!strcmp(argv[3],"variable-mode"))return verifyVariableMode(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-use"))return verifyUseItemEffect(argv[1],argv[2]);
+    if(argc==4&&!strcmp(argv[3],"script-grant-name"))return verifyScriptGrantName(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-quantity"))return verifyItemQuantity(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2],0);
     if(argc==4&&!strcmp(argv[3],"menu-resume"))return verifyWholeMenu(argv[1],argv[2],1);

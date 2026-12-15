@@ -84,7 +84,7 @@ for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23
   'script-arithmetic-mode-native:branch:script-operand:33' \
   'script-move-target-native:move-target:script-move-target:22' 'script-setpos-target-native:absolute-target:script-setpos-target:22' 'script-spawn-template-native:absolute-target:script-spawn-template:22' 'script-comparator-native:branch:script-operand:33' \
   'script-destination-native:branch:script-operand:33' 'variable-mode-native:variable-mode:variable-mode:33' 'event-key-native:event-key:event-key:35' \
-  'item-native:item:item-quantity:28' 'use-native:use:item-use:31'; do
+  'item-native:item:item-quantity:28' 'use-native:use:item-use:31' 'script-give-name-native:grant:script-grant-name:54'; do
   IFS=: read -r fixture stem mode mismatch <<<"$tuple"
   java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/action" "$fixture"
   base="$w/action/$stem-origin.gba"

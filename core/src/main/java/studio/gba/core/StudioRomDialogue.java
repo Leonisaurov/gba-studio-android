@@ -195,7 +195,8 @@ public final class StudioRomDialogue {
         public boolean removalTarget(){return movementTarget()&&scriptOperand!=null&&scriptOperand.removalTarget();}
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
-        public boolean signedNumber(){return conditionOperator!=null||variableAction!=null||itemEffect||scriptOperand!=null&&!scriptOperand.relativeMovement()&&!scriptOperand.absolutePosition()&&!scriptOperand.removalTarget();}
+        public boolean scriptItemName(){return scriptOperand!=null&&scriptOperand.itemNameOffset()>=0;}
+        public boolean signedNumber(){return conditionOperator!=null||variableAction!=null||itemEffect||scriptOperand!=null&&!scriptItemName()&&!scriptOperand.relativeMovement()&&!scriptOperand.absolutePosition()&&!scriptOperand.removalTarget();}
         public boolean buttonBinding(){return availableButtons>=0;}
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
@@ -203,7 +204,10 @@ public final class StudioRomDialogue {
                 +(scriptOperand!=null?" · "+scriptOperand.label():classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicPlayback()!=null?" · Reproducción musical":musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
-    public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit,String item) {
+    public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit,String item,int itemNameOffset) {
+        ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit,String item){
+            this(instruction,operation,key,targetStep,comparator,destinationLimit,item,-1);
+        }
         ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit){
             this(instruction,operation,key,targetStep,comparator,destinationLimit,null);
         }
@@ -226,6 +230,7 @@ public final class StudioRomDialogue {
             if(absolutePosition())return "Script · Paso "+instruction+" · Posición absoluta";
             if(relativeMovement())return "Script · Paso "+instruction+" · Desplazamiento relativo";
             if(sceneDestination())return "Script · Paso "+instruction+" · Destino de escena";
+            if(itemNameOffset>=0)return "Script · Paso "+instruction+" · Objeto que se entrega";
             if(item!=null)return "Script · Paso "+instruction+" · Entregar "+item;
             if(jumpDestination())return "Script · Paso "+instruction+" · "
                     +(comparator==null?"Salto directo":"Destino del salto condicional");
@@ -241,6 +246,12 @@ public final class StudioRomDialogue {
             GameScriptCompiler.Op.JUMP_IF_EQ,GameScriptCompiler.Op.JUMP_IF_NE,GameScriptCompiler.Op.JUMP_IF_GT,
             GameScriptCompiler.Op.JUMP_IF_LT,GameScriptCompiler.Op.JUMP_IF_GE,GameScriptCompiler.Op.JUMP_IF_LE);
     private static final List<String> SCRIPT_COMPARATORS=List.of("=","≠",">","<","≥","≤");
+
+    private static int scriptItemKey(String text){
+        int hash=EMPTY_KEY;
+        for(int i=0;i<text.length();i++)hash=(hash^text.charAt(i))*0x01000193;
+        return hash;
+    }
 
     private static String readScriptItem(byte[] rom,int begin,int tail,int expectedKey){
         int hash=EMPTY_KEY, offset=begin;
@@ -509,7 +520,12 @@ public final class StudioRomDialogue {
                         int cursor=start+8*i;
                         var operand=inspectScriptOperand(rom,cursor,i,size,names,tail,scenes);
                         if(operand==null)break;
-                        if(operand.item()!=null)names+=operand.item().length()+1;
+                        if(operand.item()!=null){
+                            var nameOperand=new ScriptOperand(operand.instruction(),operand.operation(),operand.key(),0,null,0,null,names);
+                            operands.add(new Line(s,e,cursor+2,operand.item(),triggers[trigger],operand.item().length(),
+                                    null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,nameOperand));
+                            names+=operand.item().length()+1;
+                        }
                         if(operand.removalTarget()){
                             // REMOVE resolves the highest active instance of this template.
                             // Keep the selector limited to in-bounds decoration templates.
@@ -876,6 +892,15 @@ public final class StudioRomDialogue {
             int nominal=tone.frequency()?nominalToneHz(tone.encode(value)):value;
             return new Edit(line,Integer.toString(nominal));
         }
+        if(line.scriptItemName()){
+            String item=normalizeText(entered,limit);
+            int key=scriptItemKey(item);
+            if(item.length()!=line.original.length())
+                throw new IOException("Conserva exactamente "+line.original.length()+" caracteres para no mover otros nombres.");
+            if(key==0||key==EMPTY_KEY||key==line.scriptOperand.key())
+                throw new IOException("El nombre no distingue otro objeto del inventario.");
+            return new Edit(line,item);
+        }
         if(line.signedNumber()){
             String canonical=signedValue(entered);
             if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination()){
@@ -1054,6 +1079,13 @@ public final class StudioRomDialogue {
         private void put(Line line,Edit edit){
             if(edit==null)changes.remove(line);else changes.put(line,edit);
         }
+        public String scriptGrantItem(Line line){
+            if(!lines.contains(line)||line.scriptOperand==null||line.scriptOperand.item()==null)
+                throw new IllegalArgumentException("Entrega de script no reconocida.");
+            return lines.stream().filter(other->other.scene==line.scene&&other.event==line.event
+                            &&other.scriptItemName()&&other.scriptOperand.instruction()==line.scriptOperand.instruction())
+                    .findFirst().map(this::text).orElse(line.scriptOperand.item());
+        }
         public String editorLabel(Line line){
             if(!lines.contains(line))throw new IllegalArgumentException("Evento de otra ROM.");
             String current=text(line);
@@ -1072,6 +1104,10 @@ public final class StudioRomDialogue {
                         :"Objeto del movimiento")+"\n"
                         +line.moveObjects.stream().filter(object->object.number()==selected).findFirst().orElseThrow().label();
             }
+            if(line.scriptOperand!=null&&line.scriptOperand.item()!=null)
+                return "Escena "+(line.scene+1)+" · Evento "+(line.event+1)+" · "+line.trigger
+                        +" · Script · Paso "+line.scriptOperand.instruction()+" · Entregar "+scriptGrantItem(line)
+                        +"\n"+current;
             if(!line.choicePrompt())return current.equals(line.original)?line.label():line.label()+" → "+current;
             var fields=menuFields(line);
             int edited=0;
@@ -1168,6 +1204,13 @@ public final class StudioRomDialogue {
         }
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
+            if(line.scriptItemName()){
+                int key=scriptItemKey(replacement);
+                for(int i=0;i<4;i++)rom[line.start+i]=(byte)(key>>>(8*i));
+                byte[] name=replacement.getBytes(StandardCharsets.US_ASCII);
+                System.arraycopy(name,0,rom,line.scriptOperand.itemNameOffset(),name.length);
+                return;
+            }
             if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination()){
                 int target=Integer.parseInt(replacement)-1;
                 if(line.scriptOperand.comparator()!=null){

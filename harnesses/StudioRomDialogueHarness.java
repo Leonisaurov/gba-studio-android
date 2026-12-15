@@ -1457,6 +1457,58 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_NAMES_ORDERED_EXACT_BPS_AND_GUARDS_OK");
     }
 
+    private static void scriptGiveName(Path work)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Objeto de script");
+        var scene=project.getStartScene();
+        var give=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"A","",
+                "give POCION 2\ngive BOLSA 3");
+        give.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(give);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.OPEN_INVENTORY,"B","",""));
+        byte[] original=new GbaRomExporter().exportProject(project), exact=original.clone();
+        var base=Files.write(work.resolve("grant-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var names=source.lines().stream().filter(StudioRomDialogue.Line::scriptItemName).toList();
+        require(names.size()==2&&names.get(0).original.equals("POCION")&&names.get(1).original.equals("BOLSA")
+                &&!names.get(0).numeric(),"give names in instruction order are text fields");
+        var name=names.get(0);
+        var quantity=source.lines().stream().filter(l->l.scriptOperand!=null&&"POCION".equals(l.scriptOperand.item())).findFirst().orElseThrow();
+        int start=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+18;
+        byte[] label="BOCION".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        int key=0x811c9dc5;
+        for(byte b:label)key=(key^(b&255))*0x01000193;
+        java.nio.ByteBuffer.wrap(exact).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(start+2,key);
+        System.arraycopy(label,0,exact,start+16,label.length);
+        var patched=work.resolve("grant-patched.gba");var patch=work.resolve("grant.bps");
+        var draft=source.draft();
+        for(String bad:new String[]{"A","DEMASIADO","BOC!ON","poción","      "})
+            refuse(()->draft.plan(name,bad),"wrong size, invalid or equivalent canonical label");
+        draft.add(draft.plan(name,"boción"));
+        require(draft.scriptGrantItem(quantity).equals("BOCION")&&draft.editorLabel(quantity).contains("Entregar BOCION"),"quantity editor reflects pending retarget");
+        draft.snapshot().export(patch.toFile());BpsPatch.apply(base.toFile(),patch.toFile(),patched.toFile());
+        require(Arrays.equals(exact,Files.readAllBytes(patched))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "exact fingerprint and name only; preserves quantity, terminators, next grant, condition and ROM");
+        var reread=StudioRomTerrain.open(patched.toFile()).inspectDialogues().lines();
+        require(reread.stream().anyMatch(l->l.scriptItemName()&&l.original.equals("BOCION"))
+                &&reread.stream().anyMatch(l->l.scriptOperand!=null&&"BOCION".equals(l.scriptOperand.item())&&l.original.equals("2")),
+                "name and quantity both point at the retargeted item");
+        exact[start+6]=7;
+        var composed=work.resolve("composed.gba");
+        for(boolean nameFirst:new boolean[]{false,true}){
+            var pair=source.draft();
+            for(var line:nameFirst?java.util.List.of(name,quantity):java.util.List.of(quantity,name))
+                pair.add(pair.plan(line,line==name?"BOCION":"7"));
+            pair.snapshot().export(patch.toFile());BpsPatch.apply(base.toFile(),patch.toFile(),composed.toFile());
+            require(Arrays.equals(Files.readAllBytes(composed),exact),"name and amount compose in either order");
+            Files.delete(composed);
+            pair.undo();
+            require(pair.count()==1&&pair.text(nameFirst?quantity:name).equals(nameFirst?"2":"POCION"),"undo keeps the independent edit");
+        }
+        Files.delete(patch);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_RETARGET_EXACT_BPS_AND_COMPOSITION_OK");
+    }
+
     private static void scriptFlagToggle(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Alternancia de script");
@@ -1916,6 +1968,7 @@ public final class StudioRomDialogueHarness {
         if(args.length==1)scriptMoveVector(Path.of(args[0]).resolve("script-move"),false);
         if(args.length>1&&args[1].equals("script-scene-native")){scriptSceneDestination(Path.of(args[0]),true);return;}
         if(args.length==1)scriptSceneDestination(Path.of(args[0]).resolve("script-scene"),false);
+        if(args.length>1&&args[1].equals("script-give-name-native")){scriptGiveName(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("script-give-native")){scriptGiveAmount(Path.of(args[0]),true);return;}
         if(args.length==1)scriptGiveAmount(Path.of(args[0]).resolve("script-give"),false);
         if(args.length>1&&args[1].equals("script-toggle-native")){scriptFlagToggle(Path.of(args[0]),true);return;}

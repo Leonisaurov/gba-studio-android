@@ -1158,8 +1158,11 @@ public final class EditorActivity extends Activity {
             body.addView(text(line.tone.min+"–"+line.tone.max+" "+line.tone.unit+". El activador y la condición se conservan."
                     +(line.tone.sample()?" La forma de onda no cambia.":"")
                     +(line.tone.frequency()?" La vista previa muestra la frecuencia nominal codificada.":""),14));
+        else if(line.scriptItemName())
+            body.addView(text("Elige qué objeto entrega este paso. Conserva "+line.maxChars
+                    +" caracteres. No cambia la cantidad ni se renombran otros eventos.",14));
         else if(line.scriptOperand!=null&&line.scriptOperand.item()!=null)
-            body.addView(text("Cantidad de "+line.scriptOperand.item()+" (1–32767). Se conservan el objeto, la condición y el disparador.",14));
+            body.addView(text("Cantidad de "+draft.scriptGrantItem(line)+" (1–32767). Se conservan el objeto, la condición y el disparador.",14));
         else if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination())
             body.addView(text(line.scriptOperand.label()+" · Elige un paso posterior: "+line.scriptOperand.firstDestination()+" a "+line.scriptOperand.destinationLimit()+"."
                     +(line.scriptOperand.comparator()!=null?" Se conserva la comparación.":""),14));
@@ -1183,8 +1186,8 @@ public final class EditorActivity extends Activity {
         else if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null||line.item!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         boolean absolutePosition=line.scriptOperand!=null&&line.scriptOperand.absolutePosition();
-        input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?(absolutePosition?"Posición X, Y":"Desplazamiento X, Y"):line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.scriptOperand!=null&&line.scriptOperand.item()!=null?"Cantidad de "+line.scriptOperand.item():line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?(absolutePosition?(line.scriptOperand.spawnPosition()?"Posición de la copia":"Posición del objeto"):"Desplazamiento del objeto"):line.tone!=null?line.tone.label:line.scriptOperand!=null?"Operando de script":line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
+        input.setText(draft.text(line));input.setContentDescription(line.scriptItemName()?"Objeto que se entrega":line.musicLimit>0?"Secuencia musical":line.movement!=null?(absolutePosition?"Posición X, Y":"Desplazamiento X, Y"):line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.scriptOperand!=null&&line.scriptOperand.item()!=null?"Cantidad de "+draft.scriptGrantItem(line):line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.scriptItemName()?"Objeto que se entrega":line.musicLimit>0?"Editar secuencia musical":line.movement!=null?(absolutePosition?(line.scriptOperand.spawnPosition()?"Posición de la copia":"Posición del objeto"):"Desplazamiento del objeto"):line.tone!=null?line.tone.label:line.scriptOperand!=null?"Operando de script":line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
