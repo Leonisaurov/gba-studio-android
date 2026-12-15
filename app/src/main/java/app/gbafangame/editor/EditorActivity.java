@@ -1090,13 +1090,15 @@ public final class EditorActivity extends Activity {
     private void chooseStudioScriptFlag(StudioRomTerrain terrain,StudioRomDialogue source,
             StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         Runnable back=()->showStudioDialogues(terrain,source,draft);
-        var dialog=new AlertDialog.Builder(this).setTitle("Estado de la bandera en el script")
-                .setSingleChoiceItems(new String[]{"Apagada","Encendida"},Integer.parseInt(draft.text(line)),(picker,i)->{
+        var modes=StudioRomDialogue.ScriptFlagMode.values();
+        String[] labels={"Apagar","Encender","Alternar"};
+        var dialog=new AlertDialog.Builder(this).setTitle("Operación de bandera en el script")
+                .setSingleChoiceItems(labels,draft.scriptFlagMode(line).ordinal(),(picker,i)->{
                     if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
                     try{
-                        String value=Integer.toString(i);
-                        if(value.equals(line.original))draft.restore(line);
-                        else if(!value.equals(draft.text(line)))draft.add(draft.plan(line,value));
+                        var selected=modes[i];
+                        if(selected==line.originalScriptFlagMode())draft.restore(line);
+                        else if(selected!=draft.scriptFlagMode(line))draft.add(draft.planScriptFlag(line,selected));
                         picker.dismiss();back.run();
                     }catch(IOException denied){status.setText(denied.getMessage());}
                 }).setNegativeButton("Volver",(d,i)->back.run()).create();
@@ -1486,7 +1488,9 @@ public final class EditorActivity extends Activity {
                         });
                         body.addView(graphicsReferences);
                     }
-                    if(view.entry.coordinateEvents>0||view.entry.objects>0){
+                    if(view.entry.coordinateEvents>0||view.entry.objects>0
+                            ||view.structure.overlays.stream().anyMatch(o->o.kind==studio.gba.core.RomMapView.OverlayKind.BACKGROUND
+                                &&o.scriptReference!=null)){
                         Button scriptReferences=new Button(this);
                         scriptReferences.setText("Referencias de script");
                         scriptReferences.setOnClickListener(v->{

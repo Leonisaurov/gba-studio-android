@@ -294,7 +294,7 @@ public final class FireRedMapReader {
                         index = u16(rows, p + 8);
                     } else {
                         type = u8(rows, p + 5);
-                        // Only BG_EVENT_HIDDEN_ITEM uses this packing. The other union arms stay opaque.
+                        // Only BG_EVENT_HIDDEN_ITEM uses this packing. Unrecognized arms stay opaque.
                         // https://github.com/pret/pokefirered/blob/master/include/constants/event_bg.h
                         // https://github.com/pret/pokefirered/blob/master/include/global.fieldmap.h
                         if (type == 7) {
@@ -304,9 +304,9 @@ public final class FireRedMapReader {
                         }
                     }
                 }
-                if (i == 2 || (i == 0 && type == 0)) {
+                if (i == 2 || (i == 0 && type == 0) || (i == 3 && type <= 4)) {
                     // Classify the recorded address without opening or validating the script.
-                    scriptAddress = u32(rows, p + (i == 0 ? 16 : 12));
+                    scriptAddress = u32(rows, p + (i == 0 ? 16 : (i == 2 ? 12 : 8)));
                     scriptReference = scriptAddress == 0 ? RomMapView.ScriptReference.ABSENT
                         : scriptAddress >= BASE && scriptAddress - BASE < length
                             ? RomMapView.ScriptReference.IN_ROM : RomMapView.ScriptReference.OUTSIDE_ROM;

@@ -505,6 +505,46 @@ public final class FireRedMapReaderHarness {
         System.out.println("STUDIO_SYNTHETIC_HIDDEN_ITEM_FIELDS_AND_UNION_READONLY_OK");
     }
 
+    private static void backgroundScriptDiagnostics(File f) throws IOException {
+        Fixture x = new Fixture(true, 12, 9);
+        int table = 0xc00, script = BASE + x.rom.length - 1;
+        int[] kinds = {7, 0, 1, 2, 3, 4, 5, 6, 8, 255};
+        x.rom[x.events + 3] = (byte) kinds.length;
+        word(x.rom, x.events + 16, BASE + table);
+        word(x.rom, x.coord + 12, script);
+        for (int i = 0; i < kinds.length; i++) {
+            int at = table + 12 * i;
+            half(x.rom, at, i == 4 ? 0 : 7);
+            half(x.rom, at + 2, i == 4 ? 0 : 2);
+            x.rom[at + 5] = (byte) kinds[i];
+            word(x.rom, at + 8, i == 2 ? 0 : i == 3 ? script + 1 : script);
+        }
+        Files.write(f.toPath(), x.rom);
+        var map = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic directional signs");
+        var report = RomMapCoordinateScripts.read(map, null, true);
+        expect(map.overlays.get(4).hiddenItem != null && map.overlays.get(4).scriptAddress == null,
+                "hidden item with pointer-shaped payload is never classified as script");
+        for (int i = 6; i < kinds.length; i++)
+            expect(map.overlays.get(4 + i).scriptReference == null, "unknown background union stays opaque");
+        expect(report.addresses.size() == 1 && report.absent == 2 && report.outsideRom == 1
+                && report.unclassified == 1, "background range classes independent from opaque union arms");
+        var shared = report.addresses.get(0);
+        expect(shared.value == script && shared.mapCount == 4
+                && shared.occurrences.get(0).kind == RomMapView.OverlayKind.COORDINATE
+                && shared.occurrences.subList(1, 4).stream().map(r -> r.slot).toList()
+                        .equals(java.util.List.of(1, 4, 5))
+                && !shared.occurrences.get(2).canHighlight(), "mixed table slots and undefined sign remain distinct");
+        var rect = TileRectangle.inside(map.width, map.height, 7, 2, 7, 2);
+        var scoped = RomMapCoordinateScripts.read(map, rect, true);
+        expect(scoped.addresses.get(0).mapCount == 4 && scoped.addresses.get(0).occurrences.size() == 2,
+                "scoped sign count preserves whole-map aliases");
+        expect(new RomMapEventInspector(map).details(7, 2).stream().anyMatch(
+                line -> line.contains("Orientación registrada: oeste") && line.contains("no inspeccionada")),
+                "direction and literal address appear without opening the script");
+        expect(java.util.Arrays.equals(Files.readAllBytes(f.toPath()), x.rom), "source bytes untouched");
+        System.out.println("STUDIO_SYNTHETIC_BACKGROUND_DIRECTIONAL_SCRIPT_READONLY_OK");
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length == 1) exactRetail(new File(args[0]));
         else if (args.length != 0) throw new IllegalArgumentException("Optional exact local Rev1 ROM only");
@@ -515,6 +555,7 @@ public final class FireRedMapReaderHarness {
             elevationDiagnostics(file);
             objectMovementDiagnostics(file);
             hiddenItemDiagnostics(file);
+            backgroundScriptDiagnostics(file);
             Fixture shapeA = new Fixture(false, 12, 9);
             Fixture shapeB = new Fixture(true, 16, 16);
             positive(file, shapeA);

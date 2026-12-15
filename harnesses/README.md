@@ -128,6 +128,13 @@ El BPS conserva el destino dentro del mapa, mantiene coherentes ambos
 campos de coordenadas y no toca la ROM base. El arnés JVM cubre las
 coordenadas superiores a 255 y rechaza plantillas o campos inválidos.
 
+`run-studio-movement-native.sh script-toggle` cambia una bandera fija
+Encendida a Alternar dentro de un script propio. En mGBA, cero, una
+y dos pulsaciones de B dan apagada, encendida y apagada con el parche;
+la base queda encendida tras la segunda pulsación. El BPS cambia solo
+el opcode y el valor, sin perder la identidad de la bandera. El arnés
+JVM también verifica deshacer, reversión exacta y entradas no canónicas.
+
 ### Authored music playback in BPS
 
 `run-studio-music-playback-pcm.sh` uses the same pinned mGBA build and variables

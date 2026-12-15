@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.TreeMap;
 
-/** Recorded coordinate-event and normal-object pointers. Does not read a byte of script data. */
+/** Recorded coordinate, normal-object and directional background pointers. Does not read a byte of script data. */
 public final class RomMapCoordinateScripts {
     public static final class Occurrence {
         public final int slot, x, y;
@@ -33,7 +33,12 @@ public final class RomMapCoordinateScripts {
                 case DISAGREES_WITH_MAP: state = " · Ubicación contradictoria"; break;
                 default: state = "";
             }
-            return (kind == RomMapView.OverlayKind.OBJECT ? "Objeto #" : "Disparador #") + slot
+            String source = switch (kind) {
+                case OBJECT -> "Objeto #";
+                case BACKGROUND -> "Evento de fondo #";
+                default -> "Disparador #";
+            };
+            return source + slot
                     + (localId == null ? "" : " (ID " + localId + ")") + " · " + x + ", " + y + state;
         }
     }
@@ -62,33 +67,36 @@ public final class RomMapCoordinateScripts {
 
     public final List<Address> addresses;
     public final int absent, outsideRom, unclassified;
-    private final boolean includesObjects;
+    private final boolean includesOtherEvents;
 
-    private RomMapCoordinateScripts(List<Address> addresses, int absent, int outsideRom, int unclassified, boolean includesObjects) {
+    private RomMapCoordinateScripts(List<Address> addresses, int absent, int outsideRom, int unclassified, boolean includesOtherEvents) {
         this.addresses = List.copyOf(addresses);
         this.absent = absent;
         this.outsideRom = outsideRom;
         this.unclassified = unclassified;
-        this.includesObjects = includesObjects;
+        this.includesOtherEvents = includesOtherEvents;
     }
 
     public static RomMapCoordinateScripts read(RomMapView map, TileRectangle area) {
         return read(map, area, false);
     }
 
-    public static RomMapCoordinateScripts read(RomMapView map, TileRectangle area, boolean includeObjects) {
+    public static RomMapCoordinateScripts read(RomMapView map, TileRectangle area, boolean includeOtherEvents) {
         Objects.requireNonNull(map, "map");
         if (area != null && TileRectangle.inside(map.width, map.height,
                 area.left, area.top, area.right, area.bottom) == null)
             throw new IndexOutOfBoundsException("Área fuera del mapa");
-        int slot = 0, objectSlot = 0, absent = 0, outside = 0, unknown = 0;
+        int slot = 0, objectSlot = 0, backgroundSlot = 0, absent = 0, outside = 0, unknown = 0;
         var counts = new TreeMap<Long, Count>();
         for (var entry : new RomMapEventIndex(map).entries) {
             var row = entry.overlay;
             int originalSlot;
             if (row.kind == RomMapView.OverlayKind.COORDINATE) originalSlot = slot++;
-            else if (includeObjects && row.kind == RomMapView.OverlayKind.OBJECT) originalSlot = objectSlot++;
-            else continue;
+            else if (includeOtherEvents && row.kind == RomMapView.OverlayKind.OBJECT) originalSlot = objectSlot++;
+            else if (includeOtherEvents && row.kind == RomMapView.OverlayKind.BACKGROUND) {
+                originalSlot = backgroundSlot++;
+                if (row.eventType == null || row.eventType < 0 || row.eventType > 4) continue;
+            } else continue;
             boolean visible = area == null || row.x >= area.left && row.x <= area.right
                     && row.y >= area.top && row.y <= area.bottom;
             if (row.scriptReference == RomMapView.ScriptReference.IN_ROM && row.scriptAddress != null
@@ -109,13 +117,13 @@ public final class RomMapCoordinateScripts {
         counts.forEach((value, count) -> {
             if (!count.visible.isEmpty()) addresses.add(new Address(value, count.mapCount, count.visible));
         });
-        return new RomMapCoordinateScripts(addresses, absent, outside, unknown, includeObjects);
+        return new RomMapCoordinateScripts(addresses, absent, outside, unknown, includeOtherEvents);
     }
 
     public String summary() {
         return addresses.size() + " direcciones en la ROM · " + absent + " ausentes · "
                 + outsideRom + " fuera de la ROM · " + unclassified + " sin clasificar\n"
-                + (includesObjects ? "Disparadores y objetos normales; otros tipos de objeto quedan sin clasificar."
+                + (includesOtherEvents ? "Disparadores, objetos normales y eventos de fondo direccionales. Otros tipos de objeto quedan sin clasificar."
                     : "Solo disparadores de coordenadas.") + " No valida el script ni autoriza su edición.";
     }
 }

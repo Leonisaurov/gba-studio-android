@@ -9,17 +9,25 @@ y **Abrir ROM (.gba)**. El último abre el modo de fangames en el mismo
 GBA Studio. No convierte una ROM a un archivo de proyecto ni reemplaza el
 compilador C o el editor de bloques.
 
-El primer perfil permite cambiar un nombre de especie de Pokémon FireRed
-en inglés, revisión 1, y guardar un parche BPS. Solo se habilita la edición tras
-verificar la revisión completa; no se sobrescribe la ROM. El parche se
-reaplica localmente antes de ofrecer Guardar. No incluye ROMs, parches
-comerciales ni permisos adicionales. **Ver código ARM/Thumb** es un visor
-estático en solo lectura: muestra instrucciones reconocidas y destinos
-directos, sin ejecutar ni asumir que cada byte sea una instrucción.
-**Ver mapa de estructura** abre la habitación de Pueblo Paleta en el
-mismo lienzo de Studio, con metatiles, altura, colisión y marcadores
-estáticos. Es una vista de solo lectura, no una reproducción de los
-gráficos del juego, edición de mapas/eventos ni reconstrucción del C original.
+En esta rama de desarrollo, el perfil de **Pokémon Rojo Fuego USA,
+revisión 1** tiene tres herramientas separadas. Todas dejan intacta la
+ROM base:
+
+- **Nuevo nombre** modifica una entrada de la tabla de especies y exporta
+  un BPS.
+- **Vista previa del mapa** muestra el dormitorio de Pueblo Paleta.
+  Allí puedes bloquear varias casillas aptas en un borrador y exportarlas
+  en un solo BPS. El editor protege accesos y eventos y rechaza un
+  borrador que aísle zonas que antes eran transitables.
+- **Explorar mapas** permite consultar 425 mapas y 309 diseños, seguir
+  las conexiones registradas y examinar terreno y eventos. El catálogo
+  es de solo lectura: inspeccionar un mapa no significa que pueda editarse.
+
+La app verifica la identidad completa de la ROM antes de habilitar el perfil.
+**Ver código ARM/Thumb** muestra instrucciones y destinos reconocidos sin
+ejecutarlos. No reconstruye el C original ni convierte una ROM importada
+en un proyecto editable por bloques. Consulta [el alcance y las
+pruebas del perfil](docs/rom-editor-profile.md).
 
 En un proyecto de Studio que ya compila, **Exportar → Exportar BPS con
 una ROM base** usa la misma compilación que **Exportar ROM**. Si no tienes

@@ -1218,6 +1218,64 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_NAMES_ORDERED_EXACT_BPS_AND_GUARDS_OK");
     }
 
+    private static void scriptFlagToggle(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Alternancia de script");
+        var scene=project.getStartScene();
+        var script=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                "flag puerta on\nadd contador 1");
+        scene.getEvents().add(script);
+        for(int i=0;i<2;i++){
+            var target=new GameScene("toggle-"+i,"Resultado",i==0?"#FF0000":"#00FF00");
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(i==0?GameEvent.Condition.FLAG_FALSE:GameEvent.Condition.FLAG_TRUE,"puerta",0);
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("flag-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(row->row.scriptOperand!=null).toList();
+        require(rows.size()==2,"flag and adjacent arithmetic available");
+        var line=rows.get(0);var draft=source.draft();
+        var on=StudioRomDialogue.ScriptFlagMode.ON;var toggle=StudioRomDialogue.ScriptFlagMode.TOGGLE;
+        var off=StudioRomDialogue.ScriptFlagMode.OFF;
+        require(line.originalScriptFlagMode()==on&&draft.scriptFlagMode(line)==on,"original is ON");
+        refuse(()->draft.planScriptFlag(line,on),"no-op is refused");
+        refuse(()->draft.planScriptFlag(rows.get(1),toggle),"cannot toggle an arithmetic row");
+        refuse(()->draft.plan(line,"2"),"numeric API does not disguise a toggle as value 2");
+        draft.add(draft.planScriptFlag(line,toggle));
+        require(draft.scriptFlagMode(line)==toggle&&draft.editorLabel(line).contains("Alternar"),"typed toggle in draft");
+        var frozen=draft.snapshot();
+        draft.add(draft.planScriptFlag(line,off));draft.undo();
+        require(draft.scriptFlagMode(line)==toggle,"undo to toggle");
+        draft.restore(line);
+        require(draft.scriptFlagMode(line)==on,"restore original on");
+        var patch=work.resolve("flag.bps");var patched=work.resolve("flag-patched.gba");
+        frozen.export(patch.toFile());BpsPatch.apply(base.toFile(),patch.toFile(),patched.toFile());
+        int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+16;
+        byte[] exact=original.clone();exact[at]=(byte)GameScriptCompiler.Op.TOGGLE.id;exact[at+6]=0;
+        require(Arrays.equals(exact,Files.readAllBytes(patched))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "toggle changes only opcode and low operand, preserving flag key and other fields");
+        var replay=StudioRomTerrain.open(patched.toFile()).inspectDialogues();
+        var current=replay.lines().stream().filter(row->row.originalScriptFlagMode()==toggle).findFirst().orElseThrow();
+        var back=replay.draft();
+        back.add(back.plan(current,"1"));
+        var reverse=work.resolve("reverse.bps");var reversed=work.resolve("reverse.gba");
+        back.snapshot().export(reverse.toFile());BpsPatch.apply(patched.toFile(),reverse.toFile(),reversed.toFile());
+        require(Arrays.equals(original,Files.readAllBytes(reversed)),"explicit ON reverses toggle byte for byte");
+        var guard=work.resolve("guard.gba");
+        for(int offset:new int[]{at+1,at+6,at+7,at+8}){
+            byte[] bad=exact.clone();bad[offset]=(byte)(offset==at+8?99:1);Files.write(guard,bad);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(row->row.event==0&&row.scriptOperand!=null),"noncanonical toggle/adjacent opcode refuses whole script");
+        }
+        for(var file:java.util.List.of(guard,reverse,reversed))Files.delete(file);
+        if(!nativeWitness)for(var file:java.util.List.of(base,patch,patched))Files.delete(file);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_TOGGLE_EXACT_OP_AND_OPERAND_BPS_OK");
+    }
+
     private static void scriptFlagState(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Bandera propia");
@@ -1606,6 +1664,8 @@ public final class StudioRomDialogueHarness {
         if(args.length==1)scriptSceneDestination(Path.of(args[0]).resolve("script-scene"),false);
         if(args.length>1&&args[1].equals("script-give-native")){scriptGiveAmount(Path.of(args[0]),true);return;}
         if(args.length==1)scriptGiveAmount(Path.of(args[0]).resolve("script-give"),false);
+        if(args.length>1&&args[1].equals("script-toggle-native")){scriptFlagToggle(Path.of(args[0]),true);return;}
+        if(args.length==1)scriptFlagToggle(Path.of(args[0]).resolve("script-toggle"),false);
         if(args.length>1&&args[1].equals("script-flag-native")){scriptFlagState(Path.of(args[0]),true);return;}
         if(args.length==1)scriptFlagState(Path.of(args[0]).resolve("script-flag"),false);
         if(args.length>1&&args[1].equals("script-arithmetic-mode-native")){scriptArithmeticModes(Path.of(args[0]),true);return;}

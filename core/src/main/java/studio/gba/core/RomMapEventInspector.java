@@ -312,8 +312,17 @@ public final class RomMapEventInspector {
                 + (o.scriptReference == RomMapView.ScriptReference.IN_ROM
                     ? " (en ROM; no inspeccionada)" : " (fuera de la ROM)");
         }
-        if (o.kind == RomMapView.OverlayKind.BACKGROUND && o.eventType != null)
+        if (o.kind == RomMapView.OverlayKind.BACKGROUND && o.eventType != null) {
             identifiers += " · Tipo registrado " + o.eventType;
+            if (o.eventType >= 0 && o.eventType <= 4)
+                identifiers += " · Orientación registrada: " + switch (o.eventType) {
+                    case 1 -> "norte";
+                    case 2 -> "sur";
+                    case 3 -> "este";
+                    case 4 -> "oeste";
+                    default -> "cualquiera";
+                };
+        }
         if (o.hiddenItem != null) {
             var item = o.hiddenItem;
             identifiers += " · Objeto oculto registrado " + item.itemId() + " · Índice de bandera "

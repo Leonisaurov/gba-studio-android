@@ -90,6 +90,17 @@ public final class StudioRomDialogue {
         }
     }
 
+    public enum ScriptFlagMode {
+        OFF("Apagada","0"), ON("Encendida","1"), TOGGLE("Alternar","Alternar");
+        public final String label;
+        private final String token;
+        ScriptFlagMode(String label,String token){this.label=label;this.token=token;}
+        private static ScriptFlagMode fromToken(String token){
+            for(var mode:values())if(mode.token.equals(token))return mode;
+            throw new IllegalArgumentException("Operación de bandera del script no reconocida.");
+        }
+    }
+
     public enum FlagMode {
         SET("Activar",GameEvent.Action.SET_FLAG),
         TOGGLE("Alternar",GameEvent.Action.TOGGLE_FLAG);
@@ -159,6 +170,9 @@ public final class StudioRomDialogue {
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
             this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;this.musicLimit=musicLimit;this.item=item;this.itemEffect=itemEffect;
         }
+        public ScriptFlagMode originalScriptFlagMode(){
+            return scriptOperand!=null&&scriptOperand.flagState()?ScriptFlagMode.fromToken(original):null;
+        }
         public ScriptMode scriptMode(){
             return scriptOperand==null?null:ScriptMode.forOperation(scriptOperand.operation());
         }
@@ -198,7 +212,7 @@ public final class StudioRomDialogue {
         public boolean absolutePosition(){return operation==GameScriptCompiler.Op.SETPOS||spawnPosition();}
         public boolean relativeMovement(){return operation==GameScriptCompiler.Op.MOVE;}
         public boolean sceneDestination(){return operation==GameScriptCompiler.Op.SCENE;}
-        public boolean flagState(){return operation==GameScriptCompiler.Op.FLAG;}
+        public boolean flagState(){return operation==GameScriptCompiler.Op.FLAG||operation==GameScriptCompiler.Op.TOGGLE;}
         public int firstDestination(){
             return operation==GameScriptCompiler.Op.JUMP||operation==GameScriptCompiler.Op.JUMP_IF
                     ?instruction+1:Math.max(instruction+1,33);
@@ -258,9 +272,11 @@ public final class StudioRomDialogue {
             return new ScriptOperand(instruction+1,GameScriptCompiler.Op.MOVE,0,aux+1,null);
         }
         if(variable==0||variable==EMPTY_KEY)return null;
-        if(opcode==GameScriptCompiler.Op.FLAG.id){
-            if(aux!=0||u16(rom,cursor+6)>1)return null;
-            return new ScriptOperand(instruction+1,GameScriptCompiler.Op.FLAG,variable,0,null);
+        if(opcode==GameScriptCompiler.Op.FLAG.id||opcode==GameScriptCompiler.Op.TOGGLE.id){
+            boolean toggle=opcode==GameScriptCompiler.Op.TOGGLE.id;
+            if(aux!=0||u16(rom,cursor+6)>(toggle?0:1))return null;
+            var op=toggle?GameScriptCompiler.Op.TOGGLE:GameScriptCompiler.Op.FLAG;
+            return new ScriptOperand(instruction+1,op,variable,0,null);
         }
         if(opcode==GameScriptCompiler.Op.GIVE.id){
             if(aux!=0||(short)u16(rom,cursor+6)<1)return null;
@@ -522,7 +538,9 @@ public final class StudioRomDialogue {
                         }
                         verified++;
                         int value=operand.jumpDestination()?operand.targetStep():(short)u16(rom,cursor+6);
-                        operands.add(new Line(s,e,cursor+(operand.jumpDestination()?1:6),Integer.toString(value),triggers[trigger],6,
+                        String original=operand.operation()==GameScriptCompiler.Op.TOGGLE
+                                ?ScriptFlagMode.TOGGLE.token:Integer.toString(value);
+                        operands.add(new Line(s,e,cursor+(operand.jumpDestination()?1:6),original,triggers[trigger],6,
                                 null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,operand));
                         if(operand.comparator()!=null){
                             int limit=operand.operation()==GameScriptCompiler.Op.JUMP_IF?Math.min(32,size):size;
@@ -882,6 +900,17 @@ public final class StudioRomDialogue {
             if(line.comparison()!=null)return planComparison(line,comparison(line),entered);
             return StudioRomDialogue.this.plan(line,entered,limit(line));
         }
+        public ScriptFlagMode scriptFlagMode(Line line){
+            if(line==null||!lines.contains(line)||line.scriptOperand==null||!line.scriptOperand.flagState())
+                throw new IllegalArgumentException("No es una bandera de este script.");
+            return ScriptFlagMode.fromToken(text(line));
+        }
+        public Edit planScriptFlag(Line line,ScriptFlagMode mode)throws IOException{
+            if(line==null||!lines.contains(line)||line.scriptOperand==null||!line.scriptOperand.flagState()||mode==null)
+                throw new IOException("Selecciona una operación de bandera válida.");
+            if(mode.token.equals(line.original))throw new IOException("La operación no cambió.");
+            return new Edit(line,mode.token);
+        }
         public ScriptMode scriptMode(Line line){
             if(line==null||!lines.contains(line)||line.scriptMode()==null)
                 throw new IllegalArgumentException("No es una operación de este script.");
@@ -983,7 +1012,7 @@ public final class StudioRomDialogue {
             if(!lines.contains(line))throw new IllegalArgumentException("Evento de otra ROM.");
             String current=text(line);
             if(line.scriptOperand!=null&&line.scriptOperand.flagState())return line.label()+" · "+
-                    (current.equals("0")?"Apagada":"Encendida");
+                    scriptFlagMode(line).label;
             if(line.scriptMode()!=null&&changes.containsKey(line))return line.label()+" → "+scriptMode(line).label+" "+current;
             if(line.variableMode()!=null&&changes.containsKey(line))return line.label()+" → "+variableMode(line).label+" "+current;
             if(line.comparison()!=null&&changes.containsKey(line))return line.label()+" → "+comparison(line).symbol+" "+current;
@@ -1105,6 +1134,14 @@ public final class StudioRomDialogue {
                 rom[line.start+8]=(byte)Integer.parseInt(stats[0]);
                 rom[line.start+10]=(byte)Integer.parseInt(stats[1]);
                 rom[line.start+4]=(byte)Integer.parseInt(stats[2]);
+                return;
+            }
+            if(line.scriptOperand!=null&&line.scriptOperand.flagState()){
+                var mode=ScriptFlagMode.fromToken(replacement);
+                rom[line.start-6]=(byte)(mode==ScriptFlagMode.TOGGLE
+                        ?GameScriptCompiler.Op.TOGGLE.id:GameScriptCompiler.Op.FLAG.id);
+                rom[line.start]=(byte)(mode==ScriptFlagMode.ON?1:0);
+                rom[line.start+1]=0;
                 return;
             }
             if(line.flagMode!=null){
