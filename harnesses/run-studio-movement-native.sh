@@ -13,10 +13,11 @@ case "${1:-movement}" in
     use) fixture=use-native; stem=use; mode=item-use ;;
     variable) fixture=variable-mode-native; stem=variable-mode; mode=variable-mode ;;
     script-destination) fixture=script-destination-native; stem=branch; mode=script-operand ;;
+    script-arithmetic-mode) fixture=script-arithmetic-mode-native; stem=branch; mode=script-operand ;;
     script-conditional-target) fixture=script-conditional-target-native; stem=branch; mode=script-operand ;;
     script-comparison) fixture=script-comparison-native; stem=branch; mode=script-operand ;;
     button) fixture=event-key-native; stem=event-key; mode=event-key ;;
-    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|script-comparison|script-destination|script-conditional-target|button]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|script-comparison|script-destination|script-conditional-target|script-arithmetic-mode|button]" >&2; exit 2 ;;
 esac
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 mkdir "$out/roms"

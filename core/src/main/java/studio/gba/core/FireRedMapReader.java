@@ -262,6 +262,8 @@ public final class FireRedMapReader {
                 int p = n * stride[i], x, y;
                 Integer elev, localId = null, graphics = null, type = null;
                 Integer group = null, map = null, warp = null, trigger = null, index = null;
+                Long scriptAddress = null;
+                RomMapView.ScriptReference scriptReference = null;
                 if (i == 0) {
                     localId = u8(rows, p);
                     graphics = u8(rows, p + 1);
@@ -283,13 +285,18 @@ public final class FireRedMapReader {
                     if (i == 2) {
                         trigger = u16(rows, p + 6);
                         index = u16(rows, p + 8);
+                        // Classify the recorded address without opening or validating the script.
+                        scriptAddress = u32(rows, p + 12);
+                        scriptReference = scriptAddress == 0 ? RomMapView.ScriptReference.ABSENT
+                            : scriptAddress >= BASE && scriptAddress - BASE < length
+                                ? RomMapView.ScriptReference.IN_ROM : RomMapView.ScriptReference.OUTSIDE_ROM;
                     } else {
                         type = u8(rows, p + 5);
                     }
                 }
                 out.add(new RomMapView.Overlay(RomMapView.OverlayKind.values()[i], x, y,
                     x >= 0 && x < width && y >= 0 && y < height, elev, localId, graphics, type,
-                    group, map, warp, trigger, index));
+                    group, map, warp, trigger, index, scriptReference, scriptAddress));
             }
         }
     }

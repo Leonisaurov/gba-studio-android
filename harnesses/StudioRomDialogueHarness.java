@@ -1044,6 +1044,62 @@ public final class StudioRomDialogueHarness {
         if(!nativeWitness){Files.delete(base);Files.delete(patch);Files.delete(output);}
         System.out.println("STUDIO_AUTHORED_SCRIPT_OPERANDS_SIGNED_TYPES_GUARDS_AND_EXACT_BPS_OK");
     }
+    private static void scriptArithmeticModes(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Operaciones de script");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                "set estado -6\nadd estado 3"));
+        for(int i=0;i<2;i++){
+            var target=new GameScene("arithmetic-"+i,"Resultado",i==0?"#FF0000":"#00FF00");
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"estado",i==0?-3:3);
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("branch-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var line=source.lines().stream().filter(r->r.scriptOperand!=null&&r.scriptOperand.instruction()==2).findFirst().orElseThrow();
+        var draft=source.draft();
+        var modes=StudioRomDialogue.ScriptMode.values();
+        require(line.scriptMode()==StudioRomDialogue.ScriptMode.ADD&&line.original.equals("3"),"typed ADD");
+        refuse(()->draft.planScriptMode(line,null,"3"),"no unknown operations");
+        refuse(()->draft.planScriptMode(line,modes[1],"03"),"no equivalent edits");
+        refuse(()->draft.planScriptMode(line,modes[4],"-00"),"new operation cannot divide by zero");
+        refuse(()->draft.planScriptMode(line,modes[0],"32768"),"no out-of-range signed operand");
+        if(!nativeWitness){
+            draft.add(draft.planScriptMode(line,modes[4],"-1"));
+            refuse(()->draft.plan(line,"0"),"operand-only plan respects changed operation");
+            draft.undo();
+            require(draft.scriptMode(line)==modes[1]&&draft.text(line).equals("3"),"undo restores mode and value together");
+        }
+        int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+16+8;
+        var patch=work.resolve("arithmetic.bps");var output=work.resolve("branch-patched.gba");
+        for(int i=0;i<(nativeWitness?1:modes.length);i++){
+            String value=nativeWitness?"3":"-2";
+            draft.add(draft.planScriptMode(line,modes[i],value));
+            require(draft.scriptMode(line)==modes[i]&&draft.text(line).equals(value),"draft exposes selected operation and operand");
+            draft.snapshot().export(patch.toFile());
+            BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+            byte[] expected=original.clone();
+            expected[at]=(byte)(i+1);
+            if(!nativeWitness){expected[at+6]=(byte)-2;expected[at+7]=(byte)-1;}
+            require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                    "only opcode and requested operand bytes change; base is unchanged");
+            var reopened=StudioRomTerrain.open(output.toFile()).inspectDialogues();
+            final int index=i;
+            require(reopened.lines().stream().anyMatch(r->r.scriptOperand!=null&&r.scriptOperand.instruction()==2
+                    &&r.scriptMode()==modes[index]&&r.original.equals(value)),"patched operation reopens");
+            if(!nativeWitness){
+                Files.delete(patch);Files.delete(output);draft.restore(line);
+                require(draft.scriptMode(line)==modes[1]&&draft.text(line).equals("3"),"restore original mode and operand");
+            }
+        }
+        if(!nativeWitness)Files.delete(base);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_ARITHMETIC_MODES_EXACT_BPS_OK");
+    }
     private static void scriptComparisons(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Umbral de script");
@@ -1226,6 +1282,8 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("script-arithmetic-mode-native")){scriptArithmeticModes(Path.of(args[0]),true);return;}
+        if(args.length==1)scriptArithmeticModes(Path.of(args[0]).resolve("arithmetic-modes"),false);
         if(args.length>1&&args[1].equals("script-conditional-target-native")){scriptConditionalDestinations(Path.of(args[0]),true);return;}
         if(args.length==1)scriptConditionalDestinations(Path.of(args[0]).resolve("conditional-targets"),false);
         if(args.length>1&&args[1].equals("script-destination-native")){scriptDestination(Path.of(args[0]));return;}

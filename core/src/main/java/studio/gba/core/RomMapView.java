@@ -25,6 +25,8 @@ public final class RomMapView {
 
     public enum OverlayKind { OBJECT, WARP, COORDINATE, BACKGROUND }
 
+    public enum ScriptReference { ABSENT, IN_ROM, OUTSIDE_ROM }
+
     /** Static event metadata only. This does not identify an active character or a running script. */
     public static final class Overlay {
         public final OverlayKind kind;
@@ -34,10 +36,20 @@ public final class RomMapView {
         public final Integer localId, graphicsId, eventType;
         public final Integer destinationMapGroup, destinationMapNumber, destinationWarpId;
         public final Integer trigger, index;
+        public final ScriptReference scriptReference;
+        public final Long scriptAddress;
 
         Overlay(OverlayKind kind, int x, int y, boolean inMap, Integer elevation, Integer localId,
                 Integer graphicsId, Integer eventType, Integer destinationMapGroup,
                 Integer destinationMapNumber, Integer destinationWarpId, Integer trigger, Integer index) {
+            this(kind, x, y, inMap, elevation, localId, graphicsId, eventType, destinationMapGroup,
+                    destinationMapNumber, destinationWarpId, trigger, index, null, null);
+        }
+
+        Overlay(OverlayKind kind, int x, int y, boolean inMap, Integer elevation, Integer localId,
+                Integer graphicsId, Integer eventType, Integer destinationMapGroup,
+                Integer destinationMapNumber, Integer destinationWarpId, Integer trigger, Integer index,
+                ScriptReference scriptReference, Long scriptAddress) {
             this.kind = kind;
             this.x = x;
             this.y = y;
@@ -51,6 +63,8 @@ public final class RomMapView {
             this.destinationWarpId = destinationWarpId;
             this.trigger = trigger;
             this.index = index;
+            this.scriptReference = scriptReference;
+            this.scriptAddress = scriptAddress;
         }
     }
 

@@ -46,6 +46,19 @@ public final class StudioRomDialogue {
         VariableMode(String label,GameEvent.Action action){this.label=label;this.opcode=action.ordinal();}
     }
 
+    public enum ScriptMode {
+        ASSIGN("Asignar",GameScriptCompiler.Op.SET), ADD("Sumar",GameScriptCompiler.Op.ADD),
+        SUBTRACT("Restar",GameScriptCompiler.Op.SUB), MULTIPLY("Multiplicar",GameScriptCompiler.Op.MUL),
+        DIVIDE("Dividir",GameScriptCompiler.Op.DIV);
+        public final String label;
+        private final GameScriptCompiler.Op operation;
+        ScriptMode(String label,GameScriptCompiler.Op operation){this.label=label;this.operation=operation;}
+        static ScriptMode forOperation(GameScriptCompiler.Op operation){
+            for(var mode:values())if(mode.operation==operation)return mode;
+            return null;
+        }
+    }
+
     /** Only comparisons with the same signed operand and variable-key ABI. */
     public enum Comparison {
         EQUAL("=",GameEvent.Condition.VARIABLE_EQUALS),
@@ -132,6 +145,9 @@ public final class StudioRomDialogue {
             this.scene=scene;this.event=event;this.start=start;this.original=original;this.trigger=trigger;
             this.maxChars=maxChars;this.choice=choice;this.field=field;this.conditionOperator=conditionOperator;this.availableButtons=availableButtons;this.variableAction=variableAction;this.tone=tone;this.movement=movement;this.jump=jump;this.musicLimit=musicLimit;this.item=item;this.itemEffect=itemEffect;
         }
+        public ScriptMode scriptMode(){
+            return scriptOperand==null?null:ScriptMode.forOperation(scriptOperand.operation());
+        }
         public VariableMode variableMode(){
             return variableAction==null?null:variableAction.equals("Asignar variable")?VariableMode.ASSIGN:VariableMode.ADD;
         }
@@ -167,12 +183,9 @@ public final class StudioRomDialogue {
         }
     }
     private static GameScriptCompiler.Op scriptArithmetic(int opcode){
-        for(var op:SCRIPT_ARITHMETIC)if(op.id==opcode)return op;
+        for(var mode:ScriptMode.values())if(mode.operation.id==opcode)return mode.operation;
         return null;
     }
-    private static final List<GameScriptCompiler.Op> SCRIPT_ARITHMETIC=List.of(
-            GameScriptCompiler.Op.SET,GameScriptCompiler.Op.ADD,GameScriptCompiler.Op.SUB,
-            GameScriptCompiler.Op.MUL,GameScriptCompiler.Op.DIV);
     private static final List<GameScriptCompiler.Op> WIDE_SCRIPT_COMPARISONS=List.of(
             GameScriptCompiler.Op.JUMP_IF_EQ,GameScriptCompiler.Op.JUMP_IF_NE,GameScriptCompiler.Op.JUMP_IF_GT,
             GameScriptCompiler.Op.JUMP_IF_LT,GameScriptCompiler.Op.JUMP_IF_GE,GameScriptCompiler.Op.JUMP_IF_LE);
@@ -675,8 +688,8 @@ public final class StudioRomDialogue {
                 if(step<line.scriptOperand.firstDestination()||step>line.scriptOperand.destinationLimit())
                     throw new IOException("Elige un paso posterior dentro del mismo script y de la codificación original.");
             }
-            if(line.scriptOperand!=null&&line.scriptOperand.operation()==GameScriptCompiler.Op.DIV
-                    &&canonical.equals("0"))throw new IOException("El divisor del script no puede ser cero.");
+            if(line.scriptMode()==ScriptMode.DIVIDE&&canonical.equals("0"))
+                throw new IOException("El divisor del script no puede ser cero.");
             if(canonical.equals(line.original))throw new IOException("El valor no cambió.");
             return new Edit(line,canonical);
         }
@@ -729,9 +742,24 @@ public final class StudioRomDialogue {
         }
         public Edit plan(Line line,String entered)throws IOException{
             if(!lines.contains(line))throw new IOException("Este evento no pertenece a esta ROM.");
+            if(line.scriptMode()!=null)return planScriptMode(line,scriptMode(line),entered);
             if(line.variableMode()!=null)return planVariable(line,variableMode(line),entered);
             if(line.comparison()!=null)return planComparison(line,comparison(line),entered);
             return StudioRomDialogue.this.plan(line,entered,limit(line));
+        }
+        public ScriptMode scriptMode(Line line){
+            if(line==null||!lines.contains(line)||line.scriptMode()==null)
+                throw new IllegalArgumentException("No es una operación de este script.");
+            var edit=changes.get(line);
+            return edit==null?line.scriptMode():edit.scriptMode;
+        }
+        public Edit planScriptMode(Line line,ScriptMode mode,String entered)throws IOException{
+            if(line==null||!lines.contains(line)||line.scriptMode()==null||mode==null)
+                throw new IOException("Selecciona una operación aritmética válida.");
+            String value=signedValue(entered);
+            if(mode==ScriptMode.DIVIDE&&value.equals("0"))throw new IOException("El divisor del script no puede ser cero.");
+            if(mode==line.scriptMode()&&value.equals(line.original))throw new IOException("La operación no cambió.");
+            return new Edit(line,value,null,null,mode);
         }
         public VariableMode variableMode(Line line){
             if(!lines.contains(line)||line.variableMode()==null)throw new IllegalArgumentException("No es una variable de esta ROM.");
@@ -804,7 +832,7 @@ public final class StudioRomDialogue {
         private void set(Line line,Edit next)throws IOException{
             Edit old=changes.get(line);
             if(old==next||old!=null&&next!=null&&old.replacement.equals(next.replacement)
-                    &&old.variableMode==next.variableMode&&old.comparison==next.comparison)return;
+                    &&old.variableMode==next.variableMode&&old.comparison==next.comparison&&old.scriptMode==next.scriptMode)return;
             if(next!=null&&old==null&&changes.size()==MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
             if(line.buttonBinding()&&next!=null&&occupiedInDraft(line,next.replacement))
                 throw new IOException("Otro evento del borrador ya usa ese botón.");
@@ -819,6 +847,7 @@ public final class StudioRomDialogue {
         public String editorLabel(Line line){
             if(!lines.contains(line))throw new IllegalArgumentException("Evento de otra ROM.");
             String current=text(line);
+            if(line.scriptMode()!=null&&changes.containsKey(line))return line.label()+" → "+scriptMode(line).label+" "+current;
             if(line.variableMode()!=null&&changes.containsKey(line))return line.label()+" → "+variableMode(line).label+" "+current;
             if(line.comparison()!=null&&changes.containsKey(line))return line.label()+" → "+comparison(line).symbol+" "+current;
             if(line.movementTarget()){
@@ -905,10 +934,15 @@ public final class StudioRomDialogue {
         public final String replacement;
         private final VariableMode variableMode;
         private final Comparison comparison;
+        private final ScriptMode scriptMode;
         private Edit(Line line,String replacement){this(line,replacement,line.variableMode(),line.comparison());}
         private Edit(Line line,String replacement,VariableMode variableMode){this(line,replacement,variableMode,null);}
         private Edit(Line line,String replacement,VariableMode variableMode,Comparison comparison){
+            this(line,replacement,variableMode,comparison,line.scriptMode());
+        }
+        private Edit(Line line,String replacement,VariableMode variableMode,Comparison comparison,ScriptMode scriptMode){
             this.line=line;this.replacement=replacement;this.variableMode=variableMode;this.comparison=comparison;
+            this.scriptMode=scriptMode;
         }
         public void export(File path)throws IOException{
             Draft draft=draft();
@@ -975,6 +1009,7 @@ public final class StudioRomDialogue {
             }
             if(line.numeric()){
                 // Variable actions share the same signed value, key, and optional condition prefix ABI.
+                if(scriptMode!=null)rom[line.start-6]=(byte)scriptMode.operation.id;
                 if(variableMode!=null)rom[line.start-7]=(byte)variableMode.opcode;
                 if(comparison!=null)rom[line.start-10]=(byte)comparison.condition.ordinal();
                 int threshold=Integer.parseInt(replacement);

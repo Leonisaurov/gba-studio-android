@@ -262,6 +262,13 @@ public final class RomMapEventInspector {
             // Keep the raw pair: an index alone does not identify a runtime condition.
             if (o.index != null) identifiers += " · Índice registrado " + o.index;
         }
+        if (o.scriptReference != null) {
+            if (o.scriptReference == RomMapView.ScriptReference.ABSENT) identifiers += " · Sin dirección de script";
+            else identifiers += " · Dirección de script "
+                + String.format(java.util.Locale.ROOT, "0x%08X", o.scriptAddress)
+                + (o.scriptReference == RomMapView.ScriptReference.IN_ROM
+                    ? " (en ROM; no inspeccionada)" : " (fuera de la ROM)");
+        }
         if (o.kind == RomMapView.OverlayKind.BACKGROUND && o.eventType != null)
             identifiers += " · Tipo registrado " + o.eventType;
         if (o.destinationMapGroup != null && o.destinationMapNumber != null && o.destinationWarpId != null)

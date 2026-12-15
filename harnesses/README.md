@@ -68,3 +68,9 @@ condicional tomado en un juego propio. B y SELECT van a la escena roja con
 el destino original y a la verde con el BPS de un byte. El arnés JVM cubre
 los seis comparadores en ambos formatos y combina destino y umbral en un
 mismo borrador, verificando todos los bytes y conservando la ROM base.
+
+`run-studio-movement-native.sh script-arithmetic-mode` comprueba con mGBA
+un cambio de ADD a SET dentro de un script propio. B y SELECT van a la escena
+roja antes y a la verde después; el BPS solo cambia el opcode. En JVM se
+prueban las cinco operaciones, el operando con signo, restauración y deshacer,
+y se rechaza la división por cero incluso al cambiar de operación.

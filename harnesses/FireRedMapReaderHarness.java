@@ -114,6 +114,24 @@ public final class FireRedMapReaderHarness {
                 "inspector displays exact coordinate words including unsigned index");
         expect(events.details(bg.x, bg.y).stream().anyMatch(line -> line.contains("Tipo registrado 7")),
                 "inspector displays background discriminator without interpreting the union");
+        expect(coord.scriptReference == RomMapView.ScriptReference.ABSENT && coord.scriptAddress == 0,
+                "zero coordinate script address preserved");
+        for (long address : new long[] {BASE - 1L, BASE + x.rom.length - 1L, BASE + x.rom.length, 0xFFFFFFFFL}) {
+            word(x.rom, x.coord + 12, (int) address);
+            Files.write(f.toPath(), x.rom);
+            RomMapView alternate = FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic");
+            var record = alternate.overlays.get(3);
+            boolean inside = address == BASE + x.rom.length - 1L;
+            expect(record.scriptAddress == address && record.scriptReference ==
+                   (inside ? RomMapView.ScriptReference.IN_ROM : RomMapView.ScriptReference.OUTSIDE_ROM),
+                   "only a literal in-ROM script address is in range");
+            var inspected = new RomMapEventInspector(alternate);
+            expect(inspected.details(record.x, record.y).stream().anyMatch(line -> line.contains(
+                   inside ? "(en ROM; no inspeccionada)" : "(fuera de la ROM)")), "script range visible without following it");
+            expect(alternate.overlays.get(4).scriptReference == null, "background union stays opaque");
+        }
+        word(x.rom, x.coord + 12, 0);
+        Files.write(f.toPath(), x.rom);
         try {
             view.cells.clear();
             throw new AssertionError("cells mutable");
