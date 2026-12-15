@@ -1417,6 +1417,22 @@ public final class EditorActivity extends Activity {
                         borderDialog.show();
                     });
                     body.addView(borderPattern);
+                    var borderTerrain=navigation.borderTerrainOverlaps();
+                    if(!borderTerrain.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Borde y terreno solapados ("+borderTerrain.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=borderTerrain.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectBorderTerrainOverlap(borderTerrain.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
                     var eventOverlaps=navigation.eventOverlaps();
                     if(!eventOverlaps.isEmpty()){
                         Button sharedEvents=new Button(this);

@@ -134,3 +134,8 @@ El inspector también muestra **Patrón de borde**: dimensiones y palabras
 de 16 bits de la cuadrícula de borde almacenada en la disposición, en orden
 por filas. No son las casillas del mapa ni las salidas hacia otros mapas.
 La vista es de solo lectura y no deduce apariencia ni transitabilidad.
+
+Si una cuadrícula de borde y una de terreno se solapan en la ROM, **Borde y
+terreno solapados** indica el primer valor compartido en las coordenadas
+propias de cada cuadrícula y permite inspeccionar el otro mapa. Advertir de
+esta dependencia no autoriza editarla ni implica una conexión en el juego.

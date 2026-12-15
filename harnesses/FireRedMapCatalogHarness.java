@@ -135,6 +135,43 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_LAYOUT_BORDER_STORAGE_ALIASES_NAVIGATION_OK");
     }
 
+    private static void borderTerrainOverlaps(File path)throws IOException{
+        // Only the final word of the 12x9 grid overlaps a different layout's border.
+        var originalFixture=fixture().putInt(0x248,pointer(0x5d6));
+        var original=read(path,originalFixture);
+        var nav=RomMapNavigation.start(original,original.get(0));
+        var rows=nav.borderTerrainOverlaps();
+        check(rows.size()==1,"neither separate same-type spans nor shared layouts add cross-kind rows");
+        var row=rows.get(0);
+        check(row.map==original.get(2)&&!row.sourceBorder&&row.words==1
+                &&row.sourceX==11&&row.sourceY==8&&row.targetX==0&&row.targetY==0,
+                "last grid cell maps to first border value");
+        var next=nav.inspectBorderTerrainOverlap(row);
+        check(next.current==original.get(2),"peer opens structurally rather than following a game connection");
+        check(next.borderTerrainOverlaps().size()==2,"border reaches both maps sharing a grid");
+        var reverse=next.borderTerrainOverlaps().get(0);
+        check(reverse.map==original.get(0)&&reverse.sourceBorder&&reverse.words==1
+                &&reverse.sourceX==0&&reverse.sourceY==0&&reverse.targetX==11&&reverse.targetY==8,
+                "reverse projects coordinates in their actual shapes");
+        try {next.inspectBorderTerrainOverlap(row);throw new AssertionError("stale overlap accepted");}
+        catch(IllegalArgumentException expected){}
+        try {rows.clear();throw new AssertionError("mutable overlap report");}
+        catch(UnsupportedOperationException expected){}
+        var adjacent=read(path,originalFixture.putInt(0x248,pointer(0x5d8)));
+        check(RomMapNavigation.start(adjacent,adjacent.get(0)).borderTerrainOverlaps().isEmpty(),
+                "adjacency without overlap is ignored");
+        check(RomMapNavigation.start(List.of(adjacent.get(0),adjacent.get(1),original.get(2)),
+                adjacent.get(0)).borderTerrainOverlaps().isEmpty(),"mixed-snapshot overlaps are ignored");
+        var same=read(path,fixture().putInt(0x248,pointer(0x60a)));
+        var self=RomMapNavigation.start(same,same.get(2));
+        var sameRow=self.borderTerrainOverlaps().get(0);
+        check(self.borderTerrainOverlaps().size()==1&&sameRow.map==same.get(2)
+                &&sameRow.words==4&&sameRow.sourceBorder&&sameRow.targetX==1&&sameRow.targetY==1
+                &&self.inspectBorderTerrainOverlap(sameRow)==self,
+                "self overlap is visible once and does not reopen the map");
+        System.out.println("STUDIO_BORDER_TERRAIN_CROSS_ROLE_STORAGE_ALIASES_OK");
+    }
+
     private static void eventStorage(File path)throws IOException{
         var bytes=fixture();
         bytes.put(0x300,(byte)2); // Two object rows [0x380,0x3b0).
@@ -970,6 +1007,7 @@ public final class FireRedMapCatalogHarness {
             catalogFilters(p);
             borderPattern(p);
             borderPeers(p);
+            borderTerrainOverlaps(p);
             tilesetReferences(p);
             eventStorage(p);
             sharedHeaders(p);

@@ -358,6 +358,59 @@ public final class RomMapNavigation {
         return moveTo(peer.map, null);
     }
 
+    /** The same bytes interpreted as a border pattern and as terrain-grid data. */
+    public static final class BorderTerrainOverlap {
+        public final FireRedMapCatalog.Entry map;
+        public final boolean sourceBorder;
+        public final int words, sourceX, sourceY, targetX, targetY;
+        private final Object origin;
+
+        private BorderTerrainOverlap(RomMapNavigation nav, FireRedMapCatalog.Entry map,
+                                     boolean sourceBorder, long first, long end) {
+            this.origin = nav.stamp;
+            this.map = map;
+            this.sourceBorder = sourceBorder;
+            var source = nav.current;
+            words = (int)((end - first) / 2);
+            int i = (int)((first - (sourceBorder ? source.border.start : source.gridStart)) / 2);
+            int j = (int)((first - (sourceBorder ? map.gridStart : map.border.start)) / 2);
+            int sw = sourceBorder ? source.border.width : source.width;
+            int tw = sourceBorder ? map.width : map.border.width;
+            sourceX = i % sw; sourceY = i / sw;
+            targetX = j % tw; targetY = j / tw;
+        }
+
+        public String label() {
+            return map.label() + " · " + (sourceBorder ? "Borde → Terreno" : "Terreno → Borde")
+                + " · " + words + (words == 1 ? " valor" : " valores")
+                + "\nDesde (" + sourceX + ", " + sourceY + ") → (" + targetX + ", " + targetY + ")";
+        }
+    }
+
+    public List<BorderTerrainOverlap> borderTerrainOverlaps() {
+        var rows = new ArrayList<BorderTerrainOverlap>();
+        for (var map : catalog.values()) {
+            if (map.catalogIdentity != current.catalogIdentity) continue;
+            long first = Math.max(current.border.start, map.gridStart);
+            long end = Math.min(current.border.end, map.gridEnd);
+            if (first < end) rows.add(new BorderTerrainOverlap(this, map, true, first, end));
+            if (map == current) continue; // Identical pair reversed is redundant.
+            first = Math.max(current.gridStart, map.border.start);
+            end = Math.min(current.gridEnd, map.border.end);
+            if (first < end) rows.add(new BorderTerrainOverlap(this, map, false, first, end));
+        }
+        rows.sort(java.util.Comparator.<BorderTerrainOverlap>comparingInt(row -> id(row.map.group, row.map.map))
+                .thenComparing(row -> !row.sourceBorder));
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectBorderTerrainOverlap(BorderTerrainOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.map.group, row.map.map)) != row.map)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        if (row.map == current) return this;
+        return moveTo(row.map, null);
+    }
+
     public static final class TilesetPeer {
         public final FireRedMapCatalog.Entry map;
         private final Object origin;
