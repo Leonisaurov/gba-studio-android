@@ -1324,12 +1324,23 @@ public final class EditorActivity extends Activity {
     private void showMapStructure(File base,RomMapNavigation navigation,AlertDialog previous,
                                   RomMapNavigation.Warp arrival,studio.gba.core.RomMapLayoutIndex.Peer terrain,
                                   TileRectangle border) {
+        showMapStructure(base,navigation,previous,arrival,terrain,border,null);
+    }
+
+    private void showMapStructure(File base,RomMapNavigation sourceNavigation,AlertDialog previous,
+                                  RomMapNavigation.Warp arrival,studio.gba.core.RomMapLayoutIndex.Peer terrain,
+                                  TileRectangle border,RomMapNavigation.CloneLink clone) {
         if(closed||base!=original||busy||(previous!=null&&!previous.isShowing()))return;
-        FireRedMapCatalog.Entry chosen=navigation.current;
+        FireRedMapCatalog.Entry chosen=clone==null?sourceNavigation.current:clone.target;
         controls(true);
         worker.execute(()->{
             try {
                 FireRedMapCatalog.MapView view=FireRedMapCatalog.open(base,chosen.group,chosen.map);
+                var cloneArrival=clone==null?null:sourceNavigation.cloneTarget(clone,view);
+                if(clone!=null&&cloneArrival==null)
+                    throw new IOException("El destino del clon no coincide con un objeto único del mapa.");
+                var navigation=cloneArrival==null?sourceNavigation:cloneArrival.navigation;
+                var cloneLinks=navigation.cloneLinks(view);
                 RomMapNavigation.Arrival landing=arrival==null?null:navigation.arrival(arrival,view);
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
@@ -1381,6 +1392,20 @@ public final class EditorActivity extends Activity {
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });
                         body.addView(sharedEvents);
+                    }
+                    if(!cloneLinks.isEmpty()){
+                        Button clones=new Button(this);
+                        clones.setText("Destinos de clones ("+cloneLinks.size()+")");
+                        clones.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=new String[cloneLinks.size()];
+                            for(int i=0;i<labels.length;i++)labels[i]=cloneLinks.get(i).label();
+                            new AlertDialog.Builder(this).setTitle("Clones · Solo registros del mapa")
+                                .setItems(labels,(picker,i)->showMapStructure(base,navigation,mapDialog,
+                                    null,null,null,cloneLinks.get(i)))
+                                .setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(clones);
                     }
                     var selection=new studio.gba.core.RomMapEventAreaSelection(events,incoming);
                     Button outgoingReport=new Button(this);
@@ -1946,6 +1971,11 @@ public final class EditorActivity extends Activity {
                         detail.setText("Borde de la conexión · Solo geometría; no confirma paso.");
                     }
                     if(landing!=null)showMapArrival(landing,events,canvas,detail);
+                    if(cloneArrival!=null&&canvas.focusRomCell(cloneArrival.cell.x,cloneArrival.cell.y)) {
+                        int x=cloneArrival.cell.x,y=cloneArrival.cell.y;
+                        detail.setText("Objeto "+clone.targetId+" · Destino estático del clon\n"
+                            +events.cellLabel(x,y)+"\n"+originalDetail);
+                    }
                     if(previous!=null)previous.dismiss();
                 });
             } catch (IOException problem) {

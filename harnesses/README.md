@@ -53,6 +53,12 @@ scripts de ROMs comerciales.
 luego SELECT en una ROM propia: el umbral original da rojo y el BPS da verde.
 Requiere `MGBA_SRC` y `MGBA_BUILD`; una ROM que no cambió debe fallar.
 
+`run-studio-movement-native.sh script-button` comprueba reasignar el
+botón de un script visual ya verificado: mGBA abre la escena roja con A
+en la ROM base y con Abajo en la copia parcheada. El BPS cambia solo la
+máscara del gatillo; no separa cadenas que comparten un botón, ni
+reconoce programas con instrucciones o datos desconocidos.
+
 `run-studio-movement-native.sh script-destination` exercises the authored
 forward direct-jump editor. It applies the BPS to the exported base, checks
 that exactly the target byte changes, and reopens the edited script. The

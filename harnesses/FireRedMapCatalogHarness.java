@@ -556,6 +556,65 @@ public final class FireRedMapCatalogHarness {
         }
     }
 
+    private static void cloneNavigation(File path)throws IOException {
+        ByteBuffer bytes=fixture();
+        final int source=0x380, target=0x660, second=target+24;
+        bytes.put(source,(byte)1).put(source+2,(byte)255).putShort(source+4,(short)6)
+                .putShort(source+6,(short)5).put(source+8,(byte)2)
+                .putShort(source+12,(short)0).putShort(source+14,(short)1);
+        bytes.putInt(TWO+4,pointer(0x3c0)).put(0x3c0,(byte)2).putInt(0x3c4,pointer(target));
+        bytes.put(target,(byte)1).put(second,(byte)2).putShort(second+4,(short)3).putShort(second+6,(short)2);
+        var all=read(path,bytes);
+        var zero=all.get(0); var one=all.get(1); var two=all.get(2);
+        var nav=RomMapNavigation.start(all,zero);
+        var sources=nav.cloneLinks(zero,decode(path,ZERO));
+        check(sources.size()==1 && sources.get(0).target==two,"exact cross-map candidate identified");
+        var link=sources.get(0);
+        var arrival=nav.cloneTarget(link,two,decode(path,TWO));
+        check(arrival!=null && arrival.cell.x==3 && arrival.cell.y==2
+                && arrival.navigation.current==two && arrival.navigation.back().current==zero,
+                "precisely validated target higher slot and back trail");
+        check(RomMapNavigation.start(all,zero).cloneTarget(link,two,decode(path,TWO))==null,
+                "independent navigation must not reuse source certificate");
+        check(nav.cloneTarget(link,one,decode(path,ONE))==null,
+                "another map must not accept the certificate");
+        for(int i=0;i<5;i++){
+            var edit=ByteBuffer.wrap(bytes.array().clone()).order(ByteOrder.LITTLE_ENDIAN);
+            switch(i){
+                case 0: edit.put(target,(byte)2); break; // duplicate
+                case 1: edit.put(target,(byte)2).put(second,(byte)1); break; // correct ID, wrong slot
+                case 2: edit.put(second+2,(byte)255); break; // clone chain
+                case 3: edit.putShort(second+4,(short)-1); break; // outside layout
+                case 4: edit.putShort(0x600+2*(2*4+3),(short)0x03ff); break; // undefined cell
+            }
+            var alternate=read(path,edit);
+            check(nav.cloneTarget(link,alternate.get(2),decode(path,TWO))==null,
+                    "unsafe destination variant refused: "+i);
+        }
+        for(int i=0;i<5;i++){
+            var edit=ByteBuffer.wrap(bytes.array().clone()).order(ByteOrder.LITTLE_ENDIAN);
+            switch(i){
+                case 0: edit.putShort(source+14,(short)257); break; // must not alias group 1
+                case 1: edit.put(source+8,(byte)0); break; // invalid target slot
+                case 2: edit.putShort(source+4,(short)-1); break; // unresolved source
+                case 3: edit.put(source,(byte)0); break; // no source ID
+                case 4:
+                    edit.put(0x300,(byte)2).put(source+24,(byte)1)
+                            .putShort(source+24+4,(short)-1);
+                    break; // duplicate source ID even on unresolved cell
+            }
+            var alternate=read(path,edit);
+            var alternateNav=RomMapNavigation.start(alternate,alternate.get(0));
+            check(alternateNav.cloneLinks(alternate.get(0),decode(path,ZERO)).isEmpty(),
+                    "unsafe source variant refused: "+i);
+        }
+        check(java.util.Arrays.equals(Files.readAllBytes(path.toPath()),
+                ByteBuffer.wrap(bytes.array().clone()).order(ByteOrder.LITTLE_ENDIAN)
+                    .put(0x300,(byte)2).put(source+24,(byte)1).putShort(source+24+4,(short)-1).array()),
+                "the diagnostic is read-only");
+        System.out.println("STUDIO_OBJECT_CLONE_NAVIGATION_REQUIRES_UNIQUE_EXACT_RECORD_AND_TERRAIN_OK");
+    }
+
     private static void warpNavigation(File p)throws IOException {
         ByteBuffer b=fixture();
         final int sourceEvents=0x3c0, targetEvents=0x400, sourceRows=0x640, targetRows=0x680;
@@ -821,6 +880,7 @@ public final class FireRedMapCatalogHarness {
             returnGeometry(p);
             layoutAliases(p);
             warpNavigation(p);
+            cloneNavigation(p);
             terrainProfiles(p);
             objectGraphics(p);
         }finally{Files.delete(p.toPath());}

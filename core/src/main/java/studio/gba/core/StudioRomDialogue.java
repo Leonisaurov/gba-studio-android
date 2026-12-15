@@ -574,7 +574,10 @@ public final class StudioRomDialogue {
                     // A partially inferred program is never editable. Only arithmetic,
                     // canonical flags, forward branches, scene transitions, safe positions, relative moves,
                     // decoration removal and item grants are admitted.
-                    if(verified==size&&allZero(rom,names,tail))bindings.addAll(operands);
+                    if(verified==size&&allZero(rom,names,tail)){
+                        bindings.addAll(operands);
+                        addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,"Ejecutar script");
+                    }
                     continue;
                 }
                 if(action==GameEvent.Action.PLAY_SAMPLE.ordinal()){

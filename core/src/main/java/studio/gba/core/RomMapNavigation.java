@@ -671,6 +671,98 @@ public final class RomMapNavigation {
         return Collections.unmodifiableList(result);
     }
 
+    /** A candidate from an exact opened view; not a verified destination or runtime transition. */
+    public static final class CloneLink {
+        private final Object origin;
+        public final FireRedMapCatalog.Entry target;
+        public final int sourceId, sourceX, sourceY, targetId;
+
+        private CloneLink(Object origin, FireRedMapCatalog.Entry target, RomMapView.Overlay row) {
+            this.origin = origin;
+            this.target = target;
+            sourceId = row.localId;
+            sourceX = row.x;
+            sourceY = row.y;
+            targetId = row.objectCloneTarget.localId();
+        }
+
+        public String label() {
+            return "Objeto " + sourceId + " · " + sourceX + ", " + sourceY
+                + " → " + target.label() + " · Objeto " + targetId;
+        }
+    }
+
+    public List<CloneLink> cloneLinks(FireRedMapCatalog.MapView opened) {
+        return cloneLinks(opened.entry, opened.structure);
+    }
+
+    List<CloneLink> cloneLinks(FireRedMapCatalog.Entry opened, RomMapView structure) {
+        if (!sameObjects(current, opened, structure)) return List.of();
+        List<CloneLink> result = new ArrayList<>();
+        Map<Integer, Integer> ids = new HashMap<>();
+        var structureIndex = new RomMapEventIndex(structure);
+        for (var placed : structureIndex.entries)
+            if (placed.overlay.kind == RomMapView.OverlayKind.OBJECT && placed.overlay.localId != null)
+                ids.merge(placed.overlay.localId, 1, Integer::sum);
+        for (var placed : structureIndex.entries) {
+            var row = placed.overlay;
+            var tuple = row.objectCloneTarget;
+            if (row.kind != RomMapView.OverlayKind.OBJECT || placed.location != RomMapEventIndex.Location.DEFINED_CELL
+                    || tuple == null || !Integer.valueOf(255).equals(row.eventType)
+                    || row.localId == null || row.localId == 0 || ids.getOrDefault(row.localId, 0) != 1) continue;
+            // The ROM stores halfwords, but never silently truncate a map ID to eight bits.
+            if (tuple.mapGroup() < 0 || tuple.mapGroup() > 255
+                    || tuple.mapNumber() < 0 || tuple.mapNumber() > 255 || tuple.localId() <= 0) continue;
+            var target = catalog.get(id(tuple.mapGroup(), tuple.mapNumber()));
+            if (target != null && tuple.localId() <= target.objects)
+                result.add(new CloneLink(stamp, target, row));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Validated by source handle, exact catalog destination, unique ID, ROM slot, type and terrain. */
+    public CloneArrival cloneTarget(CloneLink link, FireRedMapCatalog.MapView opened) {
+        return cloneTarget(link, opened.entry, opened.structure);
+    }
+
+    CloneArrival cloneTarget(CloneLink link, FireRedMapCatalog.Entry opened, RomMapView structure) {
+        if (link == null || link.origin != stamp || !sameObjects(link.target, opened, structure)) return null;
+        int slot = 0, matches = 0;
+        RomMapView.Cell result = null;
+        for (var placed : new RomMapEventIndex(structure).entries) {
+            var row = placed.overlay;
+            if (row.kind != RomMapView.OverlayKind.OBJECT) continue;
+            slot++;
+            if (!Integer.valueOf(link.targetId).equals(row.localId)) continue;
+            matches++;
+            // The runtime uses target ID minus one as the array index; do not search around mismatches.
+            // A second-level clone is left unresolved, never traversed.
+            if (slot == link.targetId && Integer.valueOf(0).equals(row.eventType)
+                    && placed.location == RomMapEventIndex.Location.DEFINED_CELL)
+                result = structure.cell(row.x, row.y);
+        }
+        return matches == 1 && result != null
+                ? new CloneArrival(moveTo(link.target, null), result) : null;
+    }
+
+    public static final class CloneArrival {
+        public final RomMapNavigation navigation;
+        public final RomMapView.Cell cell;
+
+        private CloneArrival(RomMapNavigation navigation, RomMapView.Cell cell) {
+            this.navigation = navigation;
+            this.cell = cell;
+        }
+    }
+
+    private static boolean sameObjects(FireRedMapCatalog.Entry indexed, FireRedMapCatalog.Entry opened,
+                                       RomMapView structure) {
+        return sameMap(indexed, opened) && indexed.objects == opened.objects
+            && indexed.layoutRecord == opened.layoutRecord && indexed.gridStart == opened.gridStart
+            && opened.width == structure.width && opened.height == structure.height
+            && structure.overlays.stream().filter(o -> o.kind == RomMapView.OverlayKind.OBJECT).count() == indexed.objects;
+    }
+
     public RomMapNavigation follow(Warp warp) {
         if (warp == null || warp.origin != stamp)
             throw new IllegalArgumentException("El acceso no parte de este mapa abierto");

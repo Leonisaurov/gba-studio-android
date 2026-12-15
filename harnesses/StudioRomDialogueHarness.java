@@ -883,6 +883,65 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_EVENT_BUTTONS_SHARED_GUARDS_AND_EXACT_BPS_OK");
     }
 
+    private static void scriptButton(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Botón de script");
+        var scene=project.getStartScene();
+        scene.getObjects().add(GameObject.create(GameObject.Kind.HERO,24,80));
+        var red=new GameScene("red","Roja","#FF0000");
+        red.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+        project.getScenes().add(red);
+        var script=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,
+                "A","","set estado 8\nadd estado 3\nscene red");
+        script.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",0);
+        scene.getEvents().add(script);
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SAVE_GAME,"START","",""));
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var origin=Files.write(work.resolve("script-button-origin.gba"),original);
+        var source=StudioRomTerrain.open(origin.toFile()).inspectDialogues();
+        var line=source.lines().stream().filter(l->l.event==0&&l.buttonBinding()).findFirst().orElseThrow();
+        var operand=source.lines().stream().filter(l->l.event==0&&l.scriptOperand!=null).findFirst().orElseThrow();
+        var draft=source.draft();
+        require(line.original.equals("A")&&line.label().contains("Ejecutar script")
+                &&draft.buttonChoices(line).contains("DOWN")&&!draft.buttonChoices(line).contains("START"),
+                "verified script may move only to a free button, including opaque event occupancy");
+        for(String invalid:new String[]{"A","START","L","A+B"})
+            refuse(()->draft.plan(line,invalid),"unchanged, occupied, unsupported and combined keys refused");
+        draft.add(draft.plan(line,"DOWN"));
+        draft.add(draft.plan(operand,"10"));
+        var both=draft.snapshot();
+        draft.undo();
+        require(draft.text(line).equals("DOWN")&&draft.text(operand).equals("8"),"undo preserves new button");
+        var patch=work.resolve("script-button.bps");
+        var patched=work.resolve("script-button-patched.gba");
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(origin.toFile(),patch.toFile(),patched.toFile());
+        int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        byte[] exact=original.clone();exact[at+2]=(byte)128;
+        require(Arrays.equals(exact,Files.readAllBytes(patched))&&Arrays.equals(original,Files.readAllBytes(origin)),
+                "only the trigger mask changed; numeric precondition and complete script stay identical");
+        require(StudioRomTerrain.open(patched.toFile()).inspectDialogues().lines().stream()
+                .anyMatch(l->l.event==0&&l.buttonBinding()&&l.original.equals("DOWN")),"reopening identifies new button");
+        var composed=work.resolve("script-button-composed.gba");
+        both.export(patch.toFile());BpsPatch.apply(origin.toFile(),patch.toFile(),composed.toFile());
+        exact[at+18+6]=10;
+        require(Arrays.equals(exact,Files.readAllBytes(composed)),"button and independent script operand compose exactly");
+        var guard=work.resolve("script-button-guard.gba");
+        for(int relative:new int[]{2,3,18+8,18+24}){
+            byte[] bad=original.clone();bad[at+relative]=(byte)(relative==2?3:relative==3?0:99);
+            Files.write(guard,bad);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream()
+                    .noneMatch(l->l.event==0&&l.buttonBinding()),"multi-key, bound object, unknown opcode or opaque suffix refused");
+        }
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","CADENA"));
+        Files.write(guard,new GbaRomExporter().exportProject(project));
+        require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream()
+                .noneMatch(l->l.event==0&&l.buttonBinding()),"shared-button script sequence cannot be split");
+        for(var file:java.util.List.of(guard,composed,patch))Files.delete(file);
+        if(!nativeWitness)for(var file:java.util.List.of(origin,patched))Files.delete(file);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_BUTTON_EXACT_MASK_DRAFT_AND_GUARDS_OK");
+    }
+
     private static void classicBattleActions(Path work)throws Exception{
         var project=GameProject.blank("Combate propio");
         var scene=project.getStartScene();
@@ -1741,6 +1800,8 @@ public final class StudioRomDialogueHarness {
         if(args.length==1)flagActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("comparison-native")){comparisonActions(Path.of(args[0]),true);return;}
         if(args.length==1)comparisonActions(Path.of(args[0]),false);
+        if(args.length>1&&args[1].equals("script-button-native")){scriptButton(Path.of(args[0]),true);return;}
+        if(args.length==1)scriptButton(Path.of(args[0]).resolve("script-button"),false);
         if(args.length>1&&args[1].equals("event-key-native")){eventButtonActions(Path.of(args[0]),true);return;}
         if(args.length==1)eventButtonActions(Path.of(args[0]),false);
         if(args.length>1&&args[1].equals("variable-mode-native")){variableModeActions(Path.of(args[0]),true);return;}
