@@ -38,6 +38,13 @@ negative=0
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" turn || negative=$?
 test "$negative" -eq 43
 rm -r "$w/artifacts"
+mkdir "$w/artifacts"
+java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts" swap
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/swap.gba" swap
+negative=0
+"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" swap || negative=$?
+test "$negative" -eq 59
+rm -r "$w/artifacts"
 java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue"
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/replay.gba" dialogue
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/batch.gba" dialogue

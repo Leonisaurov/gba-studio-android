@@ -573,6 +573,8 @@ public final class EditorActivity extends Activity {
         Button paint=new Button(this);paint.setText("Dibujar tile de destino");paint.setEnabled(false);body.addView(paint);
         var matching=new android.widget.CheckBox(this);matching.setText("Solo el tile de la primera esquina");body.addView(matching);
         var contiguous=new android.widget.CheckBox(this);contiguous.setText("Solo casillas conectadas por lados");contiguous.setVisibility(View.GONE);body.addView(contiguous);
+        var swap=new android.widget.CheckBox(this);
+        swap.setText("Intercambiar el tile de la primera esquina con el elegido");body.addView(swap);
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         AlertDialog panel=new AlertDialog.Builder(this).setTitle(scene.label()).setView(scroll)
@@ -612,9 +614,12 @@ public final class EditorActivity extends Activity {
             try{
                 Integer filter=source.get();
                 boolean connected=matching.isChecked()&&contiguous.isChecked();
-                int edits=connected?draft.previewConnected(scene,area[0],tile[0],corner[0],corner[1])
+                int sampled=draft.tile(scene,corner[0],corner[1]);
+                int edits=swap.isChecked()?draft.previewSwap(scene,area[0],sampled,tile[0])
+                        :connected?draft.previewConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.preview(scene,area[0],tile[0],filter);
-                updateBackground.accept(connected?draft.rasterConnected(scene,area[0],tile[0],corner[0],corner[1])
+                updateBackground.accept(swap.isChecked()?draft.rasterSwap(scene,area[0],sampled,tile[0])
+                        :connected?draft.rasterConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.rasterSelection(scene,area[0],tile[0],filter));
                 detail.setText("Vista previa: "+edits+" casillas · "+draft.count()+" cambios ya añadidos.");
                 save.setEnabled(true);
@@ -622,8 +627,13 @@ public final class EditorActivity extends Activity {
                 updateBackground.accept(draft.raster(scene));detail.setText(denied.getMessage());
             }
         };
+        swap.setOnCheckedChangeListener((view,checked)->{
+            matching.setEnabled(!checked);
+            contiguous.setVisibility(!checked&&matching.isChecked()?View.VISIBLE:View.GONE);
+            if(terrainCurrent(terrain)&&panel.isShowing()&&area[0]!=null)refresh.run();
+        });
         matching.setOnCheckedChangeListener((view,checked)->{
-            contiguous.setVisibility(checked?View.VISIBLE:View.GONE);
+            contiguous.setVisibility(!swap.isChecked()&&checked?View.VISIBLE:View.GONE);
             if(terrainCurrent(terrain)&&panel.isShowing()&&area[0]!=null)refresh.run();
         });
         contiguous.setOnCheckedChangeListener((view,checked)->{
@@ -785,7 +795,9 @@ public final class EditorActivity extends Activity {
         save.setOnClickListener(v->{
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
             try{
-                if(matching.isChecked()&&contiguous.isChecked())
+                if(swap.isChecked())
+                    draft.addSwap(scene,area[0],draft.tile(scene,corner[0],corner[1]),tile[0]);
+                else if(matching.isChecked()&&contiguous.isChecked())
                     draft.addConnected(scene,area[0],tile[0],corner[0],corner[1]);
                 else draft.add(scene,area[0],tile[0],source.get());
                 corner[0]=corner[1]=-1;area[0]=null;refresh.run();

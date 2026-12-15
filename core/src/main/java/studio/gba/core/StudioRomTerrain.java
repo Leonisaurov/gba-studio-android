@@ -459,10 +459,43 @@ public final class StudioRomTerrain {
                 else if(tile==original)total--;
             }
             if(selected.isEmpty())throw new IOException(source==null?"La zona ya tiene ese tile.":"No hay tiles del tipo elegido para cambiar.");
-            if(total>MAX_CELLS)throw new IOException("Reduce los cambios pendientes del borrador.");
-            if(history.size()>=MAX_STEPS||selected.size()>MAX_HISTORY_CELLS-historyCells)
-                throw new IOException("El historial está lleno. Deshaz una zona o empieza otro borrador.");
+            requireBudget(selected.size(),total);
             return selected;
+        }
+        private void requireBudget(int selected,int total)throws IOException{
+            if(total>MAX_CELLS)throw new IOException("Reduce los cambios pendientes del borrador.");
+            if(history.size()>=MAX_STEPS||selected>MAX_HISTORY_CELLS-historyCells)
+                throw new IOException("El historial está lleno. Deshaz una zona o empieza otro borrador.");
+        }
+        private Map<Integer,Byte> swapSelection(Scene scene,TileRectangle area,int first,int second)throws IOException{
+            requireArea(scene,area,first);
+            requireArea(scene,area,second);
+            if(first==second)throw new IOException("Elige dos tiles distintos.");
+            if(flags[first]!=flags[second])throw new IOException("El intercambio cambiaría la colisión, fricción o rebote.");
+            Map<Integer,Byte> selected=new HashMap<>();
+            int total=changes.size();
+            for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
+                int key=scene.start+y*scene.width+x,original=scene.tile(x,y);
+                Byte override=changes.get(key);
+                int current=override==null?original:override&255;
+                if(current!=first&&current!=second)continue;
+                int next=current==first?second:first;
+                selected.put(key,next==original?null:(byte)next);
+                if(override==null)total++;
+                else if(next==original)total--;
+            }
+            if(selected.isEmpty())throw new IOException("La zona no contiene ninguno de esos tiles.");
+            requireBudget(selected.size(),total);
+            return selected;
+        }
+        public int previewSwap(Scene scene,TileRectangle area,int first,int second)throws IOException{
+            return swapSelection(scene,area,first,second).size();
+        }
+        public RasterPlan rasterSwap(Scene scene,TileRectangle area,int first,int second)throws IOException{
+            return rasterWith(scene,swapSelection(scene,area,first,second));
+        }
+        public void addSwap(Scene scene,TileRectangle area,int first,int second)throws IOException{
+            applySelection(swapSelection(scene,area,first,second));
         }
         private static void replace(Map<Integer,Byte> target,Integer key,Byte value){
             if(value==null)target.remove(key);

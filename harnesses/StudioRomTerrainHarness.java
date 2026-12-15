@@ -11,6 +11,7 @@ import java.util.Arrays;
 public final class StudioRomTerrainHarness {
     private static final int DATA=GbaRomExporter.GAME_DATA_OFFSET;
     public static void main(String[] args)throws Exception{
+        boolean swapOnly=args.length==2&&args[1].equals("swap");
         GameProject project=GameProject.blank("Terreno propio");
         GameScene a=project.getStartScene(), b=new GameScene("second","Destino","#123456");
         a.setMapSize(30,20);b.setMapSize(65,41);project.getScenes().add(b);
@@ -21,7 +22,7 @@ public final class StudioRomTerrainHarness {
         rock.setSpritePixels("0C1F"+"0".repeat(60));
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
         a.setTileAt(2,4,1);a.setTileAt(3,4,1);a.setTileAt(17,12,3);
-        b.setTileAt(31,37,1);b.setTileAt(32,37,1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
+        b.setTileAt(31,37,1);b.setTileAt(32,37,swapOnly?2:1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
         for(int[] xy:new int[][]{{8,8},{9,8},{9,9},{10,10},{11,10},{8,7},{10,9}})
             b.setTileAt(xy[0],xy[1],xy[0]==10&&xy[1]==9?2:1);
         GameObject actor=GameObject.create(GameObject.Kind.HERO,16,24);
@@ -38,6 +39,10 @@ public final class StudioRomTerrainHarness {
         var scene=terrain.scenes().get(1);
         require(scene.width==65&&scene.height==41&&scene.tile(32,38)==3,"second scene");
         require(terrain.preview(scene).cell(32,38).collision==1,"solid preview");
+        if(swapOnly){
+            verifySwap(root,base,raw,terrain,scene);
+            return;
+        }
         Files.write(patch,new byte[]{5,6,7});
         reject(()->terrain.plan(scene,TileRectangle.inside(65,41,31,37,32,38),2),"mixed solid/non-solid");
         reject(()->terrain.plan(scene,TileRectangle.inside(65,41,31,37,32,37),1),"no-op");
@@ -320,6 +325,41 @@ public final class StudioRomTerrainHarness {
         System.out.println("STUDIO_AUTHORED_ROM_IMPORT_RECTANGLE_EXPORT_NO_PROJECT_NEEDED_OK");
     }
     private interface Step{void run()throws IOException;}
+    private static void verifySwap(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                   StudioRomTerrain.Scene scene)throws Exception{
+        var area=TileRectangle.inside(65,41,31,37,32,38);
+        var swap=terrain.newDraft();
+        reject(()->swap.addSwap(scene,area,1,3),"solid cannot exchange with passable");
+        reject(()->swap.addSwap(scene,area,1,1),"equal tiles cannot exchange");
+        reject(()->swap.addSwap(scene,TileRectangle.inside(65,41,0,0,0,0),1,2),"no matching tiles");
+        require(swap.count()==0&&!swap.canUndo(),"negative transactions do not change draft");
+        require(swap.previewSwap(scene,area,1,2)==3,"two directions leave the rock untouched");
+        var plan=swap.rasterSwap(scene,area,1,2);
+        int start=37*8*520+31*8;
+        require(plan.render()[start]==0xff00ff00&&plan.render()[start+8]==0xffff0000&&swap.count()==0,
+                "raster preview shows both directions without touching draft");
+        swap.addSwap(scene,area,1,2);
+        require(swap.count()==3&&swap.tile(scene,31,37)==2&&swap.tile(scene,32,37)==1&&
+                swap.tile(scene,31,38)==2&&swap.tile(scene,32,38)==3,"single transaction, no cascading replacement");
+        var frozen=swap.prepare();
+        swap.addSwap(scene,area,1,2);
+        require(swap.count()==0&&swap.tile(scene,32,37)==2,"exchange twice restores original bytes");
+        require(swap.undo()&&swap.count()==3&&swap.tile(scene,32,37)==1&&swap.undo()&&swap.count()==0,
+                "each exchange is one undo operation");
+        Path patch=root.resolve("swap.bps"),replay=root.resolve("swap.gba");
+        frozen.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        byte[] expected=raw.clone();
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        expected[map+37*65+31]=expected[map+38*65+31]=2;
+        expected[map+37*65+32]=1;
+        require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "frozen BPS writes only the three exact map bytes, ROM original unchanged");
+        System.out.println("STUDIO_TERRAIN_SWAP_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
     private static void reject(Step s,String cue)throws IOException{
         try{s.run();}catch(IOException expected){return;}
         throw new AssertionError(cue);

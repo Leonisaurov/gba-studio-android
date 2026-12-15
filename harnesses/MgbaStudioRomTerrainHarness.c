@@ -673,6 +673,19 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_TURN_STOCK_MGBA_EXACT_SIX_PIXELS_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"swap")){
+        const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
+        int redToGreen=0,greenToRed=0;
+        for(int i=0;i<W*H;i++)if(one[i]!=two[i]){
+            color_t old=one[i]&0xffffff,next=two[i]&0xffffff;
+            if(old==red&&next==green)redToGreen++;
+            else if(old==green&&next==red)greenToRed++;
+            else return 59;
+        }
+        if(redToGreen!=128||greenToRed!=64)return 59;
+        puts("STUDIO_TERRAIN_SWAP_STOCK_MGBA_RED_GREEN_BOTH_DIRECTIONS_OK");
+        return 0;
+    }
     int selective=argc==4&&!strcmp(argv[3],"selective");
     int left=W,top=H,right=-1,bottom=-1,count=0;
     color_t before=0,after=0;
