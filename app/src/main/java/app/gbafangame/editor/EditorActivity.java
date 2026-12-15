@@ -1049,6 +1049,25 @@ public final class EditorActivity extends Activity {
         });
     }
 
+    private void chooseStudioMusicPlayback(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+        var modes=StudioRomDialogue.MusicPlayback.values();
+        String[] labels=java.util.Arrays.stream(modes).map(mode->mode.label).toArray(String[]::new);
+        int index=java.util.Arrays.asList(labels).indexOf(draft.text(line));
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var dialog=new AlertDialog.Builder(this).setTitle("Reproducción musical")
+                .setSingleChoiceItems(labels,index,(picker,i)->{
+                    if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                    try{
+                        if(modes[i]==line.musicPlayback())draft.restore(line);
+                        else if(i!=index)draft.add(draft.plan(line,labels[i]));
+                        picker.dismiss();back.run();
+                    }catch(IOException denied){status.setText(denied.getMessage());}
+                }).setNegativeButton("Volver",(d,i)->back.run()).create();
+        dialog.setOnCancelListener(d->back.run());
+        dialog.show();
+    }
+
     private void chooseStudioFlagMode(StudioRomTerrain terrain,StudioRomDialogue source,
             StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         var modes=StudioRomDialogue.FlagMode.values();
@@ -1095,6 +1114,7 @@ public final class EditorActivity extends Activity {
         if(!terrainCurrent(terrain))return;
         if(line.scriptMode()!=null){editStudioScriptMode(terrain,source,draft,line);return;}
         if(line.variableMode()!=null){editStudioVariable(terrain,source,draft,line);return;}
+        if(line.musicPlayback()!=null){chooseStudioMusicPlayback(terrain,source,draft,line);return;}
         if(line.flagMode!=null){chooseStudioFlagMode(terrain,source,draft,line);return;}
         if(line.movementTarget()){chooseStudioMovementTarget(terrain,source,draft,line);return;}
         if(line.comparison()!=null){editStudioComparison(terrain,source,draft,line);return;}

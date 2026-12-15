@@ -20,6 +20,20 @@ public final class StudioRomDialogue {
     private StudioRomDialogue(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,List<Line> lines){
         this.terrain=terrain;this.base=base;reference=ref;this.lines=List.copyOf(lines);
     }
+    private static final int MUSIC_PLAYBACK=-1;
+
+    public enum MusicPlayback {
+        TRACK_ONE_ONCE("Canal 1 · una vez",0), TRACK_ONE_LOOP("Canal 1 · repetir",1),
+        TRACK_TWO_ONCE("Canal 2 · una vez",2), TRACK_TWO_LOOP("Canal 2 · repetir",3);
+        public final String label;
+        private final int bits;
+        MusicPlayback(String label,int bits){this.label=label;this.bits=bits;}
+        private static MusicPlayback fromLabel(String label){
+            for(var mode:values())if(mode.label.equals(label))return mode;
+            return null;
+        }
+    }
+
     public enum ToneField {
         FREQUENCY("Frecuencia del tono",65,2000,"Hz") {
             @Override int encode(int value){return GbaRomExporter.toneRegister(value);}
@@ -158,6 +172,9 @@ public final class StudioRomDialogue {
                 if(candidate.symbol.equals(symbol))return candidate;
             return null;
         }
+        public MusicPlayback musicPlayback(){
+            return field==MUSIC_PLAYBACK?MusicPlayback.fromLabel(original):null;
+        }
         public boolean movementTarget(){return !moveObjects.isEmpty();}
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
@@ -166,7 +183,7 @@ public final class StudioRomDialogue {
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(scriptOperand!=null?" · "+scriptOperand.label():classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(scriptOperand!=null?" · "+scriptOperand.label():classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicPlayback()!=null?" · Reproducción musical":musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     public record ScriptOperand(int instruction,GameScriptCompiler.Op operation,int key,int targetStep,String comparator,int destinationLimit) {
@@ -294,6 +311,11 @@ public final class StudioRomDialogue {
         for(int s=0;s<scenes;s++){
             int scene=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+s*GbaRomExporter.SCENE_STRIDE;
             int count=u16(rom,scene+6);
+            int musicCount=0;
+            for(int e=0;e<count;e++){
+                int at=scene+GbaRomExporter.EVENTS_OFFSET+e*GbaRomExporter.EVENT_DATA_SIZE;
+                if((rom[at+1]&255)==GameEvent.Action.PLAY_MUSIC.ordinal())musicCount++;
+            }
             for(int e=0;e<count;e++){
                 int at=scene+GbaRomExporter.EVENTS_OFFSET+e*GbaRomExporter.EVENT_DATA_SIZE;
                 int trigger=rom[at]&255,condition=u16(rom,at+6),action=rom[at+1]&255;
@@ -321,6 +343,16 @@ public final class StudioRomDialogue {
                     String spec=StudioMusicSequence.canonical(bpm,sequence);
                     if(spec!=null)bindings.add(new Line(s,e,data,spec,triggers[trigger],200,null,0,null,-1,
                             null,null,null,null,max,null,false));
+                    // Moving a score to another channel can silently replace a second
+                    // authored score, so expose this only with one music event here.
+                    boolean unconditional=condition==GameEvent.Condition.NONE.ordinal();
+                    int conditionKey=u32(rom,at+12);
+                    if(spec!=null&&musicCount==1&&(rom[at+5]&255)==255
+                            &&(unconditional?conditionKey==EMPTY_KEY:conditionKey!=0&&conditionKey!=EMPTY_KEY)){
+                        var playback=MusicPlayback.values()[rom[at+7]&3];
+                        bindings.add(new Line(s,e,at+7,playback.label,triggers[trigger],0,
+                                null,MUSIC_PLAYBACK,null,-1,null,null));
+                    }
                     continue;
                 }
                 if(action==GameEvent.Action.GO_TO_SCENE.ordinal()){
@@ -607,6 +639,12 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.musicPlayback()!=null){
+            var mode=MusicPlayback.fromLabel(entered);
+            if(mode==null||mode==line.musicPlayback())
+                throw new IOException("Elige otra configuración de reproducción.");
+            return new Edit(line,mode.label);
+        }
         if(line.classicBattle){
             String spec=entered==null?"":entered.trim();
             if(spec.length()>32||!spec.matches("[0-9]{1,2} *, *[0-9]{1,2} *, *[0-9]{1,2}"))
@@ -959,6 +997,11 @@ public final class StudioRomDialogue {
                 if(line.scriptOperand.operation()==GameScriptCompiler.Op.JUMP_IF)
                     target=(target<<3)|(rom[line.start]&7);
                 rom[line.start]=(byte)target;
+                return;
+            }
+            if(line.musicPlayback()!=null){
+                int value=MusicPlayback.fromLabel(replacement).bits;
+                rom[line.start]=(byte)((rom[line.start]&~3)|value);
                 return;
             }
             if(line.classicBattle){

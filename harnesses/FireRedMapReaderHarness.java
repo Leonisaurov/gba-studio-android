@@ -109,6 +109,33 @@ public final class FireRedMapReaderHarness {
         expect(bg.kind == RomMapView.OverlayKind.BACKGROUND && bg.eventType == 7 && bg.elevation == 9 &&
                bg.destinationMapGroup == null && bg.localId == null && bg.inMap, "background metadata only");
         var events = new RomMapEventInspector(view);
+        expect(warp.sourceWarpSlot == 0 && normal.sourceWarpSlot == null && coord.sourceWarpSlot == null
+               && bg.sourceWarpSlot == null, "only decoded warps have a source slot");
+        byte[] stackedWarps = x.rom.clone();
+        stackedWarps[x.events + 1] = 3;
+        half(stackedWarps, x.warp, -1); // The original slot is outside; never compact the other slots.
+        for (int slot = 1; slot <= 2; slot++) {
+            int offset = x.warp + slot * 8;
+            half(stackedWarps, offset, 3);
+            half(stackedWarps, offset + 2, 4);
+            stackedWarps[offset + 4] = 2;
+            stackedWarps[offset + 5] = 7;
+            stackedWarps[offset + 6] = 8;
+            stackedWarps[offset + 7] = 17;
+        }
+        Files.write(f.toPath(), stackedWarps);
+        var stacked = new RomMapEventInspector(FireRedMapReader.readSchema(f, BASE + x.header, "Synthetic"));
+        var stackedLabels = stacked.details(3, 4);
+        expect(stackedLabels.size() == 2
+               && stackedLabels.get(0).contains("Ranura local #1 · Destino registrado 17/8 #7")
+               && stackedLabels.get(1).contains("Ranura local #2 · Destino registrado 17/8 #7"),
+               "stacked warps with identical destination are distinguished by raw source slot");
+        var picker = stacked.placed(RomMapView.OverlayKind.WARP);
+        expect(picker.size() == 2 && picker.get(0).label.contains("Ranura local #1")
+               && picker.get(1).label.contains("Ranura local #2"), "editor picker uses raw source slots");
+        expect(stacked.unresolved().stream().anyMatch(line -> line.contains("Ranura local #0")
+               && line.contains("Fuera del mapa")), "unresolved warp retains its source slot");
+        expect(events.details(3, 4).get(0).contains("Ranura local #0"), "separate maps do not share source slots");
         expect(events.details(normal.x, normal.y).stream().anyMatch(line ->
                line.contains("ID 4 · Gráfico registrado 87 · Tipo registrado 0")
                    && !line.contains("ID repetido")), "unique object ID and literal tags");

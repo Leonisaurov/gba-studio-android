@@ -287,6 +287,7 @@ public final class RomMapEventInspector {
         }
         if (o.kind == RomMapView.OverlayKind.BACKGROUND && o.eventType != null)
             identifiers += " · Tipo registrado " + o.eventType;
+        if (o.sourceWarpSlot != null) identifiers += " · Ranura local #" + o.sourceWarpSlot;
         if (o.destinationMapGroup != null && o.destinationMapNumber != null && o.destinationWarpId != null)
             identifiers += " · Destino registrado " + o.destinationMapGroup + "/"
                     + o.destinationMapNumber + " #" + o.destinationWarpId;

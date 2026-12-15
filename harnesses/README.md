@@ -81,3 +81,11 @@ escena roja antes y a la verde después. El BPS solo cambia el selector
 del comparador, sin tocar el umbral, destino ni variable. En JVM se
 verifican los seis operadores compactos y amplios, la composición de
 operador/umbral con destino en ambos órdenes y restauración/deshacer.
+
+### Authored music playback in BPS
+
+`run-studio-music-playback-pcm.sh` uses the same pinned mGBA build and variables
+as `run-studio-score-pcm.sh`. It verifies all channel/repeat transitions with
+and without a signed condition, exact single-byte BPS patching, undo, and
+rejection of opaque or multi-score scenes. The native witness compares a
+one-shot score on channel 1 with the same score looping on channel 2.

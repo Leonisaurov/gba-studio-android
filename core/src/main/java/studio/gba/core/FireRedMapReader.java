@@ -296,7 +296,7 @@ public final class FireRedMapReader {
                 }
                 out.add(new RomMapView.Overlay(RomMapView.OverlayKind.values()[i], x, y,
                     x >= 0 && x < width && y >= 0 && y < height, elev, localId, graphics, type,
-                    group, map, warp, trigger, index, scriptReference, scriptAddress));
+                    group, map, warp, trigger, index, scriptReference, scriptAddress, i == 1 ? n : null));
             }
         }
     }

@@ -203,7 +203,18 @@ static int verifySamplePatch(const char* base,const char* patched){
     return 0;
 }
 
+static int verifyPlaybackPatch(const char* base,const char* patched){
+    struct Score a=measure(base),b=measure(patched);
+    printf("Reproducción PCM: canales %d → %d, cuadros tardíos activos %d → %d\n",
+            a.channels,b.channels,a.lateAudible,b.lateAudible);
+    if(a.channels!=1||b.channels!=2||a.early<12||a.early!=b.early
+            ||a.lateAudible||b.lateAudible<9)return 1;
+    puts("STUDIO_AUTHORED_MUSIC_PLAYBACK_NATIVE_CHANNEL_AND_LOOP_OK");
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if(argc==4&&!strcmp(argv[1],"--playback-bps"))return verifyPlaybackPatch(argv[2],argv[3]);
     if(argc==4&&!strcmp(argv[1],"--sample-bps"))return verifySamplePatch(argv[2],argv[3]);
     if(argc==3)return verifyScorePatch(argv[1],argv[2]);
     if (argc != 2) {
