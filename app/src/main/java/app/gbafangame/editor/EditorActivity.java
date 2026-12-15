@@ -41,7 +41,7 @@ import java.util.concurrent.Executors;
 
 public final class EditorActivity extends Activity {
     public static final String EXTRA_DIALOGUE_SAMPLE="studio.gba.editor.DIALOGUE_SAMPLE";
-    private static final int OPEN=10, SAVE=11, SAVE_LAB_SAMPLE=12;
+    private static final int OPEN=10, SAVE=11, SAVE_LAB_SAMPLE=12, SAVE_CODE=13;
     private byte[] pendingLabSample;
     private boolean sampleExportBusy;
     private boolean terrainArchive;
@@ -151,7 +151,10 @@ public final class EditorActivity extends Activity {
     private void select(String action,int request){
         Intent intent=new Intent(action).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);
         if(request==OPEN) intent.setType("*/*");
-        else intent.putExtra(Intent.EXTRA_TITLE,pendingPatchName);
+        else {
+            if(request==SAVE_CODE)intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_TITLE,pendingPatchName);
+        }
         try{startActivityForResult(intent,request);}
         catch(android.content.ActivityNotFoundException unavailable){
             drop(pendingPatch); pendingPatch=null; controls(false); status.setText("No hay un selector de archivos disponible.");
@@ -240,20 +243,21 @@ public final class EditorActivity extends Activity {
         Uri uri=data==null?null:data.getData();
         if(request==SAVE_LAB_SAMPLE){finishLabSample(outcome,uri);return;}
         if(request==OPEN && outcome==RESULT_OK && uri!=null && !busy){openRom(uri);return;}
-        if(request!=SAVE || pendingPatch==null)return;
+        if((request!=SAVE&&request!=SAVE_CODE)||pendingPatch==null)return;
+        boolean assembly=request==SAVE_CODE;
         File file=pendingPatch; pendingPatch=null;
         if(outcome!=RESULT_OK || uri==null){drop(file);controls(false);return;}
         if(sameDocument(selectedRom,uri)){
             drop(file);controls(false);status.setText("El destino no puede ser la ROM original.");return;
         }
-        status.setText("Guardando el parche…");
+        status.setText(assembly?"Guardando la ventana ASM…":"Guardando el parche…");
         worker.execute(()->{
             String message;
             try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
                 if(out==null)throw new IOException("el destino no está disponible");
                 copy(in,out,ROM_LIMIT+4096L);
-                message="Parche guardado. No se cambió tu ROM.";
-            }catch(IOException|SecurityException problem){message=error("No se guardó el parche",problem);}
+                message=(assembly?"Ventana ASM guardada. ":"Parche guardado. ")+"No se cambió tu ROM.";
+            }catch(IOException|SecurityException problem){message=error(assembly?"No se guardó la ventana ASM":"No se guardó el parche",problem);}
             finally{drop(file);}
             final String result=message;
             runOnUiThread(()->{if(!closed){controls(false);status.setText(result);}});
@@ -2259,7 +2263,8 @@ public final class EditorActivity extends Activity {
         TextView listing=text("",13); listing.setTypeface(Typeface.MONOSPACE); listing.setTextIsSelectable(true);
         scroll.addView(listing); section.addView(scroll,new LinearLayout.LayoutParams(-1,dp(236)));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Código de la ROM")
-                .setView(section).setNegativeButton("Cerrar",null).setPositiveButton("Ir",null).create();
+                .setView(section).setNegativeButton("Cerrar",null)
+                .setNeutralButton("Exportar ASM",null).setPositiveButton("Ir",null).create();
         Runnable load=()->{
             final int pc;
             try{
@@ -2285,7 +2290,33 @@ public final class EditorActivity extends Activity {
                 runOnUiThread(()->{if(!closed&&dialog.isShowing()){listing.setText(result);go.setEnabled(true);}});
             });
         };
-        dialog.setOnShowListener(unused->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->load.run());load.run();});
+        dialog.setOnShowListener(unused->{
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->load.run());
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+                if(busy||original!=base)return;
+                final int pc;
+                try{
+                    String given=address.getText().toString().trim().replaceFirst("^(0x|0X)","");
+                    if(!given.matches("[0-9a-fA-F]{1,8}"))throw new IllegalArgumentException();
+                    pc=Integer.parseUnsignedInt(given,16);
+                }catch(IllegalArgumentException invalid){address.setError("Usa una dirección como 08000000.");return;}
+                GbaCodeInspector.Mode selected=mode.getSelectedItemPosition()==0
+                    ?GbaCodeInspector.Mode.ARM:GbaCodeInspector.Mode.THUMB;
+                new AlertDialog.Builder(this).setTitle("Exportar ventana ASM")
+                    .setMessage("Hasta 256 filas desde la dirección escrita. Conserva los bytes y el SHA-256 de la ROM; no es código C recuperado.")
+                    .setNegativeButton("Cancelar",null).setPositiveButton("Continuar",(confirm,index)->{
+                        if(busy||original!=base||!dialog.isShowing())return;
+                        dialog.dismiss();
+                        String output=String.format(Locale.ROOT,"gba-%08X-%s.s",pc,selected.name().toLowerCase(Locale.ROOT));
+                        stageDocument(output,SAVE_CODE,target->{
+                            try(OutputStream stream=new FileOutputStream(target)){
+                                GbaCodeInspector.exportAssembly(base,pc,selected,GbaCodeInspector.MAX_ROWS,stream);
+                            }
+                        });
+                    }).show();
+            });
+            load.run();
+        });
         dialog.show();
     }
 
@@ -2301,21 +2332,26 @@ public final class EditorActivity extends Activity {
     private interface PatchWriter { void write(File target) throws IOException; }
 
     private void stagePatch(String suggestedName,PatchWriter writer){
-        controls(true);status.setText("Generando y verificando el parche…");
+        stageDocument(suggestedName,SAVE,writer);
+    }
+
+    private void stageDocument(String suggestedName,int request,PatchWriter writer){
+        boolean assembly=request==SAVE_CODE;
+        controls(true);status.setText(assembly?"Preparando la ventana ASM…":"Generando y verificando el parche…");
         worker.execute(()->{
             File staged=null;
             try {
-                staged=File.createTempFile("export-",".bps",getCacheDir());
+                staged=File.createTempFile("export-",assembly?".s":".bps",getCacheDir());
                 writer.write(staged);
                 final File patch=staged; staged=null;
                 runOnUiThread(()->{
                     if(closed){drop(patch);return;}
                     pendingPatch=patch;
                     pendingPatchName=suggestedName;
-                    select(Intent.ACTION_CREATE_DOCUMENT,SAVE);
+                    select(Intent.ACTION_CREATE_DOCUMENT,request);
                 });
             }catch(IOException|IllegalArgumentException problem){
-                String message=error("No se pudo crear el parche",problem);
+                String message=error(assembly?"No se pudo preparar la ventana ASM":"No se pudo crear el parche",problem);
                 runOnUiThread(()->{if(!closed){status.setText(message);controls(false);}});
             }finally{drop(staged);}
         });

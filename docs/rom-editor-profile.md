@@ -149,3 +149,18 @@ Los accesos y referencias de objetos clonados requieren que el origen y el
 destino pertenezcan a la misma indexación. Un ID numérico idéntico de otro
 catálogo no confirma una ruta ni un acceso entrante. El visor indica cuando
 el destino de un acceso corresponde a otro catálogo, sin ofrecer navegación.
+
+## Exportar una ventana de la ROM a ensamblador
+
+En **Código de la ROM**, escribe la dirección hexadecimal alineada, selecciona
+ARM o Thumb y pulsa **Exportar ASM**. Studio guarda un archivo `.s` local
+de hasta 256 filas con el modo, el inicio de la ventana en CPU y ROM, y el
+SHA-256 de la ROM original. Los mnemónicos y los saltos directos son
+comentarios de una lectura lineal; los bytes, incluso desconocidos o
+truncados, se conservan como datos. Esto no identifica rutas ejecutadas,
+no recupera C, nombres ni comentarios, y no modifica ni recompila la ROM.
+No compartas el archivo si no tienes permiso para redistribuir esos bytes.
+
+El arnés `bash harnesses/run-gba-code-assembly-harness.sh` usa un cartucho
+sintético y comprueba que GNU `as` y `objcopy` recuperan exactamente las
+ventanas ARM y Thumb de `.rodata.studio_rom`, incluidas filas opacas.

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 ./harnesses/run-fangame-harness.sh
 ./harnesses/run-compiled-bps-harness.sh
 ./harnesses/run-gba-code-inspector-harness.sh
+bash ./harnesses/run-gba-code-assembly-harness.sh
 ./harnesses/run-firered-map-harness.sh
 ./harnesses/run-firered-map-catalog-harness.sh
 bash ./harnesses/run-rom-map-event-index-harness.sh

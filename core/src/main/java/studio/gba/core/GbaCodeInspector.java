@@ -2,6 +2,10 @@ package studio.gba.core;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -80,6 +84,63 @@ public final class GbaCodeInspector {
             file.readFully(window);
             return decodeWindow(window, 0, pc, mode, maxRows, length, window.length);
         }
+    }
+
+    /** Exports a selected linear window as exact GNU assembler data, not recovered source. */
+    public static void exportAssembly(File rom, int pc, Mode mode, int maxRows, OutputStream target)
+            throws IOException {
+        if (rom == null || target == null) throw new IllegalArgumentException("ROM y destino requeridos");
+        byte[] window;
+        long size;
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+        int start;
+        try (RandomAccessFile file = new RandomAccessFile(rom, "r")) {
+            size = file.length();
+            if (size > ROM_WINDOW_BYTES) throw new IOException("La ROM supera 32 MiB");
+            start = checkStart(pc,mode,maxRows,(int)size);
+            window = new byte[Math.min(maxRows * 4, (int)size - start)];
+            byte[] buffer = new byte[8192];
+            for (int offset = 0; offset < size; ) {
+                int n = Math.min(buffer.length,(int)size-offset);
+                file.readFully(buffer,0,n);
+                digest.update(buffer,0,n);
+                int from = Math.max(offset,start), to = Math.min(offset+n,start+window.length);
+                if (to > from) System.arraycopy(buffer,from-offset,window,from-start,to-from);
+                offset += n;
+            }
+            if (file.read() != -1) throw new IOException("Cambió el tamaño de la ROM");
+        }
+        StringBuilder out = new StringBuilder();
+        out.append("/* GBA Studio: datos del cartucho, no codigo fuente recuperado.\n")
+            .append(" * Lectura lineal: no demuestra que estas instrucciones se ejecuten.\n")
+            .append(" * SHA-256 ROM: ");
+        for (byte b : digest.digest()) out.append(String.format(Locale.ROOT,"%02x",b&255));
+        out.append(String.format(Locale.ROOT,
+            "\n * ROM bytes: %d; inicio CPU: 0x%08X; offset ROM: 0x%08X; modo: %s\n */\n"
+            + ".section .rodata.studio_rom, \"a\"\n"
+            + ".set studio_origin, 0x%08X\n"
+            + "studio_rom_begin:\n",size,pc,start,mode,pc));
+        for (Row line : decodeWindow(window,0,pc,mode,maxRows,(int)size,window.length)) {
+            out.append(String.format(Locale.ROOT,"  /* %08X  %s",line.address,line.kind));
+            if (!line.mnemonic.isEmpty()) out.append("  ").append(line.mnemonic).append(" ").append(line.operands);
+            if (line.targetAddress != null) {
+                out.append(String.format(Locale.ROOT,"  -> %08X",line.targetAddress));
+                if (!line.targetInRom) out.append(" (fuera de ROM)");
+            }
+            out.append(" */\n  .byte ");
+            for (int i=0;i<line.width;i++) {
+                if (i!=0) out.append(", ");
+                out.append(String.format(Locale.ROOT,"0x%02X",line.raw >>> (8*i) & 255));
+            }
+            out.append('\n');
+        }
+        out.append("studio_rom_end:\n");
+        target.write(out.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private static int checkStart(int pc, Mode mode, int maxRows, int length) {
