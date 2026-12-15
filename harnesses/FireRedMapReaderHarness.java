@@ -108,6 +108,12 @@ public final class FireRedMapReaderHarness {
                coord.index == 0xdd00 && coord.inMap, "coordinate event");
         expect(bg.kind == RomMapView.OverlayKind.BACKGROUND && bg.eventType == 7 && bg.elevation == 9 &&
                bg.destinationMapGroup == null && bg.localId == null && bg.inMap, "background metadata only");
+        var events = new RomMapEventInspector(view);
+        expect(events.details(coord.x, coord.y).stream().anyMatch(line ->
+                line.contains("Activador 16594 · Índice registrado 56576")),
+                "inspector displays exact coordinate words including unsigned index");
+        expect(events.details(bg.x, bg.y).stream().anyMatch(line -> line.contains("Tipo registrado 7")),
+                "inspector displays background discriminator without interpreting the union");
         try {
             view.cells.clear();
             throw new AssertionError("cells mutable");

@@ -1064,7 +1064,8 @@ public final class EditorActivity extends Activity {
                     +(line.tone.sample()?" La forma de onda no cambia.":"")
                     +(line.tone.frequency()?" La vista previa muestra la frecuencia nominal codificada.":""),14));
         else if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination())
-            body.addView(text(line.scriptOperand.label()+" · Elige un paso posterior: "+(line.scriptOperand.instruction()+1)+" a "+line.scriptOperand.destinationLimit()+".",14));
+            body.addView(text(line.scriptOperand.label()+" · Elige un paso posterior: "+line.scriptOperand.firstDestination()+" a "+line.scriptOperand.destinationLimit()+"."
+                    +(line.scriptOperand.comparator()!=null?" Se conserva la comparación.":""),14));
         else if(line.scriptOperand!=null)
             body.addView(text(line.scriptOperand.label()+" · Entero de −32768 a 32767. Se conservan la operación, la variable y el disparador."
                     +(line.scriptOperand.comparator()!=null?" No cambia el destino del salto.":""),14));

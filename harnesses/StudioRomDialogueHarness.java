@@ -1067,7 +1067,7 @@ public final class StudioRomDialogueHarness {
         byte[] original=new GbaRomExporter().exportProject(project), exact=original.clone();
         var base=Files.write(work.resolve("branch-origin.gba"),original);
         var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
-        var rows=source.lines().stream().filter(line->line.scriptOperand!=null&&line.scriptOperand.comparator()!=null).toList();
+        var rows=source.lines().stream().filter(line->line.scriptOperand!=null&&line.scriptOperand.comparator()!=null&&!line.scriptOperand.jumpDestination()).toList();
         require(rows.size()==(nativeWitness?1:12),"all six packed and wide comparisons are visible");
         var draft=source.draft();
         int eventStart=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
@@ -1089,7 +1089,7 @@ public final class StudioRomDialogueHarness {
         require(Arrays.equals(exact,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
                 "only signed threshold changes: preserves opcode/comparator, key, target, trigger and other events");
         require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream().filter(
-                line->line.scriptOperand!=null&&line.scriptOperand.comparator()!=null&&line.original.equals("5")).count()==rows.size(),
+                line->line.scriptOperand!=null&&line.scriptOperand.comparator()!=null&&!line.scriptOperand.jumpDestination()&&line.original.equals("5")).count()==rows.size(),
                 "all patched thresholds reopen individually");
         if(!nativeWitness){
             var guard=work.resolve("branch-guard.gba");
@@ -1109,6 +1109,77 @@ public final class StudioRomDialogueHarness {
             Files.delete(guard);Files.delete(base);Files.delete(patch);Files.delete(output);
         }
         System.out.println("STUDIO_AUTHORED_SCRIPT_COMPARISON_THRESHOLDS_PACKED_WIDE_EXACT_BPS_OK");
+    }
+    private static void scriptConditionalDestinations(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Destinos condicionales");
+        var scene=project.getStartScene();
+        String[] symbols={"==","!=",">","<",">=","<="};
+        for(int i=0;i<(nativeWitness?1:12);i++){
+            int comparison=nativeWitness?4:i%6;
+            // The wide case reaches step 34 and can retarget exactly to the first wide step, 33.
+            // The packed case reaches step 32 and cannot cross into the existing step 33.
+            String before="add estado 0\n".repeat(i>=6?29:27);
+            scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                    "set estado -3\nset puntos 0\nif puntos "+symbols[comparison]+" -7 jump final\n"
+                            +before+"set estado 3\nlabel final\nadd estado 0\nadd estado 0"));
+        }
+        for(int i=0;i<2;i++){
+            var target=new GameScene("conditional-target-"+i,"Destino",i==0?"#FF0000":"#00FF00");
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"estado",i==0?-3:3);
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project), expected=original.clone();
+        var base=Files.write(work.resolve("branch-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(r->r.scriptOperand!=null
+                &&r.scriptOperand.comparator()!=null&&r.scriptOperand.jumpDestination()).toList();
+        require(rows.size()==(nativeWitness?1:12),"six comparators in both target encodings");
+        var draft=source.draft();
+        int eventStart=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        for(int i=0;i<rows.size();i++){
+            var line=rows.get(i);
+            var meta=line.scriptOperand;
+            boolean packed=i<6;
+            int old=packed?32:34, replacement=old-1;
+            require(line.event==i&&meta.instruction()==3&&meta.targetStep()==old
+                    &&meta.firstDestination()==(packed?4:33)&&meta.destinationLimit()==(packed?32:35),
+                    "typed bounds preserve original encoding");
+            for(String illegal:new String[]{"-1","3",Integer.toString(old),packed?"33":"32","36","1e1"})
+                refuse(()->draft.plan(line,illegal),"reject backwards, unchanged, missing or cross-encoding target");
+            draft.add(draft.plan(line,Integer.toString(replacement)));
+            int at=eventStart+i*GbaRomExporter.EVENT_DATA_SIZE+16+2*8;
+            expected[at+1]=(byte)(packed?((replacement-1)<<3)|(original[at+1]&7):replacement-1);
+            if(!nativeWitness){
+                var threshold=source.lines().stream().filter(r->r.event==line.event&&r.scriptOperand!=null
+                        &&r.scriptOperand.comparator()!=null&&!r.scriptOperand.jumpDestination()).findFirst().orElseThrow();
+                draft.add(draft.plan(threshold,"-8"));
+                expected[at+6]=(byte)-8;
+            }
+        }
+        var patch=work.resolve("conditional-destination.bps");
+        var output=work.resolve("branch-patched.gba");
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "exact independent target/threshold writes and unchanged original");
+        var reopened=StudioRomTerrain.open(output.toFile()).inspectDialogues().lines();
+        require(reopened.stream().filter(r->r.scriptOperand!=null&&r.scriptOperand.comparator()!=null
+                &&r.scriptOperand.jumpDestination()&&r.original.equals(r.event<6?"31":"33")).count()==rows.size(),
+                "patched targets reopen");
+        if(!nativeWitness){
+            var malformed=work.resolve("conditional-destination-malformed.gba");
+            byte[] invalid=original.clone();
+            int at=eventStart+16+2*8;invalid[at+1]=(byte)((invalid[at+1]&248)|6);
+            Files.write(malformed,invalid);
+            require(StudioRomTerrain.open(malformed.toFile()).inspectDialogues().lines().stream().noneMatch(
+                    row->row.event==0&&row.scriptOperand!=null),"reserved comparator hides every row in its script");
+            Files.delete(malformed);Files.delete(base);Files.delete(patch);Files.delete(output);
+        }
+        System.out.println("STUDIO_AUTHORED_CONDITIONAL_DESTINATIONS_SAME_ENCODING_EXACT_BPS_OK");
     }
     private static void scriptDestination(Path work)throws Exception{
         Files.createDirectories(work);
@@ -1155,6 +1226,8 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_FORWARD_DIRECT_JUMP_DESTINATION_EXACT_BPS_OK");
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>1&&args[1].equals("script-conditional-target-native")){scriptConditionalDestinations(Path.of(args[0]),true);return;}
+        if(args.length==1)scriptConditionalDestinations(Path.of(args[0]).resolve("conditional-targets"),false);
         if(args.length>1&&args[1].equals("script-destination-native")){scriptDestination(Path.of(args[0]));return;}
         if(args.length==1)scriptDestination(Path.of(args[0]).resolve("direct-jump"));
         if(args.length==1||args[1].equals("script-comparison-native"))scriptComparisons(Path.of(args[0]),args.length>1);

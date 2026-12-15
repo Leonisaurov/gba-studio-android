@@ -9,6 +9,11 @@ JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}java
 
 "$JAVA" -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -d "$OUT" \
     "$ROOT/core/src/main/java/studio/gba/core/RomMapView.java" \
+    "$ROOT/core/src/main/java/studio/gba/core/RomMapEventIndex.java" \
+    "$ROOT/core/src/main/java/studio/gba/core/RomMapEventInspector.java" \
+    "$ROOT/core/src/main/java/studio/gba/core/RomMapTileUsageIndex.java" \
+    "$ROOT/core/src/main/java/studio/gba/core/RomMapOverlayFilter.java" \
+    "$ROOT/core/src/main/java/studio/gba/core/TileRectangle.java" \
     "$ROOT/core/src/main/java/studio/gba/core/BedroomCollisionDraft.java" \
     "$ROOT/core/src/main/java/studio/gba/core/FireRedMapReader.java" \
     "$ROOT/core/src/main/java/studio/gba/core/MapCollisionPolicy.java" \

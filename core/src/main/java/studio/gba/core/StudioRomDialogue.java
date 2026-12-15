@@ -156,10 +156,14 @@ public final class StudioRomDialogue {
             this(instruction,operation,key,targetStep,comparator,0);
         }
         public boolean jumpDestination(){return destinationLimit>0;}
+        public int firstDestination(){
+            return operation==GameScriptCompiler.Op.JUMP||operation==GameScriptCompiler.Op.JUMP_IF
+                    ?instruction+1:Math.max(instruction+1,33);
+        }
         public String label(){
-            if(jumpDestination())return "Script · Paso "+instruction+" · Salto directo";
-            return "Script · Paso "+instruction+" · "+(comparator==null?operation.name():"Si "+comparator+" → paso "+targetStep)
-                    +" · Variable #"+String.format(Locale.ROOT,"%08X",key);
+            if(jumpDestination()&&comparator==null)return "Script · Paso "+instruction+" · Salto directo";
+            String field=comparator==null?operation.name():(jumpDestination()?"Destino si ":"Umbral si ")+comparator;
+            return "Script · Paso "+instruction+" · "+field+" · Variable #"+String.format(Locale.ROOT,"%08X",key);
         }
     }
     private static GameScriptCompiler.Op scriptArithmetic(int opcode){
@@ -378,17 +382,27 @@ public final class StudioRomDialogue {
                             ||size<1||size>GameScriptCompiler.MAX_INSTRUCTIONS||start+size*8>tail
                             ||!allZero(rom,start+size*8,tail))continue;
                     var operands=new ArrayList<Line>();
+                    int verified=0;
                     for(int i=0;i<size;i++){
                         int cursor=start+8*i;
                         var operand=inspectScriptOperand(rom,cursor,i,size);
                         if(operand==null)break;
+                        verified++;
                         int value=operand.jumpDestination()?operand.targetStep():(short)u16(rom,cursor+6);
                         operands.add(new Line(s,e,cursor+(operand.jumpDestination()?1:6),Integer.toString(value),triggers[trigger],6,
                                 null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,operand));
+                        if(operand.comparator()!=null){
+                            int limit=operand.operation()==GameScriptCompiler.Op.JUMP_IF?Math.min(32,size):size;
+                            var target=new ScriptOperand(operand.instruction(),operand.operation(),operand.key(),
+                                    operand.targetStep(),operand.comparator(),limit);
+                            if(target.firstDestination()<limit)
+                                operands.add(new Line(s,e,cursor+1,Integer.toString(target.targetStep()),triggers[trigger],6,
+                                        null,0,null,-1,null,null,null,null,0,null,false,null,List.of(),false,target));
+                        }
                     }
                     // A partially inferred program is never editable. Only arithmetic
                     // and canonical forward branches are admitted.
-                    if(operands.size()==size)bindings.addAll(operands);
+                    if(verified==size)bindings.addAll(operands);
                     continue;
                 }
                 if(action==GameEvent.Action.PLAY_SAMPLE.ordinal()){
@@ -658,8 +672,8 @@ public final class StudioRomDialogue {
             String canonical=signedValue(entered);
             if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination()){
                 int step=Integer.parseInt(canonical);
-                if(step<=line.scriptOperand.instruction()||step>line.scriptOperand.destinationLimit())
-                    throw new IOException("El destino debe ser un paso posterior dentro del mismo script.");
+                if(step<line.scriptOperand.firstDestination()||step>line.scriptOperand.destinationLimit())
+                    throw new IOException("Elige un paso posterior dentro del mismo script y de la codificación original.");
             }
             if(line.scriptOperand!=null&&line.scriptOperand.operation()==GameScriptCompiler.Op.DIV
                     &&canonical.equals("0"))throw new IOException("El divisor del script no puede ser cero.");
@@ -904,7 +918,10 @@ public final class StudioRomDialogue {
         private StudioRomDialogue source(){return StudioRomDialogue.this;}
         private void writeDialogue(byte[] rom){
             if(line.scriptOperand!=null&&line.scriptOperand.jumpDestination()){
-                rom[line.start]=(byte)(Integer.parseInt(replacement)-1);
+                int target=Integer.parseInt(replacement)-1;
+                if(line.scriptOperand.operation()==GameScriptCompiler.Op.JUMP_IF)
+                    target=(target<<3)|(rom[line.start]&7);
+                rom[line.start]=(byte)target;
                 return;
             }
             if(line.classicBattle){

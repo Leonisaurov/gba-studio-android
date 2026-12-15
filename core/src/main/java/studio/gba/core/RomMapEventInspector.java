@@ -257,7 +257,13 @@ public final class RomMapEventInspector {
             default: throw new AssertionError(entry.location);
         }
         String identifiers = o.localId == null ? "" : " · ID " + o.localId;
-        if (o.trigger != null) identifiers += " · Activador " + o.trigger;
+        if (o.kind == RomMapView.OverlayKind.COORDINATE && o.trigger != null) {
+            identifiers += " · Activador " + o.trigger;
+            // Keep the raw pair: an index alone does not identify a runtime condition.
+            if (o.index != null) identifiers += " · Índice registrado " + o.index;
+        }
+        if (o.kind == RomMapView.OverlayKind.BACKGROUND && o.eventType != null)
+            identifiers += " · Tipo registrado " + o.eventType;
         if (o.destinationMapGroup != null && o.destinationMapNumber != null && o.destinationWarpId != null)
             identifiers += " · Destino registrado " + o.destinationMapGroup + "/"
                     + o.destinationMapNumber + " #" + o.destinationWarpId;

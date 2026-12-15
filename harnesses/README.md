@@ -44,8 +44,10 @@ No usa una ROM externa.
 en ambos formatos del compilador (destinos de pasos 1–32 y 33–128). Solo
 admite saltos hacia delante y bloques compuestos por operaciones aritméticas
 y comparaciones reconocidas; un paso no reconocido oculta el bloque completo.
-El editor cambia únicamente el valor numérico con signo, no la variable, el
-comparador, el destino ni el activador. No se aplica a scripts de ROMs comerciales.
+La fila de umbral cambia únicamente el valor numérico con signo. La fila
+de destino cambia únicamente la posición codificada, mantiene la variable,
+el comparador y el activador, y no puede cruzar formatos. No se aplica a
+scripts de ROMs comerciales.
 
 `run-studio-movement-native.sh script-comparison` usa mGBA para pulsar B y
 luego SELECT en una ROM propia: el umbral original da rojo y el BPS da verde.
@@ -59,3 +61,10 @@ assignment and reaches the red scene, while the edited jump reaches the
 assignment and the green scene. Self/backward/out-of-range targets and
 noncanonical reserved bytes disable the script's editing entries. This
 does not recognize or edit scripts imported from retail ROMs.
+
+
+`run-studio-movement-native.sh script-conditional-target` comprueba un salto
+condicional tomado en un juego propio. B y SELECT van a la escena roja con
+el destino original y a la verde con el BPS de un byte. El arnés JVM cubre
+los seis comparadores en ambos formatos y combina destino y umbral en un
+mismo borrador, verificando todos los bytes y conservando la ROM base.
