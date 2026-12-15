@@ -68,12 +68,14 @@ public final class FireRedMapCatalog {
         public final List<Link> links;
         private final long anchor;
         final long layoutRecord, gridStart, gridEnd, primaryTileset, secondaryTileset;
+        final long eventRoot, scriptRoot, connectionRoot;
         final Object catalogIdentity;
         final List<StaticWarp> staticWarps;
         final List<WarpCell> warpCells;
         final List<EventSpan> eventSpans;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
-                      boolean mapScripts, List<Link> links, long anchor, long layoutRecord, long gridStart,
+                      long eventRoot, long scriptRoot, long connectionRoot, List<Link> links,
+                      long anchor, long layoutRecord, long gridStart,
                       long primaryTileset, long secondaryTileset,
                       Object catalogIdentity, List<StaticWarp> staticWarps,
                       List<WarpCell> warpCells, List<EventSpan> eventSpans) {
@@ -81,7 +83,8 @@ public final class FireRedMapCatalog {
             this.layoutId = layoutId;
             this.objects = counts[0]; this.warps = counts[1];
             this.coordinateEvents = counts[2]; this.backgroundEvents = counts[3];
-            this.mapScripts = mapScripts; this.links = Collections.unmodifiableList(links);
+            this.eventRoot = eventRoot; this.scriptRoot = scriptRoot; this.connectionRoot = connectionRoot;
+            this.mapScripts = scriptRoot != 0; this.links = Collections.unmodifiableList(links);
             this.anchor = anchor;
             this.layoutRecord = layoutRecord;
             this.gridStart = gridStart;
@@ -252,7 +255,7 @@ public final class FireRedMapCatalog {
                 }
             }
         }
-        return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, scripts != 0,
+        return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, events, scripts, connection,
                 links, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, warpCells, eventSpans);
     }
 

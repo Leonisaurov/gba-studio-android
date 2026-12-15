@@ -416,6 +416,63 @@ public final class RomMapNavigation {
         return moveTo(overlap.map, null);
     }
 
+    /** Header slots only: equality does not resolve downstream calls, bytes, or execution. */
+    public enum HeaderSlot {
+        EVENTS("Descriptor de eventos"), SCRIPTS("Inicio de scripts de mapa"),
+        CONNECTIONS("Descriptor de conexiones");
+
+        public final String label;
+        HeaderSlot(String label) { this.label = label; }
+        private long address(FireRedMapCatalog.Entry e) {
+            switch (this) {
+                case EVENTS: return e.eventRoot;
+                case SCRIPTS: return e.scriptRoot;
+                case CONNECTIONS: return e.connectionRoot;
+                default: throw new AssertionError(this);
+            }
+        }
+    }
+
+    public static final class HeaderPeer {
+        public final FireRedMapCatalog.Entry map;
+        public final HeaderSlot source, target;
+        private final Object origin;
+
+        private HeaderPeer(FireRedMapCatalog.Entry map, HeaderSlot source, HeaderSlot target, Object origin) {
+            this.map = map; this.source = source; this.target = target; this.origin = origin;
+        }
+
+        public String label() {
+            return map.label() + "\n" + source.label + (source == target
+                ? " · misma dirección" : " → " + target.label + " · distinto tipo, misma dirección");
+        }
+    }
+
+    /** Report exact non-null targets of map-header pointers in the same catalog, not equal contents. */
+    public List<HeaderPeer> sharedHeaderTargets() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var result = new ArrayList<HeaderPeer>();
+        var slots = HeaderSlot.values();
+        for (var candidate : maps) {
+            if (candidate == current || candidate.catalogIdentity != current.catalogIdentity) continue;
+            for (var source : slots) {
+                long address = source.address(current);
+                if (address == 0) continue;
+                for (var target : slots)
+                    if (target.address(candidate) == address)
+                        result.add(new HeaderPeer(candidate, source, target, stamp));
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    public RomMapNavigation inspectHeaderPeer(HeaderPeer peer) {
+        if (peer == null || peer.origin != stamp)
+            throw new IllegalArgumentException("La referencia no pertenece a este mapa abierto");
+        return moveTo(peer.map, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {

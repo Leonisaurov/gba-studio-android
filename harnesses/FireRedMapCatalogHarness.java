@@ -109,6 +109,46 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_EVENT_STORAGE_EXACT_PARTIAL_ADJACENT_AND_FOREIGN_SNAPSHOT_OK");
     }
 
+    private static void sharedHeaders(File path)throws IOException{
+        var bytes=fixture();
+        bytes.putInt(TWO+8,pointer(0x2a2)); // Identical first byte at distinct root.
+        bytes.putInt(TWO+4,pointer(0x300)); // Same descriptor, not merely overlapping rows.
+        bytes.putInt(TWO+12,pointer(LINKS));
+        bytes.putInt(ONE+4,pointer(0x2c0)); // Distinct event descriptor, same rows.
+        bytes.put(0x2c0,(byte)1).putInt(0x2c4,pointer(0x380));
+        bytes.putInt(ZERO+12,pointer(0x2d0)); // Empty connection descriptor.
+        bytes.putInt(ONE+8,pointer(0x2d0)); // Cross-type alias to that same descriptor.
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(1),maps.get(0)),maps.get(0));
+        var peers=nav.sharedHeaderTargets();
+        check(peers.size()==2&&peers.get(0).map==maps.get(1)&&peers.get(1).map==maps.get(2),
+                "only exact non-null addresses in stable map order");
+        check(peers.get(0).source==RomMapNavigation.HeaderSlot.CONNECTIONS
+            &&peers.get(0).target==RomMapNavigation.HeaderSlot.SCRIPTS
+            &&peers.get(0).label().contains("distinto tipo"),"cross-type address disclosed without equivalence");
+        check(peers.get(1).source==RomMapNavigation.HeaderSlot.EVENTS
+            &&peers.get(1).target==RomMapNavigation.HeaderSlot.EVENTS
+            &&peers.get(1).label().contains("misma dirección"),"same-type descriptor");
+        var visited=nav.inspectHeaderPeer(peers.get(1));
+        check(visited.current==maps.get(2)&&visited.back().current==maps.get(0),
+                "descriptor inspection is reversible catalog navigation");
+        try{visited.inspectHeaderPeer(peers.get(1));throw new AssertionError("stale header link");}
+        catch(IllegalArgumentException expected){}
+        try{peers.clear();throw new AssertionError("mutable header report");}
+        catch(UnsupportedOperationException expected){}
+        var otherSnapshot=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),otherSnapshot.get(1),otherSnapshot.get(2)),maps.get(0))
+            .sharedHeaderTargets().isEmpty(),"unrelated snapshots never share pointer targets");
+        bytes.putInt(ONE+8,pointer(0x2a1));
+        var scripts=read(path,bytes);
+        var scriptPeers=RomMapNavigation.start(scripts,scripts.get(0)).sharedHeaderTargets();
+        check(scriptPeers.size()==2&&scriptPeers.get(0).source==RomMapNavigation.HeaderSlot.SCRIPTS
+            &&scriptPeers.get(0).target==RomMapNavigation.HeaderSlot.SCRIPTS,"explicit same script root");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read-only");
+        rejects(path,bytes.putInt(ONE+8,pointer(0x800)),"script root must be in-ROM");
+        System.out.println("STUDIO_HEADER_TARGET_SHARING_EXACT_CROSS_TYPE_SNAPSHOT_AND_NAVIGATION_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -872,6 +912,7 @@ public final class FireRedMapCatalogHarness {
             catalogFilters(p);
             tilesetReferences(p);
             eventStorage(p);
+            sharedHeaders(p);
             navigation(p);
             incomingConnections(p);
             connectionReferences(p);

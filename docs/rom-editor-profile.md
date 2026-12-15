@@ -53,6 +53,12 @@ apuntan al mismo conjunto de gráficos principal o secundario. Compartir
 un conjunto no significa compartir el diseño, verse igual ni estar
 conectados dentro del juego.
 
+**Referencias compartidas** abre otros mapas cuyas cabeceras apuntan a la
+misma dirección para el descriptor de eventos, el inicio de scripts o el
+descriptor de conexiones. Señala si coinciden desde campos de distinto tipo.
+No interpreta los scripts ni afirma que ambos mapas ejecuten los mismos eventos.
+Una dirección nula o dos contenidos iguales en direcciones distintas no aparecen.
+
 **Tablas de eventos compartidas** aparece si los registros de dos mapas
 ocupan parte de los mismos bytes. El informe distingue tramos completos
 de solapes parciales, e indica las filas implicadas en ambos mapas aunque

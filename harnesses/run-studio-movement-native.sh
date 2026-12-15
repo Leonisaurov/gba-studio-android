@@ -16,6 +16,7 @@ case "${1:-movement}" in
     script-remove) fixture=script-remove-native; stem=remove; mode=remove ;;
     script-spawn) fixture=script-spawn-native; stem=move; mode=spawn ;;
     script-setpos) fixture=script-setpos-native; stem=move; mode=movement ;;
+    script-move-target) fixture=script-move-target-native; stem=move-target; mode=script-move-target ;;
     script-move) fixture=script-move-native; stem=move; mode=movement ;;
     script-scene) fixture=script-scene-native; stem=jump; mode=manual-jump ;;
     script-give) fixture=script-give-native; stem=item; mode=item-quantity ;;
@@ -27,7 +28,7 @@ case "${1:-movement}" in
     script-comparator) fixture=script-comparator-native; stem=branch; mode=script-operand ;;
     script-button) fixture=script-button-native; stem=script-button; mode=event-key ;;
     button) fixture=event-key-native; stem=event-key; mode=event-key ;;
-    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|script-comparison|script-comparator|script-destination|script-conditional-target|script-spawn|script-remove|script-setpos|script-move|script-scene|script-give|script-toggle|script-flag|script-arithmetic-mode|script-button|button]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [movement|jump|menu|menu-resume|item|use|variable|script-comparison|script-comparator|script-destination|script-conditional-target|script-spawn|script-remove|script-setpos|script-move|script-move-target|script-scene|script-give|script-toggle|script-flag|script-arithmetic-mode|script-button|button]" >&2; exit 2 ;;
 esac
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 mkdir "$out/roms"

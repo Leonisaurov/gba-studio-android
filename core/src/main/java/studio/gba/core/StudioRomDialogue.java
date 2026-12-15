@@ -190,6 +190,7 @@ public final class StudioRomDialogue {
             return field==MUSIC_PLAYBACK?MusicPlayback.fromLabel(original):null;
         }
         public boolean movementTarget(){return !moveObjects.isEmpty();}
+        public boolean scriptMoveTarget(){return movementTarget()&&scriptOperand!=null&&scriptOperand.relativeMovement();}
         public boolean removalTarget(){return movementTarget()&&scriptOperand!=null&&scriptOperand.removalTarget();}
         public boolean sceneJump(){return jump!=null;}
         public boolean numeric(){return signedNumber()||tone!=null||item!=null;}
@@ -223,7 +224,7 @@ public final class StudioRomDialogue {
             if(removalTarget())return "Script · Paso "+instruction+" · Retirar decoración activa";
             if(spawnPosition())return "Script · Paso "+instruction+" · Aparición de la copia del objeto "+targetStep;
             if(absolutePosition())return "Script · Paso "+instruction+" · Fijar posición del objeto "+targetStep;
-            if(relativeMovement())return "Script · Paso "+instruction+" · Desplazar objeto "+targetStep;
+            if(relativeMovement())return "Script · Paso "+instruction+" · Desplazamiento relativo";
             if(sceneDestination())return "Script · Paso "+instruction+" · Destino de escena";
             if(item!=null)return "Script · Paso "+instruction+" · Entregar "+item;
             if(jumpDestination())return "Script · Paso "+instruction+" · "
@@ -538,8 +539,17 @@ public final class StudioRomDialogue {
                         }
                         if(operand.relativeMovement()){
                             int object=operand.targetStep();
-                            if(scriptMovable.stream().noneMatch(candidate->candidate.number()==object))break;
+                            var current=scriptMovable.stream().filter(candidate->candidate.number()==object)
+                                    .findFirst().orElse(null);
+                            if(current==null)break;
                             verified++;
+                            // The runtime resolves the latest active instance of this template.
+                            // Keep the target's role unchanged; the vector remains independent.
+                            var candidates=scriptMovable.stream()
+                                    .filter(candidate->candidate.kind()==current.kind()).toList();
+                            if(candidates.size()>1)operands.add(new Line(s,e,cursor+1,Integer.toString(object),
+                                    triggers[trigger],3,null,0,null,-1,null,null,null,null,0,null,false,
+                                    null,candidates,false,operand));
                             String delta=(int)rom[cursor+6]+","+(int)rom[cursor+7];
                             operands.add(new Line(s,e,cursor+6,delta,triggers[trigger],9,null,0,null,-1,
                                     null,null,new Movement(object,128,128),null,0,null,false,null,List.of(),false,operand));
@@ -1043,7 +1053,8 @@ public final class StudioRomDialogue {
             if(line.movementTarget()){
                 int selected=Integer.parseInt(current);
                 return "Escena "+(line.scene+1)+" · Evento "+(line.event+1)+" · "
-                        +(line.removalTarget()?line.scriptOperand.label():"Objeto del movimiento")+"\n"
+                        +(line.removalTarget()?line.scriptOperand.label():line.scriptMoveTarget()
+                        ?"Script · Paso "+line.scriptOperand.instruction()+" · Objeto que se mueve":"Objeto del movimiento")+"\n"
                         +line.moveObjects.stream().filter(object->object.number()==selected).findFirst().orElseThrow().label();
             }
             if(!line.choicePrompt())return current.equals(line.original)?line.label():line.label()+" → "+current;

@@ -1150,7 +1150,7 @@ public final class EditorActivity extends Activity {
                     +", Y 0–"+line.movement.maxY()+". "+(line.scriptOperand.spawnPosition()
                             ?"Se conserva el objeto original. Solo cambia dónde aparece la copia.":"El objeto no cambia."),14));
         else if(line.scriptOperand!=null&&line.scriptOperand.relativeMovement())
-            body.addView(text(line.scriptOperand.label()+" · Escribe X, Y de −128 a 127 píxeles por eje. El objeto no cambia.",14));
+            body.addView(text(line.scriptOperand.label()+" · Escribe X, Y de −128 a 127 píxeles por eje. Esta edición no modifica el objeto seleccionado.",14));
         else if(line.movement!=null)            body.addView(text("Desplazamiento X, Y (píxeles). Los negativos mueven a izquierda o arriba. El motor aplica sus límites de movimiento normales.",14));
         else if(line.tone!=null)
             body.addView(text(line.tone.min+"–"+line.tone.max+" "+line.tone.unit+". El activador y la condición se conservan."
@@ -1341,6 +1341,7 @@ public final class EditorActivity extends Activity {
                     throw new IOException("El destino del clon no coincide con un objeto único del mapa.");
                 var navigation=cloneArrival==null?sourceNavigation:cloneArrival.navigation;
                 var cloneLinks=navigation.cloneLinks(view);
+                var headerPeers=navigation.sharedHeaderTargets();
                 RomMapNavigation.Arrival landing=arrival==null?null:navigation.arrival(arrival,view);
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
@@ -1392,6 +1393,19 @@ public final class EditorActivity extends Activity {
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });
                         body.addView(sharedEvents);
+                    }
+                    if(!headerPeers.isEmpty()){
+                        Button sharedHeaders=new Button(this);
+                        sharedHeaders.setText("Referencias compartidas ("+headerPeers.size()+")");
+                        sharedHeaders.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=headerPeers.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Punteros de cabecera · Solo lectura")
+                                .setItems(labels,(picker,i)->showMapStructure(base,
+                                    navigation.inspectHeaderPeer(headerPeers.get(i)),mapDialog))
+                                .setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(sharedHeaders);
                     }
                     if(!cloneLinks.isEmpty()){
                         Button clones=new Button(this);

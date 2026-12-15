@@ -96,16 +96,16 @@ jobs:
         run: ./harnesses/run-harnesses.sh
 
       - name: Run ROM editor, compiled-patch and viewport harnesses
-        run: |
-          ./harnesses/run-fangame-harness.sh
-          ./harnesses/run-compiled-bps-harness.sh
-          ./harnesses/run-gba-code-inspector-harness.sh
-          ./harnesses/run-firered-map-harness.sh
-          ./harnesses/run-map-viewport-harness.sh
-          ./harnesses/run-firered-raster-harness.sh
-
+        run: bash ./harnesses/run-editor-safety-harnesses.sh
       - name: Run exported ROM in mGBA
         run: ./harnesses/run-mgba-rom-harness.sh
+
+      - name: Replay Studio editor patches in mGBA
+        run: |
+          MGBA_SRC="$PWD/app/src/main/cpp/mgba" \
+          MGBA_BUILD="$PWD/build/mgba-rom-harness/mgba-core" \
+          MGBA_LIB="$PWD/build/mgba-rom-harness/mgba-core/libmgba_core.a" \
+            bash ./harnesses/run-studio-rom-terrain-mgba.sh
 
       - name: Compile and run C project in mGBA
         run: ./harnesses/run-mgba-c-project-harness.sh
