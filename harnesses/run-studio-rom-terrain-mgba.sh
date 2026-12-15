@@ -79,6 +79,7 @@ done
 
 # Reuse the same stock core for movement, jumps, operands, and event triggers.
 mkdir "$w/action"
+java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/action" script-give-group
 for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23' 'script-native:script:script-operand:33' 'script-comparison-native:branch:script-operand:33' \
   'script-conditional-target-native:branch:script-operand:33' \
   'script-arithmetic-mode-native:branch:script-operand:33' \

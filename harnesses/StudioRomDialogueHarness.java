@@ -1564,6 +1564,50 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_RESIZE_SUFFIX_EXACT_BPS_AND_BUDGET_OK");
     }
 
+    private static void scriptGiveGroup(Path work)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Editar entregas juntas");
+        var grant=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"A","",
+                "add puntos 0\n".repeat(124)+"give POCION 2\ngive BOLSA 3");
+        grant.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        project.getStartScene().getEvents().add(grant);
+        var tight=Files.write(work.resolve("tight.gba"),new GbaRomExporter().exportProject(project));
+        var tightDialogues=StudioRomTerrain.open(tight.toFile()).inspectDialogues();
+        var tightRows=tightDialogues.lines().stream().filter(StudioRomDialogue.Line::scriptItemName).toList();
+        require(tightRows.size()==2,"group has two verified names");
+        int event=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
+        int code=event+18;
+        var grouped=tightDialogues.draft();
+        var amount=tightDialogues.lines().stream().filter(l->l.scriptOperand!=null&&l.scriptOperand.item()!=null).findFirst().orElseThrow();
+        grouped.add(grouped.plan(amount,"9"));
+        refuse(()->grouped.plan(tightRows.get(0),"POCIONES"),"the first edit alone cannot fit");
+        refuse(()->grouped.replaceGrantNames(tightRows.get(1),java.util.List.of("POCIONES","BOLSONES")),
+                "reject oversized grouped script");
+        require(grouped.count()==1&&grouped.text(tightRows.get(0)).equals("POCION"),"rejected group leaves draft unchanged");
+        grouped.replaceGrantNames(tightRows.get(1),java.util.List.of("POCIONES","PEZ"));
+        var groupedPatch=work.resolve("grouped.bps");var groupedRom=work.resolve("grouped.gba");
+        grouped.snapshot().export(groupedPatch.toFile());
+        BpsPatch.apply(tight.toFile(),groupedPatch.toFile(),groupedRom.toFile());
+        byte[] tightBytes=Files.readAllBytes(tight), groupExpected=tightBytes.clone();
+        int firstGive=code+124*8;
+        expectedGrantNames(groupExpected,event,firstGive,firstGive+16,"POCIONES","PEZ",true);
+        groupExpected[firstGive+6]=9;
+        require(Arrays.equals(groupExpected,Files.readAllBytes(groupedRom)),
+                "group BPS only changes exact suffix, two keys, and separately edited count");
+        grouped.replaceGrantNames(tightRows.get(0),java.util.List.of("POCION","BOLSA"));
+        require(grouped.count()==1&&grouped.text(amount).equals("9"),"restore original names together without touching amount");
+        grouped.undo();
+        require(grouped.count()==3&&grouped.text(tightRows.get(0)).equals("POCIONES")
+                &&grouped.text(tightRows.get(1)).equals("PEZ"),"undo whole restoration");
+        grouped.undo();
+        require(grouped.count()==1&&grouped.text(tightRows.get(0)).equals("POCION")
+                &&grouped.text(tightRows.get(1)).equals("BOLSA"),"undo both names in one step");
+        require(Arrays.equals(tightBytes,Files.readAllBytes(tight)),"group never modifies original ROM");
+        Files.delete(groupedPatch);Files.delete(groupedRom);
+        Files.delete(tight);
+        System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_GROUP_BUDGET_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
     private static void expectedGrantNames(byte[] expected,int event,int code,int suffix,String first,String second,boolean both){
         var words=java.nio.ByteBuffer.wrap(expected).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         java.util.Arrays.fill(expected,suffix,event+GbaRomExporter.EVENT_DATA_SIZE,(byte)0);
@@ -2037,6 +2081,8 @@ public final class StudioRomDialogueHarness {
         if(args.length==1)scriptMoveVector(Path.of(args[0]).resolve("script-move"),false);
         if(args.length>1&&args[1].equals("script-scene-native")){scriptSceneDestination(Path.of(args[0]),true);return;}
         if(args.length==1)scriptSceneDestination(Path.of(args[0]).resolve("script-scene"),false);
+        if(args.length>1&&args[1].equals("script-give-group")){scriptGiveGroup(Path.of(args[0]));return;}
+        if(args.length==1)scriptGiveGroup(Path.of(args[0]).resolve("grant-group"));
         if(args.length>1&&args[1].equals("script-give-resize-native")){scriptGiveResize(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("script-give-name-native")){scriptGiveName(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("script-give-native")){scriptGiveAmount(Path.of(args[0]),true);return;}

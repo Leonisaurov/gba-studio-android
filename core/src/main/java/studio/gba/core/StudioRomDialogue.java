@@ -1130,6 +1130,41 @@ public final class StudioRomDialogue {
             if(!lines.contains(line)||line.choice==null)return List.of();
             return lines.stream().filter(field->field.choice==line.choice).toList();
         }
+        public List<Line> grantNameFields(Line line){
+            if(!lines.contains(line)||!line.scriptItemName())return List.of();
+            var range=line.scriptOperand.itemNames();
+            return lines.stream().filter(field->field.scriptItemName()
+                    &&field.scriptOperand.itemNames().equals(range)).toList();
+        }
+        /** Replace a verified script's grant names as one budget check and undo step. */
+        public void replaceGrantNames(Line line,List<String> entered)throws IOException{
+            var fields=grantNameFields(line);
+            if(fields.isEmpty()||entered==null||entered.size()!=fields.size())
+                throw new IOException("Elige un script y conserva su número de entregas.");
+            var range=line.scriptOperand.itemNames();
+            int used=fields.size(), count=changes.size();
+            var next=new ArrayList<Edit>();
+            var prior=new ArrayList<Change>();
+            for(int i=0;i<fields.size();i++){
+                Line field=fields.get(i);
+                String raw=entered.get(i);
+                String value=text(field).equals(raw)?raw:normalizeText(raw,field.maxChars);
+                used+=value.length();
+                if(value.equals(text(field)))continue;
+                Edit before=changes.get(field);
+                Edit after=value.equals(field.original)?null:StudioRomDialogue.this.plan(field,value,field.maxChars);
+                prior.add(new Change(field,before));
+                next.add(after);
+                count+=(after==null?0:1)-(before==null?0:1);
+            }
+            if(used>range.end()-range.start())
+                throw new IOException("Los nombres del script superan juntos el espacio de las entregas.");
+            if(count>MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
+            if(prior.isEmpty())return;
+            remember(prior);
+            for(int i=0;i<prior.size();i++)put(prior.get(i).line,next.get(i));
+        }
+
         /** Rewrite all existing fields together, without depending on intermediate byte budgets. */
         public void replaceMenu(Line line,List<String> entered)throws IOException{
             var fields=menuFields(line);

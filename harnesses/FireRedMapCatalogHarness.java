@@ -739,6 +739,10 @@ public final class FireRedMapCatalogHarness {
         var sources=nav.cloneLinks(zero,decode(path,ZERO));
         check(sources.size()==1 && sources.get(0).target==two,"exact cross-map candidate identified");
         var link=sources.get(0);
+        var separate=read(path,bytes);
+        var mixed=RomMapNavigation.start(List.of(zero,one,separate.get(2)),zero);
+        check(mixed.cloneLinks(zero,decode(path,ZERO)).isEmpty(),
+                "identical numeric target in another catalog snapshot cannot issue a clone link");
         var arrival=nav.cloneTarget(link,two,decode(path,TWO));
         check(arrival!=null && arrival.cell.x==3 && arrival.cell.y==2
                 && arrival.navigation.current==two && arrival.navigation.back().current==zero,
@@ -803,6 +807,16 @@ public final class FireRedMapCatalogHarness {
         var from=RomMapNavigation.start(catalog,catalog.get(1));
         var source=decode(p,ONE);
         var opened=decode(p,TWO);
+        var separate=read(p,b);
+        var mixed=List.of(catalog.get(0),catalog.get(1),separate.get(2));
+        var foreignDeparture=RomMapNavigation.start(mixed,catalog.get(1));
+        var foreignArrival=RomMapNavigation.start(mixed,separate.get(2));
+        check(foreignDeparture.warps(catalog.get(1),source).size()==1,
+                "a numerically matching foreign target cannot issue a warp while same-map warp survives");
+        check(foreignDeparture.outgoingWarps(catalog.get(1),source).get(0).label().contains("otro catálogo"),
+                "the diagnostic shows why the foreign route is not offered");
+        check(foreignArrival.incomingReferences(separate.get(2),opened).isEmpty(),
+                "foreign source cannot supply matching incoming references");
         check(from.warps(catalog.get(2),opened).isEmpty(),"cannot issue a warp from another map");
         var reported=from.outgoingWarps(catalog.get(1),source);
         var statuses=reported.stream().map(row->row.status).toList();

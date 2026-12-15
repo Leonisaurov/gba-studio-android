@@ -144,3 +144,8 @@ esta dependencia no autoriza editarla ni implica una conexión en el juego.
 registrado tanto en el terreno o borde como en una tabla de objetos, accesos
 o eventos. Indica las celdas y filas afectadas. No ejecuta eventos ni habilita
 la edición de esos bytes, incluso si pertenecen al mapa que ya está abierto.
+
+Los accesos y referencias de objetos clonados requieren que el origen y el
+destino pertenezcan a la misma indexación. Un ID numérico idéntico de otro
+catálogo no confirma una ruta ni un acceso entrante. El visor indica cuando
+el destino de un acceso corresponde a otro catálogo, sin ofrecer navegación.

@@ -677,7 +677,7 @@ public final class RomMapNavigation {
     }
 
     public enum WarpStatus {
-        SOURCE_UNCONFIRMED, DYNAMIC, INVALID_RECORD, MAP_NOT_INDEXED, SLOT_NOT_INDEXED,
+        SOURCE_UNCONFIRMED, DYNAMIC, INVALID_RECORD, MAP_NOT_INDEXED, FOREIGN_CATALOG, SLOT_NOT_INDEXED,
         LANDING_OUTSIDE, LANDING_UNDEFINED, INDEXED
     }
 
@@ -706,6 +706,7 @@ public final class RomMapNavigation {
                 case DYNAMIC: return source + " · Destino dinámico; no se puede seguir en este visor";
                 case MAP_NOT_INDEXED: return source + " · Mapa " + overlay.destinationMapGroup + " · "
                         + overlay.destinationMapNumber + " fuera del catálogo";
+                case FOREIGN_CATALOG: return source + " · Mapa de destino en otro catálogo; no se puede seguir";
                 case SLOT_NOT_INDEXED: return source + " · Acceso #" + overlay.destinationWarpId
                         + " no registrado en el mapa " + overlay.destinationMapGroup + " · " + overlay.destinationMapNumber;
                 case LANDING_OUTSIDE:
@@ -743,6 +744,7 @@ public final class RomMapNavigation {
             else {
                 var target = catalog.get(id(group, map));
                 if (target == null) status = WarpStatus.MAP_NOT_INDEXED;
+                else if (target.catalogIdentity != current.catalogIdentity) status = WarpStatus.FOREIGN_CATALOG;
                 else if (slot >= target.warpCells.size()) status = WarpStatus.SLOT_NOT_INDEXED;
                 else {
                     landing = target.warpCells.get(slot);
@@ -840,7 +842,8 @@ public final class RomMapNavigation {
         if (landings.size() != current.warps) return List.of();
         List<IncomingReference> result = new ArrayList<>();
         for (var source : catalog.values()) for (var warp : source.staticWarps) {
-            if (warp.group != current.group || warp.map != current.map) continue;
+            if (source.catalogIdentity != current.catalogIdentity
+                    || warp.group != current.group || warp.map != current.map) continue;
             var sourceLocation = source.warpCells.get(warp.slot).location;
             if (source == current) {
                 var actual = landings.get(warp.slot);
@@ -929,7 +932,8 @@ public final class RomMapNavigation {
             if (tuple.mapGroup() < 0 || tuple.mapGroup() > 255
                     || tuple.mapNumber() < 0 || tuple.mapNumber() > 255 || tuple.localId() <= 0) continue;
             var target = catalog.get(id(tuple.mapGroup(), tuple.mapNumber()));
-            if (target != null && tuple.localId() <= target.objects)
+            if (target != null && target.catalogIdentity == current.catalogIdentity
+                    && tuple.localId() <= target.objects)
                 result.add(new CloneLink(stamp, target, row));
         }
         return List.copyOf(result);

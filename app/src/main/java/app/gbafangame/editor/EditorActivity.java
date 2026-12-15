@@ -880,34 +880,38 @@ public final class EditorActivity extends Activity {
         menu.show();
     }
 
-    private void editStudioMenu(StudioRomTerrain terrain,StudioRomDialogue source,
+    private void editStudioGroupedFields(StudioRomTerrain terrain,StudioRomDialogue source,
                                 StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
-        var fields=draft.menuFields(line);
+        boolean grantNames=line.scriptItemName();
+        var fields=grantNames?draft.grantNameFields(line):draft.menuFields(line);
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(16),dp(8),dp(16),dp(8));
-        body.addView(text("El encabezado y las opciones comparten espacio. Puedes cambiarlos juntos.",14));
+        body.addView(text(grantNames?"Los nombres de las entregas comparten espacio. Puedes cambiarlos juntos sin tocar sus cantidades."
+                :"El encabezado y las opciones comparten espacio. Puedes cambiarlos juntos.",14));
         var inputs=new ArrayList<EditText>();
         for(var field:fields){
-            String label=field.choicePrompt()?"Encabezado":"Opción "+field.optionNumber();
+            String label=grantNames?"Entrega · Paso "+field.scriptOperand.instruction():
+                    field.choicePrompt()?"Encabezado":"Opción "+field.optionNumber();
             body.addView(text(label,14));
             EditText input=new EditText(this);
             input.setSingleLine(true);
-            input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(field.choicePrompt()?52:51)});
+            input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(grantNames?field.maxChars:field.choicePrompt()?52:51)});
             input.setText(draft.text(field));input.setContentDescription(label);
             inputs.add(input);body.addView(input);
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        var editor=new AlertDialog.Builder(this).setTitle("Editar menú del juego").setView(scroll)
+        var editor=new AlertDialog.Builder(this).setTitle(grantNames?"Editar entregas del script":"Editar menú del juego").setView(scroll)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Aplicar al borrador",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
         editor.show();
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!terrainCurrent(terrain)||!editor.isShowing())return;
+            if(!terrainCurrent(terrain)||draft!=dialogueDraft||!editor.isShowing())return;
             var values=new ArrayList<String>();
             for(var input:inputs)values.add(input.getText().toString());
             try{
-                draft.replaceMenu(line,values);
+                if(grantNames)draft.replaceGrantNames(line,values);
+                else draft.replaceMenu(line,values);
                 editor.dismiss();showStudioDialogues(terrain,source,draft);
             }catch(IOException rejected){inputs.get(0).setError(rejected.getMessage());}
         });
@@ -1140,7 +1144,9 @@ public final class EditorActivity extends Activity {
         if(line.flagMode!=null){chooseStudioFlagMode(terrain,source,draft,line);return;}
         if(line.movementTarget()){chooseStudioMovementTarget(terrain,source,draft,line);return;}
         if(line.comparison()!=null){editStudioComparison(terrain,source,draft,line);return;}
-        if(line.choicePrompt()){editStudioMenu(terrain,source,draft,line);return;}
+        if(line.choicePrompt()||line.scriptItemName()&&draft.grantNameFields(line).size()>1){
+            editStudioGroupedFields(terrain,source,draft,line);return;
+        }
         if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
         if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}
         LinearLayout body=new LinearLayout(this);
