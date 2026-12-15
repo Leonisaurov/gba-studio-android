@@ -7,10 +7,16 @@ w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/classes" "$w/artifacts" "$w/dialogue" "$w/portals" "$w/menus"
 find core/src/main/java -name '*.java' >"$w/sources"
-java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java harnesses/StudioRomMenuNativeFixture.java
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java harnesses/StudioRomMenuNativeFixture.java harnesses/AssemblyWindowPatchHarness.java
 cp -R core/src/main/resources/. "$w/classes/"
 cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
   harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_LIB" -lm -lpthread -ldl -o "$w/mgba"
+# An imported ROM, not a Studio project: execute the changed instruction after replaying BPS.
+java -cp "$w/classes" AssemblyWindowPatchHarness "$w/artifacts" --native
+"$w/mgba" "$w/artifacts/asm-origin.gba" "$w/artifacts/asm-patched.gba" imported-asm
+negative=0
+"$w/mgba" "$w/artifacts/asm-origin.gba" "$w/artifacts/asm-origin.gba" imported-asm || negative=$?
+test "$negative" -eq 59
 # Keep only the current fixture family: authored BPS cases contain full ROMs.
 java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts"
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/replay.gba"
@@ -85,7 +91,7 @@ for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23
   'script-arithmetic-mode-native:branch:script-operand:33' \
   'script-move-target-native:move-target:script-move-target:22' 'script-setpos-target-native:absolute-target:script-setpos-target:22' 'script-spawn-template-native:absolute-target:script-spawn-template:22' 'script-comparator-native:branch:script-operand:33' \
   'script-destination-native:branch:script-operand:33' 'variable-mode-native:variable-mode:variable-mode:33' 'event-key-native:event-key:event-key:35' \
-  'item-native:item:item-quantity:28' 'use-native:use:item-use:31' 'script-give-name-native:grant:script-grant-name:54' 'script-give-resize-native:grant-resize:script-grant-resize:57'; do
+  'item-native:item:item-quantity:28' 'use-native:use:item-use:31' 'script-give-name-native:grant:script-grant-name:54' 'script-give-resize-native:grant-resize:script-grant-resize:57' 'script-give-form-native:grant-resize:script-grant-form:57'; do
   IFS=: read -r fixture stem mode mismatch <<<"$tuple"
   java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/action" "$fixture"
   base="$w/action/$stem-origin.gba"

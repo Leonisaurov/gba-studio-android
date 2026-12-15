@@ -1509,7 +1509,7 @@ public final class StudioRomDialogueHarness {
         System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_RETARGET_EXACT_BPS_AND_COMPOSITION_OK");
     }
 
-    private static void scriptGiveResize(Path work)throws Exception{
+    private static void scriptGiveResize(Path work,boolean editQuantities)throws Exception{
         Files.createDirectories(work);
         var project=GameProject.blank("Mover nombres de entrega");
         var scene=project.getStartScene();
@@ -1526,9 +1526,26 @@ public final class StudioRomDialogueHarness {
         require(rows.size()==2,"two names are editable");
         int event=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
         int code=event+18,suffix=code+16;
-        var draft=source.draft();draft.add(draft.plan(rows.get(0),"ORBE"));
+        var draft=source.draft();
+        if(editQuantities)draft.replaceGrants(rows.get(0),java.util.List.of("ORBE","BOLSA"),java.util.List.of("3","2"));
+        else draft.add(draft.plan(rows.get(0),"ORBE"));
         draft.snapshot().export(patch.toFile());BpsPatch.apply(base.toFile(),patch.toFile(),out.toFile());
         expectedGrantNames(exact,event,code,suffix,"ORBE","BOLSA",false);
+        if(editQuantities){
+            exact[code+6]=3;
+            exact[code+14]=2;
+            require(Arrays.equals(exact,Files.readAllBytes(out))&&Arrays.equals(original,Files.readAllBytes(base)),
+                    "combined form produces exact name and quantity bytes");
+            var amounts=draft.grantQuantityFields(rows.get(0));
+            require(draft.text(amounts.get(0)).equals("3")&&draft.text(amounts.get(1)).equals("2"),
+                    "both current quantities visible in form");
+            draft.undo();
+            require(draft.count()==0&&draft.text(rows.get(0)).equals("POCION")
+                    &&draft.text(amounts.get(0)).equals("2")&&draft.text(amounts.get(1)).equals("3"),
+                    "one undo restores name and both quantities");
+            System.out.println("STUDIO_AUTHORED_SCRIPT_GIVE_FORM_NAMES_AND_AMOUNTS_EXACT_BPS_OK");
+            return;
+        }
         require(Arrays.equals(exact,Files.readAllBytes(out))&&Arrays.equals(original,Files.readAllBytes(base)),
                 "shrink shifts only the valid names and updates only the edited key");
         var reread=StudioRomTerrain.open(out.toFile()).inspectDialogues();
@@ -1584,6 +1601,10 @@ public final class StudioRomDialogueHarness {
         refuse(()->grouped.replaceGrantNames(tightRows.get(1),java.util.List.of("POCIONES","BOLSONES")),
                 "reject oversized grouped script");
         require(grouped.count()==1&&grouped.text(tightRows.get(0)).equals("POCION"),"rejected group leaves draft unchanged");
+        refuse(()->grouped.replaceGrants(tightRows.get(0),java.util.List.of("POCIONES","PEZ"),java.util.List.of("4","0")),
+                "invalid later amount rejects complete name and amount transaction");
+        require(grouped.count()==1&&grouped.text(tightRows.get(0)).equals("POCION")&&grouped.text(amount).equals("9"),
+                "amount failure cannot partially write either name or quantity");
         grouped.replaceGrantNames(tightRows.get(1),java.util.List.of("POCIONES","PEZ"));
         var groupedPatch=work.resolve("grouped.bps");var groupedRom=work.resolve("grouped.gba");
         grouped.snapshot().export(groupedPatch.toFile());
@@ -2083,7 +2104,8 @@ public final class StudioRomDialogueHarness {
         if(args.length==1)scriptSceneDestination(Path.of(args[0]).resolve("script-scene"),false);
         if(args.length>1&&args[1].equals("script-give-group")){scriptGiveGroup(Path.of(args[0]));return;}
         if(args.length==1)scriptGiveGroup(Path.of(args[0]).resolve("grant-group"));
-        if(args.length>1&&args[1].equals("script-give-resize-native")){scriptGiveResize(Path.of(args[0]));return;}
+        if(args.length>1&&args[1].equals("script-give-form-native")){scriptGiveResize(Path.of(args[0]),true);return;}
+        if(args.length>1&&args[1].equals("script-give-resize-native")){scriptGiveResize(Path.of(args[0]),false);return;}
         if(args.length>1&&args[1].equals("script-give-name-native")){scriptGiveName(Path.of(args[0]));return;}
         if(args.length>1&&args[1].equals("script-give-native")){scriptGiveAmount(Path.of(args[0]),true);return;}
         if(args.length==1)scriptGiveAmount(Path.of(args[0]).resolve("script-give"),false);

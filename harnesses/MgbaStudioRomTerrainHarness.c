@@ -348,17 +348,18 @@ static int grantResizeText(const color_t* pixels,int x,const char* text){
     }
     return 1;
 }
-static int verifyGrantResize(const char* origin,const char* patched){
+static int verifyGrantResize(const char* origin,const char* patched,int editQuantities){
     if(!inventoryFrame(origin,one,0)||!inventoryFrame(patched,two,0)||memcmp(one,two,sizeof(one)))return 56;
     if(!inventoryFrame(origin,one,1)||!inventoryFrame(patched,two,1))return 56;
     const int left=14+4*9;
     if(!grantResizeText(one,left,"POCION X2  BOLSA X3")
-            ||!grantResizeText(two,left,"ORBE X2  BOLSA X3  "))return 57;
+            ||!grantResizeText(two,left,editQuantities?"ORBE X3  BOLSA X2  ":"ORBE X2  BOLSA X3  "))return 57;
     for(int y=0;y<H;y++)for(int x=0;x<W;x++){
         if(x>=left&&x<left+4*19&&y>=120&&y<125)continue;
         if(one[y*W+x]!=two[y*W+x])return 58;
     }
-    puts("STUDIO_AUTHORED_SCRIPT_GIVE_NATIVE_RESIZED_SUFFIX_AND_SIBLING_OK");
+    puts(editQuantities?"STUDIO_AUTHORED_SCRIPT_GIVE_NATIVE_FORM_NAMES_AND_AMOUNTS_OK":
+        "STUDIO_AUTHORED_SCRIPT_GIVE_NATIVE_RESIZED_SUFFIX_AND_SIBLING_OK");
     return 0;
 }
 static int useItemVariant(const char* path,color_t* pixels,int patched){
@@ -490,6 +491,13 @@ static int verifyMoveTarget(const char* origin,const char* patched){
     return 0;
 }
 int main(int argc,char**argv){
+    if(argc==4&&!strcmp(argv[3],"imported-asm")){
+        if(!render(argv[1],one,0,NULL)||!render(argv[2],two,0,NULL))return 58;
+        const color_t red=mColorFrom555(31u)&0xffffff;
+        for(int i=0;i<W*H;i++)if((one[i]&0xffffff)!=red||(two[i]&0xffffff)!=0)return 59;
+        puts("STUDIO_IMPORTED_ASM_NATIVE_BACKDROP_CHANGED_BY_REAPPLIED_BPS_OK");
+        return 0;
+    }
     if(argc==4&&!strcmp(argv[3],"classic-battle"))return verifyClassicBattle(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"move-target"))return verifyMoveTarget(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"flag")){
@@ -513,7 +521,8 @@ int main(int argc,char**argv){
     }
     if(argc==4&&!strcmp(argv[3],"variable-mode"))return verifyVariableMode(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-use"))return verifyUseItemEffect(argv[1],argv[2]);
-    if(argc==4&&!strcmp(argv[3],"script-grant-resize"))return verifyGrantResize(argv[1],argv[2]);
+    if(argc==4&&!strcmp(argv[3],"script-grant-resize"))return verifyGrantResize(argv[1],argv[2],0);
+    if(argc==4&&!strcmp(argv[3],"script-grant-form"))return verifyGrantResize(argv[1],argv[2],1);
     if(argc==4&&!strcmp(argv[3],"script-grant-name"))return verifyScriptGrantName(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-quantity"))return verifyItemQuantity(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"whole-menu"))return verifyWholeMenu(argv[1],argv[2],0);

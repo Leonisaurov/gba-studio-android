@@ -12,3 +12,8 @@ for mode in ARM THUMB BOUND; do
     cmp "$w/$mode.expected" "$w/$mode.bin"
 done
 printf '%s\n' STUDIO_IMPORTED_ASSEMBLY_EXACT_ROUNDTRIP_PROVENANCE_AND_BOUNDARY_OK
+java -m jdk.compiler/com.sun.tools.javac.Main -cp "$w" -d "$w" \
+    core/src/main/java/studio/gba/core/RomBaseIdentity.java \
+    core/src/main/java/app/gbafangame/editor/{AssemblyWindowPatch,BpsPatch,CompiledBpsExport}.java \
+    harnesses/AssemblyWindowPatchHarness.java
+java -cp "$w" AssemblyWindowPatchHarness "$w"

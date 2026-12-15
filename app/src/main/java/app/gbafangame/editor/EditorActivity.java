@@ -41,7 +41,7 @@ import java.util.concurrent.Executors;
 
 public final class EditorActivity extends Activity {
     public static final String EXTRA_DIALOGUE_SAMPLE="studio.gba.editor.DIALOGUE_SAMPLE";
-    private static final int OPEN=10, SAVE=11, SAVE_LAB_SAMPLE=12, SAVE_CODE=13;
+    private static final int OPEN=10, SAVE=11, SAVE_LAB_SAMPLE=12, SAVE_CODE=13, OPEN_ASM=14, SAVE_ASM_PATCH=15;
     private byte[] pendingLabSample;
     private boolean sampleExportBusy;
     private boolean terrainArchive;
@@ -50,7 +50,7 @@ public final class EditorActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private File original, pendingPatch;
     private String pendingPatchName;
-    private Uri selectedRom;
+    private Uri selectedRom, pendingAsmInput;
     private List<FangameEditor.Species> species=Collections.emptyList();
     private TextView status;
     private Spinner chooser;
@@ -150,14 +150,14 @@ public final class EditorActivity extends Activity {
     }
     private void select(String action,int request){
         Intent intent=new Intent(action).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);
-        if(request==OPEN) intent.setType("*/*");
+        if(request==OPEN||request==OPEN_ASM) intent.setType("*/*");
         else {
             if(request==SAVE_CODE)intent.setType("text/plain");
             intent.putExtra(Intent.EXTRA_TITLE,pendingPatchName);
         }
         try{startActivityForResult(intent,request);}
         catch(android.content.ActivityNotFoundException unavailable){
-            drop(pendingPatch); pendingPatch=null; controls(false); status.setText("No hay un selector de archivos disponible.");
+            drop(pendingPatch); pendingPatch=null; pendingAsmInput=null; controls(false); status.setText("No hay un selector de archivos disponible.");
         }
     }
     private void showTerrainSample(){
@@ -243,12 +243,18 @@ public final class EditorActivity extends Activity {
         Uri uri=data==null?null:data.getData();
         if(request==SAVE_LAB_SAMPLE){finishLabSample(outcome,uri);return;}
         if(request==OPEN && outcome==RESULT_OK && uri!=null && !busy){openRom(uri);return;}
-        if((request!=SAVE&&request!=SAVE_CODE)||pendingPatch==null)return;
+        if(request==OPEN_ASM){
+            if(outcome==RESULT_OK&&uri!=null&&!busy&&original!=null)reviewAssembly(uri);
+            return;
+        }
+        if((request!=SAVE&&request!=SAVE_CODE&&request!=SAVE_ASM_PATCH)||pendingPatch==null)return;
         boolean assembly=request==SAVE_CODE;
         File file=pendingPatch; pendingPatch=null;
+        Uri asmInput=request==SAVE_ASM_PATCH?pendingAsmInput:null;
+        pendingAsmInput=null;
         if(outcome!=RESULT_OK || uri==null){drop(file);controls(false);return;}
-        if(sameDocument(selectedRom,uri)){
-            drop(file);controls(false);status.setText("El destino no puede ser la ROM original.");return;
+        if(sameDocument(selectedRom,uri)||(asmInput!=null&&sameDocument(asmInput,uri))){
+            drop(file);controls(false);status.setText("El destino no puede sobrescribir la ROM ni el ASM original.");return;
         }
         status.setText(assembly?"Guardando la ventana ASM…":"Guardando el parche…");
         worker.execute(()->{
@@ -888,11 +894,14 @@ public final class EditorActivity extends Activity {
                                 StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         boolean grantNames=line.scriptItemName();
         var fields=grantNames?draft.grantNameFields(line):draft.menuFields(line);
+        var amounts=grantNames?draft.grantQuantityFields(line):java.util.List.<StudioRomDialogue.Line>of();
+        if(grantNames&&amounts.size()!=fields.size())return;
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(16),dp(8),dp(16),dp(8));
-        body.addView(text(grantNames?"Los nombres de las entregas comparten espacio. Puedes cambiarlos juntos sin tocar sus cantidades."
+        body.addView(text(grantNames?"Cambia los objetos y cantidades juntos. Los nombres comparten espacio; se conservan el orden y los disparadores."
                 :"El encabezado y las opciones comparten espacio. Puedes cambiarlos juntos.",14));
         var inputs=new ArrayList<EditText>();
+        var amountInputs=new ArrayList<EditText>();
         for(var field:fields){
             String label=grantNames?"Entrega · Paso "+field.scriptOperand.instruction():
                     field.choicePrompt()?"Encabezado":"Opción "+field.optionNumber();
@@ -902,6 +911,15 @@ public final class EditorActivity extends Activity {
             input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(grantNames?field.maxChars:field.choicePrompt()?52:51)});
             input.setText(draft.text(field));input.setContentDescription(label);
             inputs.add(input);body.addView(input);
+            if(grantNames){
+                body.addView(text("Cantidad (1–32767)",14));
+                EditText amount=new EditText(this);
+                amount.setSingleLine(true);amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+                amount.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
+                amount.setText(draft.text(amounts.get(amountInputs.size())));
+                amount.setContentDescription("Cantidad · "+label);
+                amountInputs.add(amount);body.addView(amount);
+            }
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         var editor=new AlertDialog.Builder(this).setTitle(grantNames?"Editar entregas del script":"Editar menú del juego").setView(scroll)
@@ -914,8 +932,11 @@ public final class EditorActivity extends Activity {
             var values=new ArrayList<String>();
             for(var input:inputs)values.add(input.getText().toString());
             try{
-                if(grantNames)draft.replaceGrantNames(line,values);
-                else draft.replaceMenu(line,values);
+                if(grantNames){
+                    var counts=new ArrayList<String>();
+                    for(var input:amountInputs)counts.add(input.getText().toString());
+                    draft.replaceGrants(line,values,counts);
+                }else draft.replaceMenu(line,values);
                 editor.dismiss();showStudioDialogues(terrain,source,draft);
             }catch(IOException rejected){inputs.get(0).setError(rejected.getMessage());}
         });
@@ -1148,7 +1169,7 @@ public final class EditorActivity extends Activity {
         if(line.flagMode!=null){chooseStudioFlagMode(terrain,source,draft,line);return;}
         if(line.movementTarget()){chooseStudioMovementTarget(terrain,source,draft,line);return;}
         if(line.comparison()!=null){editStudioComparison(terrain,source,draft,line);return;}
-        if(line.choicePrompt()||line.scriptItemName()&&draft.grantNameFields(line).size()>1){
+        if(line.choicePrompt()||line.scriptItemName()){
             editStudioGroupedFields(terrain,source,draft,line);return;
         }
         if(line.sceneJump()){chooseStudioDialogueScene(terrain,source,draft,line);return;}
@@ -2244,6 +2265,31 @@ public final class EditorActivity extends Activity {
         });
     }
 
+    private void reviewAssembly(Uri input){
+        File base=original;
+        controls(true);status.setText("Comprobando la ventana contra tu ROM…");
+        worker.execute(()->{
+            try(InputStream stream=getContentResolver().openInputStream(input)){
+                if(stream==null)throw new IOException("No se abrió el archivo ASM");
+                var draft=AssemblyWindowPatch.inspect(base,stream);
+                runOnUiThread(()->{
+                    if(closed||original!=base)return;
+                    controls(false);status.setText("Ventana ASM verificada.");
+                    new AlertDialog.Builder(this).setTitle("Revisar cambios de bytes")
+                        .setMessage(draft.review()+"La edición puede cambiar el comportamiento del juego. El BPS no sobrescribe la ROM.")
+                        .setNegativeButton("Cancelar",null).setPositiveButton("Exportar BPS",(dialog,index)->{
+                            if(closed||busy||original!=base)return;
+                            pendingAsmInput=input;
+                            stageDocument("ventana-asm.bps",SAVE_ASM_PATCH,target->draft.export(base,target));
+                        }).show();
+                });
+            }catch(IOException|IllegalArgumentException|SecurityException problem){
+                String message=error("No se pudo importar la ventana ASM",problem);
+                runOnUiThread(()->{if(!closed){controls(false);status.setText(message);}});
+            }
+        });
+    }
+
     private void showCode(){
         File base=original;
         if(base==null||busy)return;
@@ -2262,9 +2308,16 @@ public final class EditorActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         TextView listing=text("",13); listing.setTypeface(Typeface.MONOSPACE); listing.setTextIsSelectable(true);
         scroll.addView(listing); section.addView(scroll,new LinearLayout.LayoutParams(-1,dp(236)));
+        Button importAsm=new Button(this);importAsm.setText("Importar ASM editado");
+        section.addView(importAsm);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Código de la ROM")
                 .setView(section).setNegativeButton("Cerrar",null)
                 .setNeutralButton("Exportar ASM",null).setPositiveButton("Ir",null).create();
+        importAsm.setOnClickListener(v->{
+            if(busy||original!=base)return;
+            dialog.dismiss();
+            select(Intent.ACTION_OPEN_DOCUMENT,OPEN_ASM);
+        });
         Runnable load=()->{
             final int pc;
             try{
@@ -2352,7 +2405,7 @@ public final class EditorActivity extends Activity {
                 });
             }catch(IOException|IllegalArgumentException problem){
                 String message=error(assembly?"No se pudo preparar la ventana ASM":"No se pudo crear el parche",problem);
-                runOnUiThread(()->{if(!closed){status.setText(message);controls(false);}});
+                runOnUiThread(()->{if(!closed){pendingAsmInput=null;status.setText(message);controls(false);}});
             }finally{drop(staged);}
         });
     }

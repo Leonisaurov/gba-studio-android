@@ -164,3 +164,19 @@ No compartas el archivo si no tienes permiso para redistribuir esos bytes.
 El arnés `bash harnesses/run-gba-code-assembly-harness.sh` usa un cartucho
 sintético y comprueba que GNU `as` y `objcopy` recuperan exactamente las
 ventanas ARM y Thumb de `.rodata.studio_rom`, incluidas filas opacas.
+
+### Revisar y aplicar una edición de bytes como BPS
+
+En la ventana exportada, cambia solo literales hexadecimales de las líneas
+`.byte` sin añadir ni quitar valores. En **Código de la ROM → Importar ASM
+editado**, Studio compara el SHA-256 exacto, regenera la ventana original,
+rechaza cambios al resto del archivo y muestra los bytes anteriores y
+propuestos. Solo se permiten hasta 16 bytes modificados fuera de la cabecera;
+las filas desconocidas o truncadas no se pueden editar. Antes de guardar,
+Studio también rechaza cambios a los límites de instrucciones o que produzcan
+una instrucción desconocida. No ejecuta directivas externas ni un ensamblador.
+
+Al confirmar, el BPS se genera y se reaplica sobre copias privadas para
+verificar los bytes. La ROM y el ASM se conservan. Que una instrucción
+se pueda leer no prueba que sea válida para ese juego, ni que ese tramo se
+ejecute; el parche no es una traducción ni recupera el código fuente.
