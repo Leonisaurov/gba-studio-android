@@ -288,7 +288,7 @@ static int variableModeVariant(const char* path,color_t* pixels,int patched){
     color_t initial=pixels[0];
     menuKey(c,1u<<2); // Initial state is 8; neither outcome should be selected.
     int ok=pixels[0]==initial;
-    menuKey(c,1u<<1); // One B action: assignment yields -3, addition yields 8 - 5 = 3.
+    menuKey(c,1u<<1); // One B action: either fixed variable event or arithmetic script leads to -3 versus +3.
     menuKey(c,1u<<2);
     color_t expected=mColorFrom555(patched?(31u<<5):31u)&0xffffff;
     ok=ok&&waitForMenuDestination(c,pixels,expected)>=0;
@@ -395,6 +395,12 @@ int main(int argc,char**argv){
         return result;
     }
     if(argc==4&&!strcmp(argv[3],"event-key"))return verifyEventButton(argv[1],argv[2]);
+    if(argc==4&&!strcmp(argv[3],"script-operand")){
+        int result=variableModeVariant(argv[1],one,0);
+        if(!result)result=variableModeVariant(argv[2],two,1);
+        if(!result)puts("STUDIO_AUTHORED_SCRIPT_OPERAND_NATIVE_SIGNED_BRANCH_OK");
+        return result;
+    }
     if(argc==4&&!strcmp(argv[3],"variable-mode"))return verifyVariableMode(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-use"))return verifyUseItemEffect(argv[1],argv[2]);
     if(argc==4&&!strcmp(argv[3],"item-quantity"))return verifyItemQuantity(argv[1],argv[2]);

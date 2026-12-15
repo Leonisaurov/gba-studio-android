@@ -1063,6 +1063,8 @@ public final class EditorActivity extends Activity {
             body.addView(text(line.tone.min+"–"+line.tone.max+" "+line.tone.unit+". El activador y la condición se conservan."
                     +(line.tone.sample()?" La forma de onda no cambia.":"")
                     +(line.tone.frequency()?" La vista previa muestra la frecuencia nominal codificada.":""),14));
+        else if(line.scriptOperand!=null)
+            body.addView(text(line.scriptOperand.label()+" · Entero de −32768 a 32767. Se conservan la operación, la variable y el disparador.",14));
         else if(line.classicBattle)
             body.addView(text("Vida rival (1–99), ataque propio (1–30), ataque rival (1–99). Escribe los tres separados por comas.",14));
         else if(line.itemEffect)
@@ -1079,7 +1081,7 @@ public final class EditorActivity extends Activity {
         if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null||line.item!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         input.setText(draft.text(line));input.setContentDescription(line.musicLimit>0?"Secuencia musical":line.movement!=null?"Desplazamiento X, Y":line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Desplazamiento del objeto":line.tone!=null?line.tone.label:line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Editar secuencia musical":line.movement!=null?"Desplazamiento del objeto":line.tone!=null?line.tone.label:line.scriptOperand!=null?"Operando de script":line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
@@ -1348,6 +1350,40 @@ public final class EditorActivity extends Activity {
                             .setMessage(profile.summary()).setPositiveButton("Volver al mapa",null).show();
                     });
                     body.addView(terrainProfile);
+                    if(view.entry.objects>0){
+                        Button graphicsReferences=new Button(this);
+                        graphicsReferences.setText("IDs gráficos de objetos");
+                        graphicsReferences.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            var captured=selection.complete()?selection.preview():null;
+                            var refs=studio.gba.core.RomMapObjectGraphics.read(view.structure,captured);
+                            var report=new AlertDialog.Builder(this)
+                                .setTitle((captured==null?"Objetos del mapa":"Objetos del área")+" · Solo lectura")
+                                .setNegativeButton("Volver al mapa",null);
+                            if(refs.graphics.isEmpty())report.setMessage(refs.summary());
+                            else report.setNeutralButton("Alcance",(d,i)->{
+                                if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                new AlertDialog.Builder(this).setTitle("Alcance del informe")
+                                    .setMessage(refs.summary()).setPositiveButton("Volver al mapa",null).show();
+                            }).setItems(refs.graphics.stream().map(g->g.label()).toArray(String[]::new),(d,i)->{
+                                if(closed||busy||base!=original||!mapDialog.isShowing()
+                                        ||(captured!=null&&selection.preview()!=captured))return;
+                                var graphic=refs.graphics.get(i);
+                                new AlertDialog.Builder(this).setTitle(graphic.label()+" · Solo lectura")
+                                    .setItems(graphic.occurrences.stream().map(o->o.label()).toArray(String[]::new),(list,pos)->{
+                                        if(closed||busy||base!=original||!mapDialog.isShowing()
+                                                ||(captured!=null&&selection.preview()!=captured))return;
+                                        var occurrence=graphic.occurrences.get(pos);
+                                        if(canvas.outlineRomCell(occurrence.x,occurrence.y)){
+                                            detail.setText(graphic.label()+"\n"+occurrence.label());
+                                            area.smoothScrollTo(0,0);
+                                        }
+                                    }).setNegativeButton("Volver al mapa",null).show();
+                            });
+                            report.show();
+                        });
+                        body.addView(graphicsReferences);
+                    }
                     body.addView(areaEvents);
                     body.addView(areaTerrain);
                     body.addView(areaIncoming);

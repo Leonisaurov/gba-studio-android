@@ -79,7 +79,7 @@ done
 
 # Reuse the same stock core for changed B-event movement and direct scene jumps.
 mkdir "$w/action"
-for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23'; do
+for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23' 'script-native:script:script-operand:33'; do
   IFS=: read -r fixture stem mode mismatch <<<"$tuple"
   java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/action" "$fixture"
   base="$w/action/$stem-origin.gba"

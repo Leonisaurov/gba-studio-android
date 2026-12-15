@@ -875,7 +875,9 @@ static void playSample(struct RuntimeState* state, unsigned frequencyRegister, u
     }
     unsigned lengthUnits = durationFrames * 4u;
     if (lengthUnits > 64u) lengthUnits = 64u;
-    REG_SOUND3CNT_L = 0x0080u;
+    // CPU writes the bank not selected for playback. The upload above
+    // selected bank 0, so start the 32-sample wave from the filled bank 1.
+    REG_SOUND3CNT_L = 0x00C0u;
     REG_SOUND3CNT_H = (uint16_t) (0x2000u | (256u - lengthUnits));
     REG_SOUND3CNT_X = (uint16_t) (0xC000u | (frequencyRegister & 0x07FFu));
 }

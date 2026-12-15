@@ -644,6 +644,48 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_IMPORTED_TERRAIN_PROFILES_EXACT_FLAGS_AREA_UNDEFINED_AND_READ_ONLY_OK");
     }
 
+    private static void writeObject(ByteBuffer b, int row, int id, int graphics, int type, int x, int y) {
+        int p = 0x650 + row * 24;
+        b.put(p,(byte)id).put(p+1,(byte)graphics).put(p+2,(byte)type)
+            .putShort(p+4,(short)x).putShort(p+6,(short)y);
+    }
+
+    private static void objectGraphics(File path) throws IOException {
+        var cart=fixture().put(0x300,(byte)7).putInt(0x304,pointer(0x650));
+        cart.putShort(0x500+2*(2*12+1),(short)0x03ff);
+        writeObject(cart,0,6,255,0,0,0);
+        writeObject(cart,1,4,3,0,1,1);
+        writeObject(cart,2,8,3,0,1,1); // stack retains both exact source records
+        writeObject(cart,3,5,3,0,-1,0);
+        writeObject(cart,4,9,71,0,1,2); // undefined terrain
+        writeObject(cart,5,7,71,1,1,0); // other kinds may use different template fields
+        writeObject(cart,6,11,7,0,4,4);
+        read(path,cart);
+        var original=Files.readAllBytes(path.toPath());
+        var map=decode(path,ZERO);
+        var all=RomMapObjectGraphics.read(map,null);
+        check(all.total==7&&all.outside==1&&all.undefined==1&&all.unsupported==1&&all.disagrees==0,
+            "out-of-map, undefined and unsupported rows remain independent");
+        check(all.graphics.stream().map(g->g.id).toList().equals(List.of(3,7,255)),
+            "groups retain the exact unsigned graphics ID and do not infer a sprite name");
+        var picks=all.graphics.get(0).occurrences;
+        check(picks.size()==2&&picks.get(0).slot==1&&picks.get(0).localId==4
+            &&picks.get(1).slot==2&&picks.get(1).localId==8&&picks.get(1).x==1&&picks.get(1).y==1,
+            "exact object slot, local identity and coordinates for a stack");
+        var area=RomMapObjectGraphics.read(map,TileRectangle.inside(12,9,1,2,1,0));
+        check(area.total==4&&area.outside==0&&area.undefined==1&&area.unsupported==1
+            &&area.graphics.size()==1&&area.graphics.get(0).occurrences.size()==2,
+            "area limits rows without renumbering their original slots");
+        var empty=RomMapObjectGraphics.read(map,TileRectangle.inside(12,9,11,8,11,8));
+        check(empty.total==0&&empty.graphics.isEmpty(),"point with no object gives an empty report");
+        try{picks.clear();throw new AssertionError("mutable occurrences");}catch(UnsupportedOperationException expected){}
+        try{RomMapObjectGraphics.read(map,TileRectangle.inside(14,9,12,0,13,2));
+            throw new AssertionError("out of bounds report");}catch(IndexOutOfBoundsException expected){}
+        check(all.summary().contains("no identifican una imagen")&&java.util.Arrays.equals(original,Files.readAllBytes(path.toPath())),
+            "inspection has no sprite-image claim or write effects");
+        System.out.println("STUDIO_IMPORTED_OBJECT_GRAPHICS_IDS_AREA_STACKS_RAW_AND_READ_ONLY_OK");
+    }
+
     private static void synthetic() throws IOException{
         File p=File.createTempFile("studio-map-catalog-test",".gba");
         try{
@@ -676,6 +718,7 @@ public final class FireRedMapCatalogHarness {
             layoutAliases(p);
             warpNavigation(p);
             terrainProfiles(p);
+            objectGraphics(p);
         }finally{Files.delete(p.toPath());}
     }
     private static void exact(File rom)throws IOException{

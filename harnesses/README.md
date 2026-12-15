@@ -27,3 +27,13 @@ También puedes tocar casillas de la cuadrícula para marcarlas o desmarcarlas.
 La simulación comprueba la selección completa junto con lo que ya estaba en
 el borrador. Las casillas protegidas y los cortes de ruta se rechazan sin
 cambiar el borrador; **Deshacer simulación** revierte un grupo aceptado.
+
+## Muestras de onda modificadas con BPS
+
+`run-studio-sample-pcm.sh` genera una ROM propia y un BPS para cambiar
+la frecuencia y la duración de una muestra sin tocar la onda ni el
+botón. Compila primero el motor con `tools/build-gba-engine.sh`.
+Con `MGBA_SRC` y `MGBA_BUILD` de mGBA 0.10.5 fijado, el arnés
+comprueba PCM del canal 3, cambio de flancos y duración, silencio
+del botón alternativo y rechazo de la comparación base contra base.
+No usa una ROM externa.

@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <mgba/core/core.h>
 #include <mgba/core/blip_buf.h>
 #include <mgba/gba/core.h>
@@ -153,7 +154,57 @@ static int verifyScorePatch(const char* base,const char* patched){
     return 0;
 }
 
+
+struct Sample { int activeFrames, audibleFrames, edges, other, maxRange; };
+static struct Sample measureSample(const char* path,uint16_t input){
+    struct Sample out={0};
+    struct mCore* core=openCore(path);
+    if(!core)return out;
+    struct blip_t* left=core->getAudioChannel(core,0);
+    struct blip_t* right=core->getAudioChannel(core,1);
+    short pcm[2048], scratch[2048];
+    int above=0;
+    for(int f=-50;f<28;f++){
+        core->setKeys(core,f==0?input:0);
+        core->runFrame(core);
+        int available=blip_samples_avail(left);
+        if(available>2048)available=2048;
+        int n=blip_read_samples(left,pcm,available,0);
+        blip_read_samples(right,scratch,n,0);
+        if(f<0)continue;
+        uint16_t status=core->busRead16(core,SOUNDCNT_X);
+        if(status&4u)out.activeFrames++;
+        out.other|=status&11u;
+        int lo=32767,hi=-32768;
+        for(int i=0;i<n;i++){if(pcm[i]<lo)lo=pcm[i];if(pcm[i]>hi)hi=pcm[i];}
+        if(n>0&&hi-lo>out.maxRange)out.maxRange=hi-lo;
+        if(n<1||hi-lo<8)continue;
+        out.audibleFrames++;
+        if(f<1||f>2)continue;
+        const int mid=(hi+lo)/2,margin=(hi-lo)/5;
+        for(int i=0;i<n;i++){
+            if(pcm[i]>=mid+margin&&!above){above=1;out.edges++;}
+            else if(pcm[i]<=mid-margin)above=0;
+        }
+    }
+    closeCore(core);
+    return out;
+}
+static int verifySamplePatch(const char* base,const char* patched){
+    struct Sample a=measureSample(base,1u),b=measureSample(patched,1u),wrong=measureSample(patched,1u<<1);
+    printf("Muestra PCM: canal %d -> %d cuadros, audible %d -> %d, flancos %d -> %d, botón B %d/%d; amplitud %d/%d\n",
+            a.activeFrames,b.activeFrames,a.audibleFrames,b.audibleFrames,a.edges,b.edges,
+            wrong.activeFrames,wrong.audibleFrames,a.maxRange,b.maxRange);
+    if(a.other||b.other||wrong.other||wrong.activeFrames||wrong.audibleFrames||
+       a.activeFrames<6||a.activeFrames>9||b.activeFrames-a.activeFrames<5||b.activeFrames-a.activeFrames>8||
+       a.audibleFrames<6||b.audibleFrames<a.audibleFrames+5||
+       a.edges<5||b.edges*10<a.edges*17||b.edges*10>a.edges*23)return 1;
+    puts("STUDIO_AUTHORED_SAMPLE_BPS_NATIVE_PCM_RATE_DURATION_BUTTON_OK");
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if(argc==4&&!strcmp(argv[1],"--sample-bps"))return verifySamplePatch(argv[2],argv[3]);
     if(argc==3)return verifyScorePatch(argv[1],argv[2]);
     if (argc != 2) {
         fprintf(stderr, "Uso: MgbaAudioHarness audio.gba\n");

@@ -985,7 +985,68 @@ public final class StudioRomDialogueHarness {
         Files.delete(base);Files.delete(patch);Files.delete(output);
         System.out.println("STUDIO_AUTHORED_SAMPLE_RATE_DURATION_EXACT_BPS_WAVEFORM_AND_GUARDS_OK");
     }
+    private static void scriptOperands(Path work,boolean nativeWitness)throws Exception{
+        Files.createDirectories(work);
+        var project=GameProject.blank("Operandos propios");
+        var scene=project.getStartScene();
+        scene.getEvents().add(new GameEvent(null,GameEvent.Trigger.ON_START,GameEvent.Action.SET_VARIABLE,"","0","","llave"));
+        var script=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"B","",
+                "set estado 8\nadd estado -11\nsub estado 0\nmul estado 1\ndiv estado 1");
+        script.setCondition(GameEvent.Condition.VARIABLE_AT_LEAST,"llave",-7);
+        scene.getEvents().add(script);
+        var branch=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.RUN_SCRIPT,"START","",
+                "set extra 1\njump final\nset extra 2\nlabel final\nadd extra 0");
+        scene.getEvents().add(branch);
+        for(int i=0;i<2;i++){
+            var target=new GameScene("script-"+i,"Resultado",i==0?"#FF0000":"#00FF00");
+            target.getObjects().add(GameObject.create(GameObject.Kind.HERO,32,32));
+            project.getScenes().add(target);
+            var probe=new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.GO_TO_SCENE,"SELECT",target.getId(),"");
+            probe.setCondition(GameEvent.Condition.VARIABLE_EQUALS,"estado",i==0?-3:3);
+            scene.getEvents().add(probe);
+        }
+        byte[] original=new GbaRomExporter().exportProject(project);
+        var base=Files.write(work.resolve("script-origin.gba"),original);
+        var source=StudioRomTerrain.open(base.toFile()).inspectDialogues();
+        var rows=source.lines().stream().filter(line->line.scriptOperand!=null).toList();
+        require(rows.size()==5&&rows.stream().allMatch(line->line.event==1),"all scalar operations, unrelated branching script hidden");
+        var addition=rows.get(1);
+        var divisor=rows.get(4);
+        var draft=source.draft();
+        require(addition.scriptOperand.instruction()==2&&addition.scriptOperand.operation()==GameScriptCompiler.Op.ADD
+                &&addition.original.equals("-11")&&addition.numeric()&&addition.variableMode()==null,"typed signed script value");
+        for(String bad:new String[]{"0","-00","32768","-32769"})refuse(()->draft.plan(divisor,bad),"cannot divide by zero or overflow");
+        refuse(()->draft.plan(addition,"-011"),"numeric no-op is refused");
+        draft.add(draft.plan(addition,"-5"));
+        draft.add(draft.plan(divisor,"-32768"));
+        draft.undo();
+        require(draft.text(divisor).equals("1")&&draft.text(addition).equals("-5"),"undo targets one operand");
+        var patch=work.resolve("script.bps");var output=work.resolve("script-patched.gba");
+        draft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET
+                +GbaRomExporter.EVENT_DATA_SIZE;
+        int payload=row+18;
+        byte[] exact=original.clone();
+        exact[payload+8+6]=(byte)-5;
+        require(Arrays.equals(exact,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "one operand byte changes while condition, opcodes, keys, trigger and other instructions stay exact");
+        require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream().anyMatch(
+                line->line.scriptOperand!=null&&line.scriptOperand.instruction()==2&&line.original.equals("-5")),"patched operand reopens");
+        var guard=work.resolve("script-guard.gba");
+        for(int offset:new int[]{row+2,row+8,payload+8,payload+1,payload+38,payload+40}){
+            byte[] mutated=original.clone();mutated[offset]=(byte)(offset==payload+8?99:offset==row+2?3:offset==row+8?127:offset==payload+38?0:1);
+            Files.write(guard,mutated);
+            require(StudioRomTerrain.open(guard.toFile()).inspectDialogues().lines().stream().noneMatch(line->line.scriptOperand!=null),
+                    "unknown opcode, auxiliary byte, zero divisor, button, count or trailing payload hides entire script");
+        }
+        Files.delete(guard);
+        if(!nativeWitness){Files.delete(base);Files.delete(patch);Files.delete(output);}
+        System.out.println("STUDIO_AUTHORED_SCRIPT_OPERANDS_SIGNED_TYPES_GUARDS_AND_EXACT_BPS_OK");
+    }
     public static void main(String[] args)throws Exception{
+        if(args.length==1||args[1].equals("script-native"))scriptOperands(Path.of(args[0]),args.length>1);
+        if(args.length>1&&args[1].equals("script-native"))return;
         if(args.length==1||args[1].equals("sample-only"))sampleActions(Path.of(args[0]));
         if(args.length>1&&args[1].equals("sample-only"))return;
         if(args.length>1&&args[1].equals("classic-battle-native")){classicBattleActions(Path.of(args[0]));return;}
