@@ -140,7 +140,8 @@ public final class CompiledBpsExportHarness {
             Files.write(base,growthBase);Files.write(target,growth);
             for(int i=0;i<2;i++){
                 CompiledBpsExport.Reference selected=CompiledBpsExport.inspectReference(base.toFile());
-                CompiledBpsExport.export(base.toFile(),selected,target.toFile(),patch.toFile());
+                CompiledBpsExport.Result resized=CompiledBpsExport.export(base.toFile(),selected,target.toFile(),patch.toFile());
+                check(resized.patchBytes<512,"repeated compiled regions compress across 64 KiB boundaries");
                 requireFooter(base,target,patch);
                 BpsPatch.apply(base.toFile(),patch.toFile(),restored.toFile());
                 check(Arrays.equals(hash(target),hash(restored)),"different-size cartridge exact replay");

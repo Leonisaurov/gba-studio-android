@@ -150,6 +150,7 @@ public final class CompiledBpsExport {
             out.write(new byte[]{'B','P','S','1'});
             number(out,srcSize);number(out,tgtSize);number(out,0); // No input names or paths.
             long at=0, consumedSource=0;
+            long targetCopyPosition=0;
             while(at<tgtSize){
                 int n=(int)Math.min(CHUNK,tgtSize-at);
                 int available=(int)Math.min(n,srcSize-consumedSource);
@@ -159,7 +160,7 @@ public final class CompiledBpsExport {
                 sourceCrc.update(left,0,available);sourceSha.update(left,0,available);
                 targetCrc.update(right,0,n);targetSha.update(right,0,n);
                 if(identical&&!equalPrefix(left,right,n))identical=false;
-                emitBlock(left,available,right,n,out);
+                targetCopyPosition=emitBlock(left,available,right,n,out,at,targetCopyPosition);
                 at+=n;consumedSource+=available;
             }
             while(consumedSource<srcSize){
@@ -183,22 +184,43 @@ public final class CompiledBpsExport {
         return true;
     }
 
-    private static void emitBlock(byte[] source,int available,byte[] target,int count,OutputStream out)throws IOException{
+    private static long emitBlock(byte[] source,int available,byte[] target,int count,OutputStream out,long offset,long targetCopyPosition)throws IOException{
         int at=0,literal=0;
         while(at<available){
             int start=at;
             while(at<available&&source[at]==target[at])at++;
             int length=at-start;
             if(length>=MATCH_MIN||(length>0&&start==0&&at==count)){
-                emitLiteral(target,literal,start-literal,out);
+                targetCopyPosition=emitLiteral(target,literal,start-literal,out,offset,targetCopyPosition);
                 number(out,((long)length-1)<<2); // SourceRead
                 literal=at;
             }
             if(at<available)at++;
         }
-        emitLiteral(target,literal,count-literal,out);
+        return emitLiteral(target,literal,count-literal,out,offset,targetCopyPosition);
     }
-    private static void emitLiteral(byte[] target,int begin,int len,OutputStream out)throws IOException{
+    private static long emitLiteral(byte[] target,int begin,int len,OutputStream out,
+                                    long offset,long targetCopyPosition)throws IOException{
+        int end=begin+len, literal=begin;
+        for(int i=begin;i<end;){
+            int next=i+1;
+            while(next<end&&target[next]==target[i])next++;
+            if(next-i>=16){
+                // Emit one seed byte, then copy from that byte at distance one.
+                writeLiteral(target,literal,i+1-literal,out);
+                int copyLength=next-i-1;
+                long source=offset+i, delta=source-targetCopyPosition;
+                number(out,(((long)copyLength-1)<<2)|3);
+                number(out,(Math.abs(delta)<<1)|(delta<0?1:0));
+                targetCopyPosition=source+copyLength;
+                literal=next;
+            }
+            i=next;
+        }
+        writeLiteral(target,literal,end-literal,out);
+        return targetCopyPosition;
+    }
+    private static void writeLiteral(byte[] target,int begin,int len,OutputStream out)throws IOException{
         if(len>0){number(out,(((long)len-1)<<2)|1);out.write(target,begin,len);}
     }
     private static void number(OutputStream out,long n)throws IOException{
