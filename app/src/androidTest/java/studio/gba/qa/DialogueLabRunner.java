@@ -116,9 +116,8 @@ public final class DialogueLabRunner extends Instrumentation {
     private void testPortals(){
         step="await real DocumentsUI after ROM button";
         awaitPicker();
-        step="select generated ROM in DocumentsUI";
-        pickerTap(node->"Show roots".contentEquals(value(node.getContentDescription())));
-        pickerTap(node->PortalFixtureProvider.TITLE.contentEquals(value(node.getText())));
+        pickerRoot("import");
+        step="import: select exact fixture document";
         pickerTap(node->PortalFixtureProvider.IMPORT_NAME.contentEquals(value(node.getText())));
 
         step="review and undo both portal fields";
@@ -139,9 +138,10 @@ public final class DialogueLabRunner extends Instrumentation {
         await("La ROM base no se modifica.",true,false);
         tap("Exportar BPS");
         awaitPicker();
-        pickerTap(node->"Show roots".contentEquals(value(node.getContentDescription())));
-        pickerTap(node->PortalFixtureProvider.TITLE.contentEquals(value(node.getText())));
-        pickerTap(node->"Save".contentEquals(value(node.getText())));
+        pickerRoot("export");
+        step="export: confirm the stock Save control";
+        pickerTap(node->PickerNavigation.save(value(node.getPackageName()).toString(),
+            node.getViewIdResourceName(),value(node.getText()).toString()));
         await("Parche guardado. No se cambió tu ROM.",true);
     }
 
@@ -268,20 +268,69 @@ public final class DialogueLabRunner extends Instrumentation {
             +"; "+focus;
     }
 
-    private void pickerTap(Match matcher){
+    private boolean pickerRootRow(AccessibilityNodeInfo n){
+        if(!PortalFixtureProvider.TITLE.contentEquals(value(n.getText())))return false;
+        for(var parent=n;parent!=null;parent=parent.getParent())
+            if(PickerNavigation.rootsList(value(parent.getPackageName()).toString(),
+                    parent.getViewIdResourceName()))return true;
+        return false;
+    }
+
+    private void pickerRoot(String phase){
+        step=phase+": find provider row or open roots drawer";
+        pickerTap(n->pickerRootRow(n)||pickerDrawer(n),true);
+        // The first action can select an already visible roots row.
+        if(pickerSelectedRoot)return;
+        step=phase+": select exact provider in roots drawer";
+        pickerTap(this::pickerRootRow);
+    }
+
+    private boolean pickerSelectedRoot;
+    private boolean pickerDrawer(AccessibilityNodeInfo n){
+        if(!n.isClickable())return false;
+        String pkg=value(n.getPackageName()).toString();
+        String label="Show roots";
+        try{
+            var res=getContext().getPackageManager().getResourcesForApplication(pkg);
+            int id=res.getIdentifier("drawer_open","string",pkg);
+            if(id!=0)label=res.getString(id);
+        }catch(android.content.pm.PackageManager.NameNotFoundException
+               |android.content.res.Resources.NotFoundException ignored){}
+        return PickerNavigation.drawer(pkg,value(n.getContentDescription()).toString(),label);
+    }
+
+    private void pickerTap(Match matcher){pickerTap(matcher,false);}
+
+    private void pickerTap(Match matcher,boolean openingRoots){
         long deadline=SystemClock.uptimeMillis()+15_000;
         while(SystemClock.uptimeMillis()<deadline){
             var root=ui.getRootInActiveWindow();
             if(root!=null){
                 String pkg=value(root.getPackageName()).toString();
                 if(pkg.equals("com.android.documentsui")||pkg.equals("com.google.android.documentsui")){
-                    var found=first(root,n->n.isVisibleToUser()&&matcher.accepts(n));
-                    if(found!=null){click(found,"DocumentsUI "+step);return;}
+                    Match visible=n->n.isVisibleToUser()&&n.isEnabled()
+                        &&pkg.contentEquals(value(n.getPackageName()))&&matcher.accepts(n);
+                    var found=openingRoots?first(root,n->visible.accepts(n)&&pickerRootRow(n)):null;
+                    if(found==null)found=first(root,visible);
+                    if(found!=null){
+                        if(openingRoots)pickerSelectedRoot=pickerRootRow(found);
+                        click(found,"DocumentsUI "+step);
+                        Bundle progress=new Bundle();
+                        progress.putString("studio_picker_step",step);
+                        if(openingRoots)progress.putString("studio_picker_action",pickerSelectedRoot?"visible provider":"drawer");
+                        sendStatus(1,progress);
+                        return;
+                    }
                 }else waitForSystemUi(root,deadline);
             }
             SystemClock.sleep(180);
         }
-        throw new AssertionError("DocumentsUI control missing for "+step+"; "+foreground());
+        var root=ui.getRootInActiveWindow();
+        // Report presence only; never print document names or arbitrary UI text.
+        String state=root!=null&&PickerNavigation.documents(value(root.getPackageName()).toString())
+            ? "; drawer="+(first(root,n->n.isVisibleToUser()&&pickerDrawer(n))!=null)
+                +"; provider="+(first(root,n->n.isVisibleToUser()&&pickerRootRow(n))!=null) : "";
+        throw new AssertionError("DocumentsUI control missing for "+step+"; "+foreground()+state);
     }
 
     private void enter(String text){
