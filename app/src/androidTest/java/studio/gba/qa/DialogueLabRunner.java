@@ -23,6 +23,7 @@ public final class DialogueLabRunner extends Instrumentation {
     private static final String PANEL="Borrador de diálogos · Muestra";
     private static final String READY="Cambios confirmados: listos para un BPS de muestra.";
     private static final String NOT_READY="Sin borrador listo para exportar.";
+    private final DisposableSystemUiWait systemUiWait=new DisposableSystemUiWait();
     private UiAutomation ui;
     private boolean portals;
     private String target;
@@ -171,7 +172,7 @@ public final class DialogueLabRunner extends Instrumentation {
     private AccessibilityNodeInfo awaitDashboard(Intent launch,String entry) throws Exception {
         String caption=dashboardCaption(entry);
         long deadline=SystemClock.uptimeMillis()+65_000;
-        int polls=0,waits=0;
+        int polls=0;
         while(SystemClock.uptimeMillis()<deadline){
             var active=ui.getRootInActiveWindow();
             if(active!=null && target.contentEquals(value(active.getPackageName()))){
@@ -186,24 +187,38 @@ public final class DialogueLabRunner extends Instrumentation {
                     if(container!=null)container.performAction(forward?
                         AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
                 }
-            }else if(waits<2 && active!=null && "android".contentEquals(value(active.getPackageName()))){
-                var wait=first(active,n->n.isVisibleToUser() && n.isEnabled()
-                    && "android:id/aerr_wait".equals(n.getViewIdResourceName()));
-                if(wait!=null && focusedWindow().matches("mCurrentFocus=Window\\{[0-9a-fA-F]+ u[0-9]+ Application Not Responding: com\\.android\\.systemui\\}")){
-                    click(wait,"Wait for disposable guest SystemUI");
-                    waits++;
-                    Bundle status=new Bundle();
-                    status.putInt("studio_systemui_wait",waits);
-                    sendStatus(1,status);
-                    SystemClock.sleep(2_000);
-                    polls=0;
-                    getTargetContext().startActivity(launch);
-                }
+            }else if(waitForSystemUi(active,deadline)){
+                polls=0;
+                SystemClock.sleep(2_000);
+                getTargetContext().startActivity(launch); // initial dashboard only
             }
             SystemClock.sleep(300);
         }
         throw new AssertionError("dashboard control missing: "+caption+"; "+foreground()
             +"; "+dashboardNodes(ui.getRootInActiveWindow()));
+    }
+
+    private boolean waitForSystemUi(AccessibilityNodeInfo root,long deadline){
+        if(root==null)return false;
+        String pkg=value(root.getPackageName()).toString();
+        if(!systemUiWait.canInspect(pkg,SystemClock.uptimeMillis(),deadline))return false;
+        var wait=first(root,n->n.isVisibleToUser()&&n.isEnabled()&&n.isClickable()
+            &&"android".contentEquals(value(n.getPackageName()))
+            &&"android:id/aerr_wait".equals(n.getViewIdResourceName()));
+        if(wait==null)return false;
+        String focus;
+        try{focus=focusedWindow();}catch(Exception unavailable){return false;}
+        if(!systemUiWait.claim(pkg,wait.getViewIdResourceName(),focus,
+                SystemClock.uptimeMillis(),deadline))return false;
+        // A concurrent dismissal can make the exact node stale. Do not click
+        // a parent or relaunch after any in-flight picker or modal.
+        boolean clicked=wait.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        Bundle status=new Bundle();
+        status.putInt("studio_systemui_wait",systemUiWait.attempts());
+        status.putString("studio_systemui_wait_step",step);
+        status.putBoolean("studio_systemui_wait_clicked",clicked);
+        sendStatus(1,status);
+        return clicked;
     }
 
     private String dashboardNodes(AccessibilityNodeInfo root){
@@ -262,7 +277,7 @@ public final class DialogueLabRunner extends Instrumentation {
                 if(pkg.equals("com.android.documentsui")||pkg.equals("com.google.android.documentsui")){
                     var found=first(root,n->n.isVisibleToUser()&&matcher.accepts(n));
                     if(found!=null){click(found,"DocumentsUI "+step);return;}
-                }
+                }else waitForSystemUi(root,deadline);
             }
             SystemClock.sleep(180);
         }
@@ -314,7 +329,7 @@ public final class DialogueLabRunner extends Instrumentation {
                         container.performAction(down?AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:
                             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
                 }
-            }
+            }else waitForSystemUi(root,deadline);
             SystemClock.sleep(180);
         }
         throw new AssertionError("expected visible Studio node; "+foreground());
@@ -326,6 +341,7 @@ public final class DialogueLabRunner extends Instrumentation {
             var root=ui.getRootInActiveWindow();
             String pkg=root==null?"":value(root.getPackageName()).toString();
             if(pkg.equals("com.android.documentsui")||pkg.equals("com.google.android.documentsui"))return;
+            waitForSystemUi(root,deadline);
             SystemClock.sleep(200);
         }
         throw new AssertionError("real DocumentsUI never took focus; "+foreground());

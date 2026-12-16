@@ -38,6 +38,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
           bash harnesses/run-firered-dialogue-harness.sh
+          bash harnesses/dialogue-android/check-systemui-wait.sh
           ./tools/build-gba-engine.sh
           ./gradlew --no-daemon --init-script "$PWD/harnesses/dialogue-android/lab.init.gradle" :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Run once through the dashboard and the genuine picker on disposable AOSP 35
