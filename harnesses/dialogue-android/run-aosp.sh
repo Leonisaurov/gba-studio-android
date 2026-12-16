@@ -32,6 +32,9 @@ diagnose(){
     [[ ! -f "$work/boot.log" ]] || tail -30 "$work/boot.log" || :
     timeout 12 "${adb[@]}" shell dumpsys window |
         grep -E 'mCurrentFocus|mFocusedApp|mShowingLockscreen' | tail -15 || :
+    echo '--- Bounded guest lifecycle counts (no raw event payloads) ---'
+    timeout 12 "${adb[@]}" logcat -b events -d -t 500 -v brief 2>/dev/null |
+        python3 harnesses/dialogue-android/summarize-aosp-events.py || :
 }
 trap diagnose ERR
 # Same unprivileged selection as the green Maker API35 probe. Never change device access.
@@ -57,8 +60,15 @@ else
     tail -10 "$work/accel.log" || :
 fi
 if [[ "$accel" = off ]]; then export ANDROID_I_WANT_MY_TCG=yes; fi
-printf 'Isolated AVD acceleration: %s (SwiftShader GPU, attach %ss, boot %ss)\n' \
-    "$accel" "$attach_budget" "$boot_budget"
+source harnesses/dialogue-android/select-aosp-gpu.sh
+timeout 8 "$emulator" -version >"$work/version.log" 2>&1 || :
+grep -m1 -Ei 'Android emulator version [0-9]' "$work/version.log" || :
+if ! gpu=$(studio_aosp_gpu "$accel" "$emulator"); then
+    echo 'Unaccelerated emulator does not advertise the software renderer; no repeated legacy GPU run.' >&2
+    exit 23
+fi
+printf 'Isolated AVD acceleration: %s (requested GPU: %s, attach %ss, boot %ss)\n' \
+    "$accel" "$gpu" "$attach_budget" "$boot_budget"
 test -s "$app"
 test -s "$test_apk"
 printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name dialogue-qa \
@@ -68,11 +78,13 @@ if "${adb[@]}" devices | grep -Fq "$serial"; then
     echo 'Refusing to reuse a live emulator.' >&2
     exit 1
 fi
-"$emulator" -avd dialogue-qa -port 5558 -accel "$accel" -gpu swiftshader_indirect \
+"$emulator" -avd dialogue-qa -port 5558 -accel "$accel" -gpu "$gpu" \
     -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 2048 \
     >"$work/boot.log" 2>&1 &
 pid=$!
 timeout "$attach_budget" "${adb[@]}" wait-for-device
+# The requested mode may be an alias; only report what the emulator actually logs.
+grep -m5 -Ei 'Graphics backend|Selected renderer|GPU emulation mode|Graphics Adapter' "$work/boot.log" || :
 prop(){ timeout 10 "${adb[@]}" shell getprop "$1" | tr -d '\r'; }
 ready=false
 stable=0
