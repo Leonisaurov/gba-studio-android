@@ -614,7 +614,8 @@ public final class EditorActivity extends Activity {
                            "Girar 90° a la derecha","Girar 90° a la izquierda","Girar 180°",
                            "Repetir fila superior","Repetir columna izquierda",
                            "Desplazar izquierda (cíclico)","Desplazar derecha (cíclico)",
-                           "Desplazar arriba (cíclico)","Desplazar abajo (cíclico)"});
+                           "Desplazar arriba (cíclico)","Desplazar abajo (cíclico)",
+                           "Repetir fila inferior","Repetir columna derecha"});
         regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         operation.setAdapter(regionOperations);body.addView(operation);
         java.util.function.Supplier<StudioRomTerrain.Transform> regionTransform=()->switch(operation.getSelectedItemPosition()){
@@ -629,6 +630,8 @@ public final class EditorActivity extends Activity {
             case 11->StudioRomTerrain.Transform.SHIFT_RIGHT;
             case 12->StudioRomTerrain.Transform.SHIFT_UP;
             case 13->StudioRomTerrain.Transform.SHIFT_DOWN;
+            case 14->StudioRomTerrain.Transform.REPEAT_LAST_ROW;
+            case 15->StudioRomTerrain.Transform.REPEAT_LAST_COLUMN;
             default->null;
         };
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
@@ -1654,6 +1657,22 @@ public final class EditorActivity extends Activity {
                                 .setItems(labels,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     var next=navigation.inspectTilesetTerrainOverlap(headerTerrain.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
+                    var headerEvents=navigation.tilesetEventOverlaps();
+                    if(!headerEvents.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Cabeceras gráficas y eventos ("+headerEvents.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=headerEvents.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectTilesetEventOverlap(headerEvents.get(i));
                                     if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });

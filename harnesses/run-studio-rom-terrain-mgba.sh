@@ -54,7 +54,7 @@ if [[ "$suite" == --shift ]]; then replay_shift; exit 0; fi
 replay_repeat(){
   mkdir "$w/repeat"
   java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/repeat" repeat
-  for mode in repeat-row repeat-column; do
+  for mode in repeat-row repeat-column repeat-bottom repeat-right; do
     "$w/mgba" "$w/repeat/origin.gba" "$w/repeat/$mode.gba" "$mode"
     local negative=0
     "$w/mgba" "$w/repeat/origin.gba" "$w/repeat/origin.gba" "$mode" || negative=$?

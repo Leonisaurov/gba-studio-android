@@ -705,6 +705,40 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_TILESET_TERRAIN_AND_BORDER_BYTE_ALIASES_READ_ONLY_OK");
     }
 
+    private static void tilesetEventAliases(File path)throws IOException{
+        var bytes=fixture().putInt(0x220+20,pointer(0x420))
+                .putInt(TWO+4,pointer(0x2e0)).put(0x2e0,(byte)1)
+                .putInt(0x2e4,pointer(0x428));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(0)),maps.get(0));
+        var rows=nav.tilesetEventOverlaps();
+        check(rows.size()==1,"same physical header in two roles not double-counted");
+        var row=rows.get(0);
+        check(row.other==maps.get(2)&&row.sourceHeader&&row.roles==3
+                &&row.start==BASE+0x428&&row.end==BASE+0x438
+                &&row.label().contains("Objetos · Fila 0")
+                &&row.label().contains("16 bytes desde 0x08000428"),"exact remote graphics/event overlap");
+        var peer=nav.inspectTilesetEventOverlap(row);
+        check(peer.current==maps.get(2)&&peer.back().current==maps.get(0)
+                &&peer.tilesetEventOverlaps().stream().anyMatch(reverse->reverse.other==maps.get(0)
+                  &&!reverse.sourceHeader&&reverse.start==row.start&&reverse.end==row.end), "reverse byte provenance");
+        try{peer.inspectTilesetEventOverlap(row);throw new AssertionError("stale overlap");}
+        catch(IllegalArgumentException expected){}
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"ROM unchanged");
+        var other=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),other.get(2)),maps.get(0))
+                .tilesetEventOverlaps().isEmpty(),"identical bytes in foreign snapshot do not count");
+        var self=read(path,bytes.putInt(0x304,pointer(0x420)));
+        var local=RomMapNavigation.start(List.of(self.get(0)),self.get(0));
+        check(local.tilesetEventOverlaps().size()==1
+                &&local.inspectTilesetEventOverlap(local.tilesetEventOverlaps().get(0))==local,
+                "self overlap once without navigation");
+        var adjacent=read(path,bytes.putInt(0x304,pointer(0x438)));
+        check(RomMapNavigation.start(List.of(adjacent.get(0)),adjacent.get(0))
+                .tilesetEventOverlaps().isEmpty(),"adjacent intervals do not share bytes");
+        System.out.println("STUDIO_MAP_TILESET_AND_EVENT_BYTE_ALIASES_READ_ONLY_OK");
+    }
+
     private static void directMapLookup(File path) throws IOException {
         var maps=read(path,fixture());
         check(RomMapId.parse(" 001 ")==1&&RomMapId.parse("0")==0&&RomMapId.parse("255")==255,
@@ -1456,6 +1490,7 @@ public final class FireRedMapCatalogHarness {
             tilesetReferences(p);
             partialTilesetHeaders(p);
             tilesetTerrainAliases(p);
+            tilesetEventAliases(p);
             eventStorage(p);
             sharedHeaders(p);
             sharedConnectionLists(p);

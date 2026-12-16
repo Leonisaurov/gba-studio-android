@@ -588,6 +588,40 @@ public final class StudioRomTerrainHarness {
             require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                     "only the expected map byte changed for "+label);
         }
+        var edgeModes=new StudioRomTerrain.Transform[]{StudioRomTerrain.Transform.REPEAT_LAST_ROW,
+                StudioRomTerrain.Transform.REPEAT_LAST_COLUMN};
+        for(var edge:edgeModes){
+            var fresh=terrain.newDraft();
+            boolean bottom=edge==StudioRomTerrain.Transform.REPEAT_LAST_ROW;
+            String label=bottom?"repeat-bottom":"repeat-right";
+            reject(()->fresh.addTransform(scene,TileRectangle.inside(65,41,31,36,32,38),edge),
+                    "solid cell must reject the entire repeat");
+            require(!fresh.canUndo()&&fresh.count()==0,"failed repeat is atomic");
+            require(fresh.previewTransform(scene,area,edge)==1,"opposite edge preview counts exactly one edit");
+            var raster=fresh.rasterTransform(scene,area,edge);
+            require(raster.render()[36*8*raster.width()+31*8]==0xff00ff00&&fresh.count()==0,
+                    "opposite edge preview renders green without mutation");
+            fresh.addTransform(scene,area,edge);
+            require(fresh.tile(scene,31,36)==2&&fresh.count()==1,"opposite edge repeats toward the start");
+            var patch=root.resolve(label+".bps");var replay=root.resolve(label+".gba");
+            fresh.prepare().export(patch.toFile());
+            BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+            byte[] expected=raw.clone();expected[map+36*65+31]=2;
+            require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                    "only one intended map byte changed for "+label);
+            require(fresh.undo()&&fresh.count()==0&&fresh.tile(scene,31,36)==1&&!fresh.canUndo(),
+                    "one undo restores the opposite edge repeat");
+            // Source comes from the current draft, not just the base.
+            var single=TileRectangle.inside(65,41,32,37,32,37);
+            var strip=bottom?TileRectangle.inside(65,41,32,36,32,37):TileRectangle.inside(65,41,31,37,32,37);
+            fresh.add(scene,single,1,null);
+            require(fresh.previewTransform(scene,strip,edge)==1,"opposite edge uses current draft source");
+            fresh.addTransform(scene,strip,edge);
+            require(fresh.count()==2&&fresh.tile(scene,32,37)==1&&fresh.tile(scene,bottom?32:31,bottom?36:37)==1,
+                    "pending edge changes propagate only along their own axis");
+            require(fresh.undo()&&fresh.count()==1&&fresh.undo()&&fresh.count()==0,
+                    "draft-source propagation has independent undo");
+        }
         System.out.println("STUDIO_TERRAIN_REPEAT_ROW_COLUMN_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
     }
 

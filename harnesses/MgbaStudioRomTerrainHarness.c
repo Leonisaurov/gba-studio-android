@@ -781,20 +781,25 @@ int main(int argc,char**argv){
         printf("STUDIO_TERRAIN_STOCK_MGBA_WRAPPED_%s_EXACT_PIXELS_OK\n",argv[3]);
         return 0;
     }
-    if(argc==4&&(!strcmp(argv[3],"repeat-row")||!strcmp(argv[3],"repeat-column"))){
-        const int repeatRow=!strcmp(argv[3],"repeat-row");
+    if(argc==4&&(!strcmp(argv[3],"repeat-row")||!strcmp(argv[3],"repeat-column")
+            ||!strcmp(argv[3],"repeat-bottom")||!strcmp(argv[3],"repeat-right"))){
+        const int reverse=!strcmp(argv[3],"repeat-bottom")||!strcmp(argv[3],"repeat-right");
+        const int repeatRow=!strcmp(argv[3],"repeat-row")||!strcmp(argv[3],"repeat-bottom");
         const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
         int anchor=-1;
         for(int i=0;i<W*H;i++)if(one[i]!=two[i]){anchor=i;break;}
         if(anchor<0)return 67;
-        const int x0=anchor%W,y0=anchor/W,sx=x0-(repeatRow?0:8),sy=y0-(repeatRow?8:0);
-        if(sx<0||sy<0||x0+8>W||y0+8>H)return 67;
+        const int x0=anchor%W,y0=anchor/W,step=reverse?8:-8;
+        const int sx=x0+(repeatRow?0:step),sy=y0+(repeatRow?step:0);
+        const color_t before=reverse?red:green,after=reverse?green:red;
+        if(sx<0||sy<0||sx+8>W||sy+8>H||x0+8>W||y0+8>H)return 67;
         for(int y=0;y<H;y++)for(int x=0;x<W;x++){
             const int i=y*W+x;
             if(box8(x,y,x0,y0)){
-                if((one[i]&0xffffff)!=green||(two[i]&0xffffff)!=red)return 67;
-            }else if(one[i]!=two[i]||(box8(x,y,sx,sy)&&(one[i]&0xffffff)!=red))return 67;
+                if((one[i]&0xffffff)!=before||(two[i]&0xffffff)!=after)return 67;
+            }else if(one[i]!=two[i]||(box8(x,y,sx,sy)&&(one[i]&0xffffff)!=after))return 67;
         }
+        if(reverse){printf("STUDIO_TERRAIN_%s_STOCK_MGBA_EXACT_PIXELS_OK\n",argv[3]);return 0;}
         puts(repeatRow?"STUDIO_TERRAIN_REPEAT_ROW_STOCK_MGBA_EXACT_PIXELS_OK"
                       :"STUDIO_TERRAIN_REPEAT_COLUMN_STOCK_MGBA_EXACT_PIXELS_OK");
         return 0;

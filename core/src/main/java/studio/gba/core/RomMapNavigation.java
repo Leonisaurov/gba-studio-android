@@ -615,6 +615,65 @@ public final class RomMapNavigation {
         }
     }
 
+    /** A validated graphics header physically overlaps validated event records. */
+    public static final class TilesetEventOverlap {
+        public final FireRedMapCatalog.Entry other;
+        public final boolean sourceHeader;
+        public final int roles;
+        public final long start, end;
+        private final String events;
+        private final Object origin;
+
+        private TilesetEventOverlap(FireRedMapCatalog.Entry other, boolean sourceHeader,
+                                    int roles, FireRedMapCatalog.EventSpan span,
+                                    long start, long end, Object origin) {
+            this.other = other; this.sourceHeader = sourceHeader; this.roles = roles;
+            this.start = start; this.end = end; this.origin = origin;
+            events = span.label(start, end);
+        }
+
+        public String label() {
+            String header = "Cabecera gráfica · " + tilesetRoles(roles);
+            return other.label() + "\n" + (sourceHeader ? header + " · " + events : events + " · " + header)
+                    + String.format(java.util.Locale.ROOT, " · %d bytes desde 0x%08X", end - start, start);
+        }
+    }
+
+    private void tilesetEventRows(List<TilesetEventOverlap> rows, FireRedMapCatalog.Entry other,
+                                  FireRedMapCatalog.Entry headers, FireRedMapCatalog.Entry events,
+                                  boolean sourceHeader) {
+        boolean shared = headers.primaryTileset == headers.secondaryTileset;
+        tilesetEventRow(rows, other, events, sourceHeader, headers.primaryTileset, shared ? 3 : 1);
+        if (!shared) tilesetEventRow(rows, other, events, sourceHeader, headers.secondaryTileset, 2);
+    }
+
+    private void tilesetEventRow(List<TilesetEventOverlap> rows, FireRedMapCatalog.Entry other,
+                                 FireRedMapCatalog.Entry events, boolean sourceHeader, long header, int roles) {
+        long end = header + FireRedMapCatalog.TILESET_HEADER_BYTES;
+        for (var span : events.eventSpans) {
+            long lo = Math.max(header, span.start), hi = Math.min(end, span.end);
+            if (lo < hi) rows.add(new TilesetEventOverlap(other, sourceHeader, roles, span, lo, hi, stamp));
+        }
+    }
+
+    public List<TilesetEventOverlap> tilesetEventOverlaps() {
+        var rows = new ArrayList<TilesetEventOverlap>();
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        for (var other : maps) {
+            if (other.catalogIdentity != current.catalogIdentity) continue;
+            tilesetEventRows(rows, other, current, other, true);
+            if (other != current) tilesetEventRows(rows, other, other, current, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectTilesetEventOverlap(TilesetEventOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.other.group, row.other.map)) != row.other)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return row.other == current ? this : moveTo(row.other, null);
+    }
+
     /** Compare validated, non-empty table spans without interpreting or executing an event. */
     public List<EventOverlap> eventOverlaps() {
         if (current.eventSpans.isEmpty()) return List.of();
