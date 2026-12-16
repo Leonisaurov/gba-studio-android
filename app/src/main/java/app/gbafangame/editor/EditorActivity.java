@@ -356,10 +356,10 @@ public final class EditorActivity extends Activity {
             if(patch.atlasColors>0)summary.append(patch.atlasColors).append(" colores compartidos del atlas\n");
             if(patch.atlasArtTiles>0)summary.append(patch.atlasArtTiles).append(" dibujos compartidos del atlas\n");
             if(patch.lines>0)summary.append(patch.lines).append(" diálogos\n");
-            if(patch.portals>0)summary.append(patch.portals).append(" destinos de portales\n");
+            if(patch.portals>0)summary.append(patch.portals).append(" portales modificados\n");
             var details=patch.portalChanges();
             for(int i=0;i<Math.min(5,details.size());i++)summary.append(details.get(i)).append('\n');
-            if(details.size()>5)summary.append("… y ").append(details.size()-5).append(" destinos más.\n");
+            if(details.size()>5)summary.append("… y ").append(details.size()-5).append(" portales más.\n");
             summary.append("La ROM base no se modifica.");
             var dialog=new AlertDialog.Builder(this).setTitle(types>1?"Combinar cambios en un BPS":"Revisar BPS")
                     .setMessage(summary)
@@ -472,6 +472,13 @@ public final class EditorActivity extends Activity {
             x.setEnabled(!checked);y.setEnabled(!checked);
         });
         body.addView(restore);
+        body.addView(text("Tamaño actual: "+draft.width(portal)+" × "+draft.height(portal)
+                +" px. Deja ambas medidas vacías para conservarlo.",14));
+        EditText width=new EditText(this),height=new EditText(this);
+        width.setHint("Ancho en px (1–240)");height.setHint("Alto en px (1–160)");
+        for(EditText input:new EditText[]{width,height}){
+            input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);body.addView(input);
+        }
         var destinations=new java.util.ArrayList<Integer>();
         destinations.add(portal.destination);
         destinations.addAll(source.alternatives(portal));
@@ -493,17 +500,19 @@ public final class EditorActivity extends Activity {
             try{
                 String col=x.getText().toString().trim(),row=y.getText().toString().trim();
                 boolean reset=restore.isChecked();
+                String w=width.getText().toString().trim(),h=height.getText().toString().trim();
                 var proposal=draft.preview(portal,destinations.get(picker.getSelectedItemPosition()),
-                        reset||col.isEmpty()?null:Integer.valueOf(col),reset||row.isEmpty()?null:Integer.valueOf(row),reset);
+                        reset||col.isEmpty()?null:Integer.valueOf(col),reset||row.isEmpty()?null:Integer.valueOf(row),reset,
+                        w.isEmpty()?null:Integer.valueOf(w),h.isEmpty()?null:Integer.valueOf(h));
                 new AlertDialog.Builder(this).setTitle("Portal propuesto")
                         .setMessage("Posición: "+proposal.x+", "+proposal.y+" px\nDestino: "
-                                +terrain.scenes().get(proposal.destination).label())
+                                +terrain.scenes().get(proposal.destination).label()+"\nTamaño: "+proposal.width+" × "+proposal.height+" px")
                         .setNegativeButton("Volver",null).setPositiveButton("Añadir al borrador",(d,n)->{
                             if(!portalCurrent(terrain,source,draft)||!panel.isShowing())return;
                             try{draft.confirm(proposal);panel.dismiss();back.run();}
                             catch(IOException denied){x.setError(denied.getMessage());}
                         }).show();
-            }catch(NumberFormatException denied){x.setError("Escribe una columna y fila válidas.");}
+            }catch(NumberFormatException denied){x.setError("Escribe coordenadas y medidas válidas.");}
             catch(IOException denied){x.setError(denied.getMessage());}
         });
     }

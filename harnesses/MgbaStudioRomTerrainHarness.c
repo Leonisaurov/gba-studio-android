@@ -33,6 +33,9 @@ static int render(const char* path,color_t* pixels,int interact,color_t* before)
         if(interact==2){
             c->setKeys(c,1u<<4);
             for(int i=0;i<38;i++)c->runFrame(c);
+        }else if(interact==6){
+            c->setKeys(c,(1u<<5)|(1u<<6));
+            for(int i=0;i<6;i++)c->runFrame(c);
         }else if(interact==3){
             c->setKeys(c,1u<<4);
             for(int i=0;i<68;i++)c->runFrame(c);
@@ -555,6 +558,21 @@ int main(int argc,char**argv){
         }
         if(one[120*W+15]==fg||one[120*W+18]==fg)return 17;
         puts("STUDIO_AUTHORED_VARIABLE_PATCH_CHANGES_CONDITIONAL_RUNTIME_DIALOGUE_OK");
+        return 0;
+    }
+    if(argc==4&&!strcmp(argv[3],"portal-resized")){
+        color_t old=0,patched=0;
+        const color_t red=mColorFrom555(31u)&0xffffff;
+        if(!render(argv[1],one,1,&old)||!render(argv[2],two,1,&patched)||old!=patched||
+           (one[0]&0xffffff)!=red||two[0]!=patched){
+            fprintf(stderr,"resized portal at original interaction point: %x/%x\n",(unsigned)one[0],(unsigned)two[0]);
+            return 61;
+        }
+        if(!render(argv[2],two,6,&patched)||(two[0]&0xffffff)!=red){
+            fprintf(stderr,"resized portal retained its original destination: got %x\n",(unsigned)two[0]);
+            return 62;
+        }
+        puts("STUDIO_RESIZED_PORTAL_NEW_INTERACTION_EDGE_AND_RETAINED_DESTINATION_MGBA_OK");
         return 0;
     }
     if(argc==4&&!strcmp(argv[3],"portal-moved")){

@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:---all}
-if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill ]]; then
-  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill]" >&2
+if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill && "$suite" != --portal-resize ]]; then
+  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill | --portal-resize]" >&2
   exit 2
 fi
 : "${MGBA_SRC:?stock mGBA source path}" "${MGBA_BUILD:?matching stock mGBA build path}"
@@ -16,6 +16,15 @@ java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"
 cp -R core/src/main/resources/. "$w/classes/"
 cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
   harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_LIB" -lm -lpthread -ldl -o "$w/mgba"
+replay_portal_resize(){
+  java -cp "$w/classes" studio.gba.core.StudioRomPortalsHarness "$w/portals"
+  "$w/mgba" "$w/portals/origin.gba" "$w/portals/resized.gba" portal-resized
+  local negative=0
+  "$w/mgba" "$w/portals/origin.gba" "$w/portals/origin.gba" portal-resized || negative=$?
+  test "$negative" -eq 61
+}
+if [[ "$suite" == --portal-resize ]]; then replay_portal_resize; exit 0; fi
+
 replay_assembly() {
   # An imported ROM, not a Studio project: execute the changed instruction after replaying BPS.
   java -cp "$w/classes" AssemblyWindowPatchHarness "$w/assembly" --native
@@ -119,7 +128,7 @@ negative=0
 "$w/mgba" "$w/dialogue/classic-battle-origin.gba" "$w/dialogue/classic-battle-origin.gba" classic-battle || negative=$?
 test "$negative" -eq 52
 rm -r "$w/dialogue"
-java -cp "$w/classes" studio.gba.core.StudioRomPortalsHarness "$w/portals"
+replay_portal_resize
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/replay.gba" portal-east
 "$w/mgba" "$w/portals/origin.gba" "$w/portals/three-types.gba" portal

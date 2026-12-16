@@ -165,6 +165,36 @@ public final class StudioRomPortalsHarness {
         refuse(()->frozen.apply(blockedSpawn),"final bytes must not block changed destination hero");
         require(Arrays.equals(blockedSpawnBefore,blockedSpawn),"blocked destination writes no portal fields");
         System.out.println("STUDIO_AUTHORED_ATOMIC_PORTAL_REVIEW_BPS_AND_DESTINATION_SPAWN_GUARDS_OK");
+        var sizes=source.newDraft();
+        refuse(()->sizes.preview(portal,1,null,null,false,16,null),"partial dimensions");
+        refuse(()->sizes.preview(portal,1,null,null,false,0,16),"zero dimensions");
+        refuse(()->sizes.preview(portal,1,null,null,false,241,16),"oversized dimensions");
+        refuse(()->sizes.preview(portal,1,null,null,false,17,17),"resize cannot overlap hero");
+        refuse(()->sizes.preview(portal,1,20,12,false,96,100),"resize with on-map anchor cannot overflow terrain");
+        require(sizes.preview(portal,1,18,12,false,8,8).x==144,"resize may touch an adjacent solid edge");
+        refuse(()->sizes.preview(portal,1,18,12,false,16,8),"expanded size overlaps solid beyond anchor");
+        var compact=sizes.preview(portal,1,null,null,false,16,16);
+        require(sizes.width(portal)==48&&sizes.height(portal)==48,"size preview leaves original geometry");
+        sizes.confirm(compact);
+        require(sizes.width(portal)==16&&sizes.height(portal)==16&&sizes.count()==1,"size confirms as one edit");
+        var sizeBatch=sizes.freeze();
+        require(sizeBatch.changes().get(0).contains("16 × 16")&&sizes.undo()&&sizes.count()==0
+                &&sizes.width(portal)==48&&sizes.height(portal)==48,"size review and one-step undo");
+        var sizePatch=root.resolve("resized.bps");var sizeRom=root.resolve("resized.gba");
+        sizeBatch.export(sizePatch.toFile());
+        BpsPatch.apply(base.toFile(),sizePatch.toFile(),sizeRom.toFile());
+        byte[] exactSize=rom.clone();exactSize[object+4]=16;exactSize[object+6]=16;
+        require(Arrays.equals(exactSize,Files.readAllBytes(sizeRom))&&Arrays.equals(rom,Files.readAllBytes(base)),
+                "resizing only changes width/height; exact base remains intact");
+        byte[] mismatched=rom.clone();mismatched[object+4]=17;
+        byte[] untouched=mismatched.clone();
+        refuse(()->sizeBatch.apply(mismatched),"base portal geometry changed");
+        require(Arrays.equals(untouched,mismatched),"changed base is rejected without partial effects");
+        sizes.confirm(sizes.preview(portal,2,20,12,false,24,16));
+        require(sizes.width(portal)==24&&sizes.x(portal)==160&&sizes.destination(portal)==2&&sizes.undo()
+                &&sizes.width(portal)==48&&sizes.x(portal)==16&&sizes.destination(portal)==1,
+                "all three portal fields undo together");
+        System.out.println("STUDIO_AUTHORED_PORTAL_DIMENSIONS_AND_COMBINED_UNDO_EXACT_BPS_OK");
         var tiles=terrain.newDraft();var area=terrain.scenes().get(0);
         tiles.add(area,TileRectangle.inside(area.width,area.height,9,10,9,10),2);
         var texts=terrain.inspectDialogues();var captions=texts.draft();

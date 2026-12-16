@@ -99,7 +99,7 @@ public final class StudioRomPortals {
     public Edit plan(Portal portal,int destination)throws IOException{
         if(!portals.contains(portal)||!alternatives(portal).contains(destination))
             throw new IOException("El destino debe tener un personaje inicial dentro del mapa y sin tiles sólidos encima.");
-        return new Edit(portal,destination,portal.x,portal.y);
+        return new Edit(portal,destination,portal.x,portal.y,portal.width,portal.height);
     }
     public Draft newDraft(){return new Draft();}
     public final class Draft {
@@ -110,9 +110,9 @@ public final class StudioRomPortals {
         public final class Proposal {
             private final Portal portal;
             private final long reviewedRevision;
-            public final int x,y,destination;
-            private Proposal(Portal portal,int destination,int x,int y){
-                this.portal=portal;this.destination=destination;this.x=x;this.y=y;
+            public final int x,y,width,height,destination;
+            private Proposal(Portal portal,int destination,int x,int y,int width,int height){
+                this.portal=portal;this.destination=destination;this.x=x;this.y=y;this.width=width;this.height=height;
                 reviewedRevision=revision;
             }
             private Draft owner(){return Draft.this;}
@@ -121,6 +121,11 @@ public final class StudioRomPortals {
         /** Null coordinates keep the exact current position, including off-grid positions.
          * Restore uses the exact original position, not a rounded tile coordinate. */
         public Proposal preview(Portal portal,int destination,Integer tileX,Integer tileY,boolean restorePosition)throws IOException{
+            return preview(portal,destination,tileX,tileY,restorePosition,null,null);
+        }
+        /** Optional dimensions are in pixels, bounded to a single GBA viewport. */
+        public Proposal preview(Portal portal,int destination,Integer tileX,Integer tileY,boolean restorePosition,
+                                Integer width,Integer height)throws IOException{
             if(!portals.contains(portal))throw new IOException("Portal de otra ROM.");
             if(destination!=portal.destination)plan(portal,destination);
             int x=x(portal),y=y(portal);
@@ -133,19 +138,26 @@ public final class StudioRomPortals {
                     throw new IOException("Los tiles están fuera del mapa.");
                 x=tileX*GameScene.TILE_SIZE;y=tileY*GameScene.TILE_SIZE;
             }
-            if(x!=x(portal)||y!=y(portal)){
-                if(x!=portal.x||y!=portal.y)verifyPosition(portal,x,y,null);
-                for(var other:edits.values())if(other.portal!=portal&&other.portal.scene==portal.scene
-                        &&new Footprint(other.x,other.y,other.portal.width,other.portal.height)
-                            .intersects(x,y,portal.width,portal.height))
-                    throw new IOException("La nueva posición pisa otro portal del borrador.");
-            }else if(destination==destination(portal))throw new IOException("El portal no cambió.");
-            return new Proposal(portal,destination,x,y);
+            int w=width(portal),h=height(portal);
+            if((width==null)!=(height==null))throw new IOException("Indica ambas medidas o déjalas vacías.");
+            if(width!=null){w=width;h=height;}
+            if(x!=x(portal)||y!=y(portal)||w!=width(portal)||h!=height(portal))
+                verifyGeometry(portal,x,y,w,h);
+            else if(destination==destination(portal))throw new IOException("El portal no cambió.");
+            return new Proposal(portal,destination,x,y,w,h);
+        }
+        private void verifyGeometry(Portal portal,int x,int y,int w,int h)throws IOException{
+            if(w<=0||h<=0||w>240||h>160)throw new IOException("El tamaño debe estar entre 1 × 1 y 240 × 160 px.");
+            if(x!=portal.x||y!=portal.y||w!=portal.width||h!=portal.height)
+                verifyPosition(portal,x,y,w,h,null);
+            for(var other:edits.values())if(other.portal!=portal&&other.portal.scene==portal.scene
+                    &&new Footprint(other.x,other.y,other.width,other.height).intersects(x,y,w,h))
+                throw new IOException("La huella nueva pisa otro portal del borrador.");
         }
         public void confirm(Proposal proposal)throws IOException{
             if(proposal==null||proposal.owner()!=this||proposal.reviewedRevision!=revision)
                 throw new IOException("El borrador cambió. Revisa el portal de nuevo.");
-            save(proposal.portal,proposal.destination,proposal.x,proposal.y);
+            save(proposal.portal,proposal.destination,proposal.x,proposal.y,proposal.width,proposal.height);
         }
         public int count(){return edits.size();}
         public boolean canUndo(){return !undo.isEmpty();}
@@ -168,11 +180,14 @@ public final class StudioRomPortals {
         public int x(Portal portal){return edits.containsKey(portal)?edits.get(portal).x:portal.x;}
         public int y(Portal portal){return edits.containsKey(portal)?edits.get(portal).y:portal.y;}
 
+        public int width(Portal portal){return edits.containsKey(portal)?edits.get(portal).width:portal.width;}
+        public int height(Portal portal){return edits.containsKey(portal)?edits.get(portal).height:portal.height;}
+
         public boolean set(Portal portal,int destination)throws IOException{
             if(!portals.contains(portal))throw new IOException("Portal de otra ROM.");
             if(destination(portal)==destination)return false;
             if(destination!=portal.destination)plan(portal,destination);
-            return save(portal,destination,x(portal),y(portal));
+            return save(portal,destination,x(portal),y(portal),width(portal),height(portal));
         }
         /** Move on the tile grid; order and IDs of all scene objects remain unchanged. */
         public boolean move(Portal portal,int tileX,int tileY)throws IOException{
@@ -183,22 +198,21 @@ public final class StudioRomPortals {
                 throw new IOException("Los tiles están fuera del mapa.");
             int x=tileX*size,y=tileY*size;
             if(x==x(portal)&&y==y(portal))return false;
-            verifyPosition(portal,x,y,null);
-            for(var other:edits.values())if(other.portal!=portal&&other.portal.scene==portal.scene
-                    &&new Footprint(other.x,other.y,other.portal.width,other.portal.height)
-                        .intersects(x,y,portal.width,portal.height))throw new IOException("La nueva posición pisa otro portal del borrador.");
-            return save(portal,destination(portal),x,y);
+            verifyGeometry(portal,x,y,width(portal),height(portal));
+            return save(portal,destination(portal),x,y,width(portal),height(portal));
         }
         public boolean restorePosition(Portal portal)throws IOException{
             if(!portals.contains(portal))throw new IOException("Portal de otra ROM.");
-            return (x(portal)!=portal.x||y(portal)!=portal.y)&&save(portal,destination(portal),portal.x,portal.y);
+            if(x(portal)==portal.x&&y(portal)==portal.y)return false;
+            verifyGeometry(portal,portal.x,portal.y,width(portal),height(portal));
+            return save(portal,destination(portal),portal.x,portal.y,width(portal),height(portal));
         }
-        private boolean save(Portal portal,int destination,int x,int y){
+        private boolean save(Portal portal,int destination,int x,int y,int width,int height){
             revision++;
             undo.addLast(new Change(portal,edits.get(portal)));
             if(undo.size()>128)undo.removeFirst();
-            if(destination==portal.destination&&x==portal.x&&y==portal.y)edits.remove(portal);
-            else edits.put(portal,new Edit(portal,destination,x,y));
+            if(destination==portal.destination&&x==portal.x&&y==portal.y&&width==portal.width&&height==portal.height)edits.remove(portal);
+            else edits.put(portal,new Edit(portal,destination,x,y,width,height));
             return true;
         }
         public boolean undo(){
@@ -218,13 +232,13 @@ public final class StudioRomPortals {
             Change(Portal portal,Edit old){this.portal=portal;this.old=old;}
         }
     }
-    private void verifyPosition(Portal portal,int x,int y,byte[] patched)throws IOException{
-        if(!terrain.clearSpawnTerrain(terrain.scenes().get(portal.scene),x,y,portal.width,portal.height,patched))
+    private void verifyPosition(Portal portal,int x,int y,int width,int height,byte[] patched)throws IOException{
+        if(!terrain.clearSpawnTerrain(terrain.scenes().get(portal.scene),x,y,width,height,patched))
             throw new IOException("La huella del portal debe caber en suelo no sólido.");
         var objects=footprints.get(portal.scene);
         for(int i=0;i<objects.size();i++)if(i!=portal.object
-                &&objects.get(i).intersects(x,y,portal.width,portal.height))
-            throw new IOException("La nueva posición pisa otro objeto de la escena.");
+                &&objects.get(i).intersects(x,y,width,height))
+            throw new IOException("La huella nueva pisa otro objeto de la escena.");
     }
 
     public final class Batch {
@@ -235,7 +249,8 @@ public final class StudioRomPortals {
             var rows=new ArrayList<String>();
             for(var edit:edits)rows.add(edit.portal.label()
                     +(edit.destination==edit.portal.destination?"":" · Nuevo destino: escena "+(edit.destination+1))
-                    +(edit.moved()?" · Nueva posición: ("+edit.x+", "+edit.y+") px":""));
+                    +(edit.moved()?" · Nueva posición: ("+edit.x+", "+edit.y+") px":"")
+                    +(edit.resized()?" · Tamaño: "+edit.width+" × "+edit.height+" px":""));
             return List.copyOf(rows);
         }
         public void export(File output)throws IOException{
@@ -248,9 +263,10 @@ public final class StudioRomPortals {
             for(var edit:edits){
                 var portal=edit.portal;
                 int obj=object(portal.scene,portal.object);
-                if(u16(rom,portal.at)!=portal.destination||u16(rom,obj)!=portal.x||u16(rom,obj+2)!=portal.y)
+                if(u16(rom,portal.at)!=portal.destination||u16(rom,obj)!=portal.x||u16(rom,obj+2)!=portal.y
+                        ||u16(rom,obj+4)!=portal.width||u16(rom,obj+6)!=portal.height)
                     throw new IOException("Cambió un portal original.");
-                if(edit.moved())verifyPosition(portal,edit.x,edit.y,rom);
+                if(edit.moved()||edit.resized())verifyPosition(portal,edit.x,edit.y,edit.width,edit.height,rom);
                 if(edit.destination!=portal.destination){
                     var spawn=viable.get(edit.destination);
                     if(spawn==null||!terrain.clearSpawnTerrain(terrain.scenes().get(edit.destination),
@@ -266,15 +282,23 @@ public final class StudioRomPortals {
                     write16(rom,obj,edit.x);
                     write16(rom,obj+2,edit.y);
                 }
+                if(edit.resized()){
+                    int obj=object(portal.scene,portal.object);
+                    write16(rom,obj+4,edit.width);
+                    write16(rom,obj+6,edit.height);
+                }
             }
         }
     }
     public final class Edit {
         private final Portal portal;
         public final int destination;
-        private final int x,y;
-        private Edit(Portal portal,int destination,int x,int y){this.portal=portal;this.destination=destination;this.x=x;this.y=y;}
+        private final int x,y,width,height;
+        private Edit(Portal portal,int destination,int x,int y,int width,int height){
+            this.portal=portal;this.destination=destination;this.x=x;this.y=y;this.width=width;this.height=height;
+        }
         private boolean moved(){return x!=portal.x||y!=portal.y;}
+        private boolean resized(){return width!=portal.width||height!=portal.height;}
         public void export(File output)throws IOException{new Batch(List.of(this)).export(output);}
     }
     private static int start(int scene){
