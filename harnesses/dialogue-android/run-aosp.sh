@@ -59,7 +59,13 @@ else
     echo 'KVM device: readable/writable; emulator did not confirm usability'
     tail -10 "$work/accel.log" || :
 fi
-if [[ "$accel" = off ]]; then export ANDROID_I_WANT_MY_TCG=yes; fi
+if [[ "$accel" = off ]]; then
+    if [[ "${STUDIO_AOSP_REQUIRE_KVM:-0}" = 1 ]]; then
+        echo 'Accelerated AOSP QA requires usable KVM; refusing to boot under TCG.' >&2
+        exit 1
+    fi
+    export ANDROID_I_WANT_MY_TCG=yes
+fi
 source harnesses/dialogue-android/select-aosp-gpu.sh
 timeout 8 "$emulator" -version >"$work/version.log" 2>&1 || :
 grep -m1 -Ei 'Android emulator version [0-9]' "$work/version.log" || :

@@ -43,5 +43,16 @@ jobs:
           bash harnesses/dialogue-android/check-aosp-gpu.sh
           ./tools/build-gba-engine.sh
           ./gradlew --no-daemon --init-script "$PWD/harnesses/dialogue-android/lab.init.gradle" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Grant only the hosted runner access to KVM
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/studio-dialogue-ui-aosp
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Run once through the dashboard and the genuine picker on disposable AOSP 35
+        env:
+          STUDIO_AOSP_REQUIRE_KVM: "1"
         run: bash harnesses/dialogue-android/run-aosp.sh
