@@ -638,6 +638,7 @@ public final class StudioRomDialogue {
                                 4,null,0,null,-1,null,ToneField.SAMPLE_FREQUENCY));
                         bindings.add(new Line(s,e,at+10,Integer.toString(duration),triggers[trigger],
                                 2,null,0,null,-1,null,ToneField.SAMPLE_DURATION));
+                        addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,"Tocar muestra PCM");
                     }
                     continue;
                 }

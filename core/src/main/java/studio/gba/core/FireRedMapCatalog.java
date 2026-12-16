@@ -85,13 +85,13 @@ public final class FireRedMapCatalog {
         public final List<Link> links;
         private final long anchor;
         final long layoutRecord, gridStart, gridEnd, primaryTileset, secondaryTileset;
-        final long eventRoot, scriptRoot, connectionRoot;
+        final long eventRoot, scriptRoot, connectionRoot, connectionRows;
         final Object catalogIdentity;
         final List<StaticWarp> staticWarps;
         final List<WarpCell> warpCells;
         final List<EventSpan> eventSpans;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
-                      long eventRoot, long scriptRoot, long connectionRoot, List<Link> links, BorderPattern border,
+                      long eventRoot, long scriptRoot, long connectionRoot, long connectionRows, List<Link> links, BorderPattern border,
                       long anchor, long layoutRecord, long gridStart,
                       long primaryTileset, long secondaryTileset,
                       Object catalogIdentity, List<StaticWarp> staticWarps,
@@ -101,6 +101,7 @@ public final class FireRedMapCatalog {
             this.objects = counts[0]; this.warps = counts[1];
             this.coordinateEvents = counts[2]; this.backgroundEvents = counts[3];
             this.eventRoot = eventRoot; this.scriptRoot = scriptRoot; this.connectionRoot = connectionRoot;
+            this.connectionRows = connectionRows;
             this.mapScripts = scriptRoot != 0; this.links = Collections.unmodifiableList(links);
             this.anchor = anchor; this.border = border;
             this.layoutRecord = layoutRecord;
@@ -127,6 +128,7 @@ public final class FireRedMapCatalog {
                 rows.add(span(EventSpan.NAMES[events.kind], events.start, events.end - events.start));
             rows.add(connectionRoot == 0 ? "Tabla de conexiones: ausente"
                     : span("Cabecera de conexiones (" + links.size() + " registros validados)", connectionRoot, 8));
+            if (connectionRows != 0) rows.add(span("Registros de conexión", connectionRows, 12L * links.size()));
             rows.add(scriptRoot == 0 ? "Raíz de scripts de mapa: ausente"
                     : String.format(java.util.Locale.ROOT, "Raíz de scripts de mapa: 0x%08X · longitud y contenido desconocidos", scriptRoot));
             return List.copyOf(rows);
@@ -281,13 +283,14 @@ public final class FireRedMapCatalog {
             }
         }
         List<Link> links = new ArrayList<>();
-        long connection = u32(header, 12);
+        long connection = u32(header, 12), connectionRows = 0;
         if (connection != 0) {
             byte[] table = read(file, connection, 8, 4);
             long n = u32(table, 0);
             if (n > LIMIT_CONNECTIONS) throw invalid("cantidad de conexiones");
             if (n != 0) {
-                byte[] rows = read(file, u32(table, 4), (int)n * 12, 4);
+                connectionRows = u32(table, 4);
+                byte[] rows = read(file, connectionRows, (int)n * 12, 4);
                 for (int i = 0; i < n; i++) {
                     int at = i * 12, direction = u8(rows, at), g = u8(rows, at + 8), m = u8(rows, at + 9);
                     if (direction < 1 || direction > 6 || !validId(g, m, limits))
@@ -296,7 +299,7 @@ public final class FireRedMapCatalog {
                 }
             }
         }
-        return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, events, scripts, connection,
+        return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, events, scripts, connection, connectionRows,
                 links, border, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, warpCells, eventSpans);
     }
 

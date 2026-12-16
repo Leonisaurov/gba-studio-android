@@ -631,6 +631,46 @@ public final class RomMapNavigation {
         return moveTo(peer.map, null);
     }
 
+    public static final class ConnectionListPeer {
+        public final FireRedMapCatalog.Entry map;
+        public final long bytes;
+        public final boolean exact;
+        private final Object origin;
+
+        private ConnectionListPeer(FireRedMapCatalog.Entry map, long bytes, boolean exact, Object origin) {
+            this.map = map; this.bytes = bytes; this.exact = exact; this.origin = origin;
+        }
+
+        public String label() {
+            return map.label() + "\n" + (exact ? "Misma lista de registros" : "Solapamiento parcial de bytes")
+                    + " · " + bytes + " bytes";
+        }
+    }
+
+    /** Compare validated non-empty record ranges, independent of the descriptor address. */
+    public List<ConnectionListPeer> sharedConnectionLists() {
+        if (current.connectionRows == 0) return List.of();
+        long from = current.connectionRows, end = from + 12L * current.links.size();
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var result = new ArrayList<ConnectionListPeer>();
+        for (var candidate : maps) {
+            if (candidate == current || candidate.catalogIdentity != current.catalogIdentity
+                    || candidate.connectionRows == 0) continue;
+            long peerFrom = candidate.connectionRows, peerEnd = peerFrom + 12L * candidate.links.size();
+            long overlap = Math.min(end, peerEnd) - Math.max(from, peerFrom);
+            if (overlap > 0)
+                result.add(new ConnectionListPeer(candidate, overlap, from == peerFrom && end == peerEnd, stamp));
+        }
+        return List.copyOf(result);
+    }
+
+    public RomMapNavigation inspectConnectionListPeer(ConnectionListPeer peer) {
+        if (peer == null || peer.origin != stamp)
+            throw new IllegalArgumentException("La lista no pertenece a este mapa abierto");
+        return moveTo(peer.map, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {

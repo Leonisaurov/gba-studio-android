@@ -59,6 +59,12 @@ descriptor de conexiones. Señala si coinciden desde campos de distinto tipo.
 No interpreta los scripts ni afirma que ambos mapas ejecuten los mismos eventos.
 Una dirección nula o dos contenidos iguales en direcciones distintas no aparecen.
 
+**Listas de conexiones compartidas** compara los rangos de los registros,
+no la dirección de la cabecera. Dos mapas pueden compartir la lista
+completa o solo parte de sus bytes. El panel distingue ambos casos y
+permite abrir el otro mapa en modo de lectura, sin afirmar que se pueda
+viajar entre ellos.
+
 **Estructuras de este mapa** muestra qué rangos leyó Studio: cabeceras,
 cuadrícula, borde y tablas de eventos reconocidas. Para un script solo
 muestra su dirección de inicio: no deduce el tamaño de la rutina, sus

@@ -20,8 +20,14 @@ public final class StudioRomSamplePcmFixture {
         var rows=source.lines().stream().filter(line->line.tone!=null&&line.tone.sample()).toList();
         if(rows.size()!=2)throw new AssertionError("sample fields not recognized");
         var draft=source.draft();
-        draft.add(draft.plan(rows.get(0),"880"));
-        draft.add(draft.plan(rows.get(1),"15"));
+        boolean buttons=args.length==2&&args[1].equals("buttons");
+        if(buttons){
+            var button=source.editorRows().stream().filter(row->row.buttonBinding()).findFirst().orElseThrow();
+            draft.add(draft.plan(button,"UP"));
+        }else{
+            draft.add(draft.plan(rows.get(0),"880"));
+            draft.add(draft.plan(rows.get(1),"15"));
+        }
         var patch=out.resolve("sample.bps");
         var modified=out.resolve("patch.gba");
         draft.snapshot().export(patch.toFile());
@@ -30,9 +36,12 @@ public final class StudioRomSamplePcmFixture {
         var expected=original.clone();
         int period=2048-131072/880;
         int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
-        expected[at+8]=(byte)period;
-        expected[at+9]=(byte)(period>>>8);
-        expected[at+10]=15;
+        if(buttons)expected[at+2]=64;
+        else{
+            expected[at+8]=(byte)period;
+            expected[at+9]=(byte)(period>>>8);
+            expected[at+10]=15;
+        }
         if(!Arrays.equals(expected,Files.readAllBytes(modified)))throw new AssertionError("waveform or trigger changed");
     }
 }

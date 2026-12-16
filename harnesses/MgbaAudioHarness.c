@@ -203,6 +203,18 @@ static int verifySamplePatch(const char* base,const char* patched){
     return 0;
 }
 
+static int verifySampleButtonPatch(const char* base,const char* patched){
+    struct Sample a=measureSample(base,1u),b=measureSample(patched,1u<<6);
+    struct Sample before=measureSample(base,1u<<6),after=measureSample(patched,1u);
+    if(a.other||b.other||before.other||after.other||
+       a.activeFrames<6||a.audibleFrames<6||a.edges<5||
+       a.activeFrames!=b.activeFrames||a.audibleFrames!=b.audibleFrames||
+       a.maxRange!=b.maxRange||a.edges!=b.edges||
+       before.activeFrames||before.audibleFrames||after.activeFrames||after.audibleFrames)return 1;
+    printf("STUDIO_AUTHORED_SAMPLE_BUTTON_NATIVE_PCM_A_TO_UP_OK %d %d\n",a.activeFrames,a.audibleFrames);
+    return 0;
+}
+
 static int verifyPlaybackPatch(const char* base,const char* patched){
     struct Score a=measure(base),b=measure(patched);
     printf("Reproducción PCM: canales %d → %d, cuadros tardíos activos %d → %d\n",
@@ -216,6 +228,7 @@ static int verifyPlaybackPatch(const char* base,const char* patched){
 int main(int argc, char** argv) {
     if(argc==4&&!strcmp(argv[1],"--playback-bps"))return verifyPlaybackPatch(argv[2],argv[3]);
     if(argc==4&&!strcmp(argv[1],"--sample-bps"))return verifySamplePatch(argv[2],argv[3]);
+    if(argc==4&&!strcmp(argv[1],"--sample-button-bps"))return verifySampleButtonPatch(argv[2],argv[3]);
     if(argc==3)return verifyScorePatch(argv[1],argv[2]);
     if (argc != 2) {
         fprintf(stderr, "Uso: MgbaAudioHarness audio.gba\n");

@@ -1009,6 +1009,9 @@ public final class StudioRomDialogueHarness {
                 &&rows.get(0).original.equals("441")&&rows.get(2).original.equals("65"),"both sample ABI variants");
         var frequency=rows.get(0);
         var duration=rows.get(1);
+        var binding=source.editorRows().stream().filter(line->line.event==0&&line.buttonBinding())
+                .findFirst().orElseThrow();
+        require(binding.original.equals("A"),"gated sample button is recognized");
         var draft=source.draft();
         for(String bad:new String[]{"064","2001","440","441","2.5","-8"})
             refuse(()->draft.plan(frequency,bad),"sample frequency bounds and quantized no-op");
@@ -1036,13 +1039,32 @@ public final class StudioRomDialogueHarness {
             byte[] bad=original.clone();bad[offset]=(byte)(offset==at+2?3:1);
             Files.write(base,bad);
             var limited=StudioRomTerrain.open(base.toFile()).inspectDialogues().lines();
-            require(limited.stream().noneMatch(line->line.event==0&&line.tone!=null&&line.tone.sample())
+            require(limited.stream().noneMatch(line->line.event==0&&
+                            (line.buttonBinding()||line.tone!=null&&line.tone.sample()))
                     &&limited.stream().anyMatch(line->line.event==1&&line.tone!=null&&line.tone.sample()),
                     "bad button, condition payload or padding is not edited");
         }
         Files.write(base,original);
+        var remap=source.draft();
+        refuse(()->remap.plan(binding,"B"),"must not displace second PCM event");
+        refuse(()->remap.plan(binding,"A"),"same button is not an edit");
+        remap.add(remap.plan(binding,"UP"));
+        remap.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        expected=original.clone();expected[at+2]=64;
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "PCM remap changes only the button byte");
+        require(StudioRomTerrain.open(output.toFile()).inspectDialogues().editorRows().stream()
+                .anyMatch(line->line.event==0&&line.buttonBinding()&&"UP".equals(line.original)),
+                "PCM remap still inspects after BPS replay");
+        byte[] chain=original.clone();
+        chain[at+GbaRomExporter.EVENT_DATA_SIZE+2]=1;
+        Files.write(base,chain);
+        require(StudioRomTerrain.open(base.toFile()).inspectDialogues().editorRows().stream()
+                .noneMatch(line->line.buttonBinding()),"preserve shared-button sequence");
         Files.delete(base);Files.delete(patch);Files.delete(output);
         System.out.println("STUDIO_AUTHORED_SAMPLE_RATE_DURATION_EXACT_BPS_WAVEFORM_AND_GUARDS_OK");
+        System.out.println("STUDIO_AUTHORED_SAMPLE_BUTTON_EXACT_BPS_AND_CONFLICT_GUARDS_OK");
     }
     private static void scriptRemoval(Path work,boolean nativeWitness)throws Exception{
         Files.createDirectories(work);

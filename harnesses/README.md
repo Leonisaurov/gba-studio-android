@@ -163,3 +163,13 @@ as `run-studio-score-pcm.sh`. It verifies all channel/repeat transitions with
 and without a signed condition, exact single-byte BPS patching, undo, and
 rejection of opaque or multi-score scenes. The native witness compares a
 one-shot score on channel 1 with the same score looping on channel 2.
+
+### Focused native replay
+
+With the same matching `MGBA_SRC` and `MGBA_BUILD` as CI,
+`bash harnesses/run-studio-rom-terrain-mgba.sh --assembly` checks only
+imported ASM-to-BPS replay, and `--terrain-transforms` checks map-region
+exchange and reflection on ROMs created by Studio. Both include their
+original-ROM negative controls and do not need a retail ROM. The options
+are for machines with limited temporary space; use the no-option command
+for the full native gate.

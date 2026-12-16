@@ -25,3 +25,13 @@ if [ "$negative" -ne 1 ]; then
     exit 1
 fi
 "$out/sample-pcm" --sample-bps "$out/base.gba" "$out/patch.gba"
+
+rm -- "$out/patch.gba"
+java -XX:-UsePerfData -cp "$out/classes" studio.gba.core.StudioRomSamplePcmFixture "$out" buttons
+negative=0
+"$out/sample-pcm" --sample-button-bps "$out/base.gba" "$out/base.gba" || negative=$?
+if [ "$negative" -ne 1 ]; then
+    echo "The unchanged PCM button control did not reject normally (status $negative)" >&2
+    exit 1
+fi
+"$out/sample-pcm" --sample-button-bps "$out/base.gba" "$out/patch.gba"

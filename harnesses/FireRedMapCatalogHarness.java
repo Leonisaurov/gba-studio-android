@@ -298,6 +298,38 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_HEADER_TARGET_SHARING_EXACT_CROSS_TYPE_SNAPSHOT_AND_NAVIGATION_OK");
     }
 
+    private static void sharedConnectionLists(File path)throws IOException{
+        var bytes=fixture();
+        bytes.putInt(ZERO+12,pointer(0x2c0)).putInt(0x2c0,2).putInt(0x2c4,pointer(ROW));
+        bytes.putInt(LINKS,2);
+        bytes.putInt(TWO+12,pointer(0x2d0)).putInt(0x2d0,1).putInt(0x2d4,pointer(ROW+12));
+        bytes.put(ROW+12,(byte)4); // Second record, destination 0:0.
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(1),maps.get(0)),maps.get(0));
+        var peers=nav.sharedConnectionLists();
+        check(peers.size()==2&&peers.get(0).map==maps.get(1)&&peers.get(0).exact&&peers.get(0).bytes==24
+                &&peers.get(1).map==maps.get(2)&&!peers.get(1).exact&&peers.get(1).bytes==12,
+                "different descriptors, exact and partial record spans in map order");
+        check(nav.sharedHeaderTargets().isEmpty()&&maps.get(0).provenance().contains("Registros de conexión: 0x08000340 · 24 bytes"),
+                "record spans independent of header pointers");
+        var visited=nav.inspectConnectionListPeer(peers.get(1));
+        check(visited.current==maps.get(2)&&visited.back().current==maps.get(0),"read-only inspection and back");
+        try{visited.inspectConnectionListPeer(peers.get(1));throw new AssertionError("stale list row");}
+        catch(IllegalArgumentException expected){}
+        try{peers.clear();throw new AssertionError("mutable list");}catch(UnsupportedOperationException expected){}
+        // Duplicate contents elsewhere aren't aliases; empty descriptors claim no rows.
+        for(int i=0;i<24;i++)bytes.put(ROW+24+i,bytes.get(ROW+i));
+        bytes.putInt(LINKS+4,pointer(ROW+24)).putInt(0x2d0,0).putInt(0x2d4,pointer(0x800));
+        var distinct=read(path,bytes);
+        check(RomMapNavigation.start(distinct,distinct.get(0)).sharedConnectionLists().isEmpty()
+                &&distinct.get(2).provenance().stream().noneMatch(row->row.startsWith("Registros de conexión:")),
+                "adjacent identical contents and empty descriptors never share spans");
+        check(RomMapNavigation.start(List.of(maps.get(0),distinct.get(1),distinct.get(2)),maps.get(0))
+                .sharedConnectionLists().isEmpty(),"no cross-snapshot pointers");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read-only");
+        System.out.println("STUDIO_CONNECTION_LIST_SPANS_EXACT_PARTIAL_AND_SNAPSHOT_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -1081,6 +1113,7 @@ public final class FireRedMapCatalogHarness {
             tilesetReferences(p);
             eventStorage(p);
             sharedHeaders(p);
+            sharedConnectionLists(p);
             navigation(p);
             incomingConnections(p);
             connectionReferences(p);

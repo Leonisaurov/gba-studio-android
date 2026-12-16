@@ -1,27 +1,62 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+suite=${1:---all}
+if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms ]]; then
+  echo "Usage: $0 [--all | --assembly | --terrain-transforms]" >&2
+  exit 2
+fi
 : "${MGBA_SRC:?stock mGBA source path}" "${MGBA_BUILD:?matching stock mGBA build path}"
 MGBA_LIB=${MGBA_LIB:-"$MGBA_BUILD/libmgba.a"}
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/classes" "$w/assembly" "$w/artifacts" "$w/dialogue" "$w/portals" "$w/menus"
+mkdir -p "$w/classes" "$w/assembly" "$w/dialogue" "$w/portals" "$w/menus"
 find core/src/main/java -name '*.java' >"$w/sources"
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java harnesses/StudioRomMenuNativeFixture.java harnesses/AssemblyWindowPatchHarness.java
 cp -R core/src/main/resources/. "$w/classes/"
 cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
   harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_LIB" -lm -lpthread -ldl -o "$w/mgba"
-# An imported ROM, not a Studio project: execute the changed instruction after replaying BPS.
-java -cp "$w/classes" AssemblyWindowPatchHarness "$w/assembly" --native
-"$w/mgba" "$w/assembly/asm-origin.gba" "$w/assembly/asm-patched.gba" imported-asm
-negative=0
-"$w/mgba" "$w/assembly/asm-origin.gba" "$w/assembly/asm-origin.gba" imported-asm || negative=$?
-test "$negative" -eq 59
-java -cp "$w/classes" AssemblyWindowPatchHarness "$w/assembly" --native-batch
-"$w/mgba" "$w/assembly/asm-batch-origin.gba" "$w/assembly/asm-batch-patched.gba" imported-asm-batch
-negative=0
-"$w/mgba" "$w/assembly/asm-batch-origin.gba" "$w/assembly/asm-batch-origin.gba" imported-asm-batch || negative=$?
-test "$negative" -eq 59
+replay_assembly() {
+  # An imported ROM, not a Studio project: execute the changed instruction after replaying BPS.
+  java -cp "$w/classes" AssemblyWindowPatchHarness "$w/assembly" --native
+  "$w/mgba" "$w/assembly/asm-origin.gba" "$w/assembly/asm-patched.gba" imported-asm
+  negative=0
+  "$w/mgba" "$w/assembly/asm-origin.gba" "$w/assembly/asm-origin.gba" imported-asm || negative=$?
+  test "$negative" -eq 59
+  java -cp "$w/classes" AssemblyWindowPatchHarness "$w/assembly" --native-batch
+  "$w/mgba" "$w/assembly/asm-batch-origin.gba" "$w/assembly/asm-batch-patched.gba" imported-asm-batch
+  negative=0
+  "$w/mgba" "$w/assembly/asm-batch-origin.gba" "$w/assembly/asm-batch-origin.gba" imported-asm-batch || negative=$?
+  test "$negative" -eq 59
+}
+
+replay_terrain_transforms() {
+  mkdir "$w/artifacts"
+  java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts" swap
+  "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/swap.gba" swap
+  negative=0
+  "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" swap || negative=$?
+  test "$negative" -eq 59
+  rm -r "$w/artifacts"
+  mkdir "$w/artifacts"
+  java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts" mirror
+  "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/mirror.gba" mirror
+  negative=0
+  "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" mirror || negative=$?
+  test "$negative" -eq 60
+  rm -r "$w/artifacts"
+}
+
+if [[ "$suite" == --assembly ]]; then
+  replay_assembly
+  exit 0
+elif [[ "$suite" == --terrain-transforms ]]; then
+  replay_terrain_transforms
+  exit 0
+fi
+replay_assembly
+rm -r "$w/assembly"
+mkdir "$w/artifacts"
 # Keep only the current fixture family: authored BPS cases contain full ROMs.
 java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts"
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/replay.gba"
@@ -43,20 +78,7 @@ negative=0
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" turn || negative=$?
 test "$negative" -eq 43
 rm -r "$w/artifacts"
-mkdir "$w/artifacts"
-java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts" swap
-"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/swap.gba" swap
-negative=0
-"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" swap || negative=$?
-test "$negative" -eq 59
-rm -r "$w/artifacts"
-mkdir "$w/artifacts"
-java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts" mirror
-"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/mirror.gba" mirror
-negative=0
-"$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" mirror || negative=$?
-test "$negative" -eq 60
-rm -r "$w/artifacts"
+replay_terrain_transforms
 java -cp "$w/classes" studio.gba.core.StudioRomDialogueHarness "$w/dialogue"
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/replay.gba" dialogue
 "$w/mgba" "$w/dialogue/origin.gba" "$w/dialogue/batch.gba" dialogue

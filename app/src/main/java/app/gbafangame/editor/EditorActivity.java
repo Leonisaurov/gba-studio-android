@@ -1426,6 +1426,7 @@ public final class EditorActivity extends Activity {
                 var navigation=cloneArrival==null?sourceNavigation:cloneArrival.navigation;
                 var cloneLinks=navigation.cloneLinks(view);
                 var headerPeers=navigation.sharedHeaderTargets();
+                var connectionListPeers=navigation.sharedConnectionLists();
                 RomMapNavigation.Arrival landing=arrival==null?null:navigation.arrival(arrival,view);
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
@@ -1945,6 +1946,20 @@ public final class EditorActivity extends Activity {
                             picker.setNegativeButton("Volver",null).show();
                         });
                         body.addView(travel);
+                    }
+                    if(!connectionListPeers.isEmpty()){
+                        Button lists=new Button(this);
+                        lists.setText("Listas de conexión compartidas ("+connectionListPeers.size()+")");
+                        lists.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=connectionListPeers.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Registros compartidos · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    showMapStructure(base,navigation.inspectConnectionListPeer(connectionListPeers.get(i)),mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(lists);
                     }
                     if(!connectionReferences.isEmpty()){
                         Button report=new Button(this);
