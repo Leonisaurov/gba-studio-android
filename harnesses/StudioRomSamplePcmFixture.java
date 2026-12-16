@@ -21,7 +21,11 @@ public final class StudioRomSamplePcmFixture {
         if(rows.size()!=2)throw new AssertionError("sample fields not recognized");
         var draft=source.draft();
         boolean buttons=args.length==2&&args[1].equals("buttons");
-        if(buttons){
+        boolean waveform=args.length==2&&args[1].equals("waveform");
+        if(waveform){
+            var shape=source.editorRows().stream().filter(row->row.sampleWaveform()).findFirst().orElseThrow();
+            draft.add(draft.plan(shape,"F123456789ABCDE0".repeat(2)));
+        }else if(buttons){
             var button=source.editorRows().stream().filter(row->row.buttonBinding()).findFirst().orElseThrow();
             draft.add(draft.plan(button,"UP"));
         }else{
@@ -36,7 +40,11 @@ public final class StudioRomSamplePcmFixture {
         var expected=original.clone();
         int period=2048-131072/880;
         int at=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
-        if(buttons)expected[at+2]=64;
+        if(waveform){
+            byte[] samples={(byte)0x1F,0x32,0x54,0x76,(byte)0x98,(byte)0xBA,(byte)0xDC,0x0E};
+            System.arraycopy(samples,0,expected,at+22,8);
+            System.arraycopy(samples,0,expected,at+30,8);
+        }else if(buttons)expected[at+2]=64;
         else{
             expected[at+8]=(byte)period;
             expected[at+9]=(byte)(period>>>8);

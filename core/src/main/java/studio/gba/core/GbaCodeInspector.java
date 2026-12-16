@@ -123,6 +123,30 @@ public final class GbaCodeInspector {
         }
     }
 
+    /**
+     * Direct destinations from the displayed rows, in listing order. Do not offer
+     * indirect/out-of-ROM targets, or the middle of a multi-halfword row in view.
+     * This is navigation through a linear reading, not a claim of reachable code.
+     */
+    public static List<Row> directNavigationTargets(List<PreviewRow> preview) {
+        if (preview == null || preview.size() > MAX_ROWS) throw new IllegalArgumentException("Invalid preview");
+        List<Row> targets = new ArrayList<>();
+        for (PreviewRow entry : preview) {
+            Row branch = entry.instruction;
+            if (branch.kind != Kind.DIRECT_BRANCH || !branch.targetInRom) continue;
+            boolean splitsRow = false;
+            for (PreviewRow neighbor : preview) {
+                Row row = neighbor.instruction;
+                if (branch.targetAddress > row.address && branch.targetAddress < row.address + row.width) {
+                    splitsRow = true;
+                    break;
+                }
+            }
+            if (!splitsRow) targets.add(branch);
+        }
+        return Collections.unmodifiableList(targets);
+    }
+
     private static Integer literalAddress(Row row, Mode mode) {
         if (row.kind != Kind.INSTRUCTION) return null;
         int w = row.raw;

@@ -69,6 +69,76 @@ public final class FireRedMapCatalogHarness {
         read(path,fixture());
         check(maps.get(0).provenance().equals(first),"captured provenance is stable after file replacement");
     }
+    private static FireRedMapScripts scripts(File file, ByteBuffer b, int map) throws IOException {
+        var maps = read(file, b);
+        try(var rom = new RandomAccessFile(file, "r")) {
+            return FireRedMapCatalog.inspectScriptsSchema(rom, maps.get(map), maps, BASE+ROOT, BASE+LAYOUTS,
+                    new int[]{2,1});
+        }
+    }
+    private static ByteBuffer scriptFixture() {
+        var b = fixture();
+        b.put(0x2a1,(byte)1).putInt(0x2a2,pointer(0x701));
+        b.put(0x2a6,(byte)2).putInt(0x2a7,pointer(0x2b3));
+        b.put(0x2ab,(byte)4).putInt(0x2ac,pointer(0x2b3));
+        b.put(0x2b0,(byte)0);
+        b.putShort(0x2b3,(short)0x4041).putShort(0x2b5,(short)0x8000).putInt(0x2b7,pointer(0x705));
+        b.putShort(0x2bb,(short)0x4050).putShort(0x2bd,(short)7).putInt(0x2bf,pointer(0x709));
+        b.putShort(0x2c3,(short)0);
+        b.put(0x701,(byte)0xff).put(0x705,(byte)0xfa).put(0x709,(byte)0xff);
+        return b;
+    }
+    private static void mapScriptDirectories(File path) throws IOException {
+        var b = scriptFixture();
+        var directory = scripts(path, b, 0);
+        check(directory.rootAddress==pointer(0x2a1) && directory.directoryBytes==16 && directory.rows.size()==3,
+                "packed odd-address directory, bounded terminator");
+        var load = directory.rows.get(0);
+        check(load.trigger()==FireRedMapScripts.Trigger.LOAD && load.targetAddress()==pointer(0x701)
+                && load.recordAddress()==pointer(0x2a1) && load.conditions().isEmpty(), "plain trigger pointer only");
+        var frame = directory.rows.get(1);
+        var warp = directory.rows.get(2);
+        check(frame.isConditionalTable() && warp.isConditionalTable() && frame.conditions().equals(warp.conditions()),
+                "exact shared conditional table, not two independent owners");
+        check(frame.conditions().equals(List.of(
+                new FireRedMapScripts.Condition(pointer(0x2b3),0x4041,0x8000,pointer(0x705)),
+                new FireRedMapScripts.Condition(pointer(0x2bb),0x4050,7,pointer(0x709)))),
+                "two raw operands with exact ordered records and opaque script targets");
+        check(scripts(path, b, 1).rootAddress==0 && scripts(path,b,1).rows.isEmpty(),"absent directory");
+        check(scripts(path, b.putInt(ONE+8,pointer(0x2a1)),1).rows.equals(directory.rows),
+                "exact shared directory root can be inspected");
+        for (var bad : List.of(scriptFixture().put(0x2a6,(byte)1),scriptFixture().put(0x2a6,(byte)8),
+                scriptFixture().putInt(0x2a2,pointer(0x500)), // points to map grid
+                scriptFixture().putInt(0x2b7,pointer(0x2bc)), // points into own condition table
+                scriptFixture().putInt(0x2ac,pointer(0x2bb)), // second conditional root in first table
+                scriptFixture().putInt(TWO+8,pointer(0x2aa)), // foreign directory alias inside tag row
+                scriptFixture().putInt(0x2a7,pointer(0x7ff)), // truncated sentinel
+                scriptFixture().putInt(ZERO+8,pointer(0x280)), // directory overlays border
+                scriptFixture().putInt(ZERO+8,pointer(0x7ff)).put(0x7ff,(byte)1))) {
+            try { scripts(path,bad,0); throw new AssertionError("unsafe directory accepted"); }
+            catch (IOException expected) {}
+        }
+        var many = ByteBuffer.allocate(0xa00).order(ByteOrder.LITTLE_ENDIAN);
+        many.put(scriptFixture().array());
+        many.put(0x2ab,(byte)0).putInt(0x2a7,pointer(0x630));
+        for(int i=0;i<65;i++) many.putShort(0x630+8*i,(short)1).putInt(0x634+8*i,pointer(0x560));
+        try { scripts(path,many,0); throw new AssertionError("too many conditional entries accepted"); }
+        catch (IOException expected) { check(expected.getMessage().contains("demasiado larga"),"bounded to 64 conditions"); }
+        var before=read(path,scriptFixture());
+        var after=read(path,scriptFixture().putInt(ZERO+8,pointer(0x2b3)));
+        try(var file=new RandomAccessFile(path,"r")){
+            try { FireRedMapCatalog.inspectScriptsSchema(file,before.get(0),after,BASE+ROOT,BASE+LAYOUTS,new int[]{2,1});
+                throw new AssertionError("foreign catalog entry accepted"); }
+            catch (IOException expected) {}
+            try { FireRedMapCatalog.inspectScriptsSchema(file,before.get(0),before,BASE+ROOT,BASE+LAYOUTS,new int[]{2,1});
+                throw new AssertionError("changed root was not caught"); }
+            catch (IOException expected) {}
+        }
+        try { FireRedMapCatalog.inspectScripts(path,0,0); throw new AssertionError("public profile admitted synthetic cart"); }
+        catch (IOException expected) { check(expected.getMessage().contains("revisión 1"),"exact profile guard"); }
+        System.out.println("STUDIO_IMPORTED_MAP_SCRIPT_DIRECTORY_AND_CONDITIONAL_TABLE_GUARDS_OK");
+    }
+
     private static void catalogFilters(File path)throws IOException{
         var all=read(path,fixture());
         var zero=all.get(0);
@@ -1139,6 +1209,7 @@ public final class FireRedMapCatalogHarness {
             catch(IOException expected){}
             directMapLookup(p);
             provenance(p);
+            mapScriptDirectories(p);
             catalogFilters(p);
             borderPattern(p);
             borderPeers(p);

@@ -4,6 +4,7 @@
 #include <mgba/core/core.h>
 #include <mgba/core/blip_buf.h>
 #include <mgba/gba/core.h>
+#include <mgba/internal/gba/gba.h>
 #include <mgba-util/vfs.h>
 
 #define SOUNDCNT_X 0x04000084u
@@ -215,6 +216,49 @@ static int verifySampleButtonPatch(const char* base,const char* patched){
     return 0;
 }
 
+// mGBA rotates the four active wave words as samples are consumed. Compare
+// all 32 nibbles in playback order up to that cyclic rotation.
+static unsigned waveNibble(const uint32_t* words,unsigned i){
+    return (words[i/8]>>(4*((i%8)^1)))&15u;
+}
+static int waveMatches(const uint32_t* observed,const uint32_t* expected){
+    for(unsigned shift=0;shift<32;shift++){
+        unsigned i=0;
+        while(i<32&&waveNibble(observed,i)==waveNibble(expected,(i+shift)%32))i++;
+        if(i==32)return 1;
+    }
+    return 0;
+}
+
+// Inspect the uploaded PSG waveform bank while the CPU runs the authored event.
+static int measureWaveBank(const char* path,uint16_t key,const uint32_t expected[4]){
+    struct mCore* core=openCore(path);
+    if(!core)return -1;
+    struct GBA* gba=core->board;
+    int active=0, mismatch=0;
+    for(int f=-50;f<20;f++){
+        core->setKeys(core,f==0?key:0);
+        core->runFrame(core);
+        if(f<0||!(core->busRead16(core,SOUNDCNT_X)&4u))continue;
+        active++;
+        if(!waveMatches(gba->audio.psg.ch3.wavedata32+4,expected)){
+            if(!mismatch)fprintf(stderr,"Wave bank %d unexpected: %08x %08x %08x %08x\n",gba->audio.psg.ch3.bank, gba->audio.psg.ch3.wavedata32[4],gba->audio.psg.ch3.wavedata32[5],gba->audio.psg.ch3.wavedata32[6],gba->audio.psg.ch3.wavedata32[7]);
+            mismatch=1;
+        }
+    }
+    closeCore(core);
+    return mismatch?-1:active;
+}
+
+static int verifySampleWaveformPatch(const char* base,const char* patched){
+    const uint32_t before[]={0x76543210,0xFEDCBA98,0x789ABCDE,0x00123456};
+    const uint32_t after[]={0x7654321F,0x0EDCBA98,0x7654321F,0x0EDCBA98};
+    int a=measureWaveBank(base,1u,before),b=measureWaveBank(patched,1u,after);
+    if(a<6||a>9||a!=b||measureWaveBank(patched,2u,after)!=0)return 1;
+    printf("STUDIO_AUTHORED_SAMPLE_WAVEFORM_NATIVE_UPLOAD_BANK_EXACT_OK %d\n",a);
+    return 0;
+}
+
 static int verifyPlaybackPatch(const char* base,const char* patched){
     struct Score a=measure(base),b=measure(patched);
     printf("Reproducción PCM: canales %d → %d, cuadros tardíos activos %d → %d\n",
@@ -229,6 +273,7 @@ int main(int argc, char** argv) {
     if(argc==4&&!strcmp(argv[1],"--playback-bps"))return verifyPlaybackPatch(argv[2],argv[3]);
     if(argc==4&&!strcmp(argv[1],"--sample-bps"))return verifySamplePatch(argv[2],argv[3]);
     if(argc==4&&!strcmp(argv[1],"--sample-button-bps"))return verifySampleButtonPatch(argv[2],argv[3]);
+    if(argc==4&&!strcmp(argv[1],"--sample-waveform-bps"))return verifySampleWaveformPatch(argv[2],argv[3]);
     if(argc==3)return verifyScorePatch(argv[1],argv[2]);
     if (argc != 2) {
         fprintf(stderr, "Uso: MgbaAudioHarness audio.gba\n");

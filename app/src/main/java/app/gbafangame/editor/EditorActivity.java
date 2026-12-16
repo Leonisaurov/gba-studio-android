@@ -1468,11 +1468,17 @@ public final class EditorActivity extends Activity {
                         new AlertDialog.Builder(this).setTitle("Estructura reconocida · Solo lectura")
                             .setMessage(String.join("\n",e.provenance())+"\n\n"
                                 +"Son rangos de registros validados, no todos los datos del mapa. "
-                                +"Los scripts no se leen ni se ejecutan. Esto no recupera código fuente "
+                                +"El contenido de los scripts no se ejecuta ni se muestra aquí. Esto no recupera código fuente "
                                 +"ni significa que estos datos se puedan editar.")
                             .setPositiveButton("Volver al mapa",null).show();
                     });
                     body.addView(provenance);
+                    if(e.mapScripts){
+                        Button scripts=new Button(this);
+                        scripts.setText("Cuándo se llaman los scripts");
+                        scripts.setOnClickListener(v->showImportedMapScripts(base,e,mapDialog,scripts));
+                        body.addView(scripts);
+                    }
 
                     Button resources=new Button(this);
                     resources.setText("Recursos gráficos compartidos");
@@ -2213,6 +2219,54 @@ public final class EditorActivity extends Activity {
         return true;
     }
 
+    private void showImportedMapScripts(File base,FireRedMapCatalog.Entry entry,AlertDialog origin,Button button){
+        if(closed||busy||base!=original||!origin.isShowing())return;
+        button.setEnabled(false);
+        worker.execute(()->{
+            studio.gba.core.FireRedMapScripts result=null;
+            String failure=null;
+            try{result=FireRedMapCatalog.inspectScripts(base,entry.group,entry.map);}
+            catch(IOException problem){failure=problem.getMessage();}
+            final var directory=result;
+            final String reason=failure;
+            runOnUiThread(()->{
+                button.setEnabled(true);
+                if(closed||base!=original||!origin.isShowing())return;
+                var panel=new AlertDialog.Builder(this).setTitle("Scripts de mapa · Solo lectura")
+                    .setPositiveButton("Volver al mapa",null);
+                if(directory==null){
+                    panel.setMessage("No se reconoció la estructura. "+(reason==null?"":reason)).show();
+                    return;
+                }
+                if(directory.rows.isEmpty()){
+                    panel.setMessage(directory.rootAddress==0?"No hay tabla de scripts.":"La tabla está vacía.").show();
+                    return;
+                }
+                String[] labels=new String[directory.rows.size()];
+                for(int i=0;i<labels.length;i++){
+                    var row=directory.rows.get(i);
+                    labels[i]=row.trigger().label+(row.isConditionalTable()?" · "+row.conditions().size()+" condiciones":"");
+                }
+                panel.setItems(labels,(dialog,index)->{
+                    if(closed||base!=original||!origin.isShowing())return;
+                    var row=directory.rows.get(index);
+                    StringBuilder detail=new StringBuilder(String.format(Locale.ROOT,
+                        "Registro: 0x%08X%n%s: 0x%08X%n",row.recordAddress(),
+                        row.isConditionalTable()?"Tabla de condiciones":"Dirección del script",row.targetAddress()));
+                    for(var condition:row.conditions()){
+                        detail.append(String.format(Locale.ROOT,
+                            "%n0x%08X: 0x%04X / 0x%04X → 0x%08X",condition.recordAddress(),
+                            condition.leftOperand(),condition.rightOperand(),condition.scriptAddress()));
+                    }
+                    if(row.isConditionalTable())detail.append("\n\nSe muestran los operandos tal como están en la ROM, no su valor en juego.");
+                    detail.append("\nNo se lee el contenido del script ni se comprueba que se ejecute.");
+                    new AlertDialog.Builder(this).setTitle(row.trigger().label).setMessage(detail)
+                        .setPositiveButton("Volver al mapa",null).show();
+                }).show();
+            });
+        });
+    }
+
     private void showMapTilesetUses(File base,RomMapNavigation navigation,AlertDialog origin){
         if(closed||busy||base!=original||!origin.isShowing())return;
         var uses=navigation.tilesetUses();
@@ -2407,6 +2461,8 @@ public final class EditorActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         TextView listing=text("",13); listing.setTypeface(Typeface.MONOSPACE); listing.setTextIsSelectable(true);
         scroll.addView(listing); section.addView(scroll,new LinearLayout.LayoutParams(-1,dp(236)));
+        Button jump=new Button(this);jump.setText("Seguir salto directo");
+        jump.setEnabled(false);section.addView(jump);
         Button importAsm=new Button(this);importAsm.setText("Importar hasta 8 ventanas ASM");
         section.addView(importAsm);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Código de la ROM")
@@ -2417,7 +2473,12 @@ public final class EditorActivity extends Activity {
             dialog.dismiss();
             select(Intent.ACTION_OPEN_DOCUMENT,OPEN_ASM);
         });
+        final class CodeWindow {
+            List<GbaCodeInspector.Row> targets=List.of();
+        }
+        CodeWindow current=new CodeWindow();
         Runnable load=()->{
+            if(closed||busy||original!=base||!dialog.isShowing())return;
             final int pc;
             try{
                 String given=address.getText().toString().trim().replaceFirst("^(0x|0X)","");
@@ -2426,12 +2487,15 @@ public final class EditorActivity extends Activity {
             }catch(IllegalArgumentException invalid){address.setError("Usa una dirección como 08000000.");return;}
             GbaCodeInspector.Mode selected=mode.getSelectedItemPosition()==0?GbaCodeInspector.Mode.ARM:GbaCodeInspector.Mode.THUMB;
             final Button go=dialog.getButton(AlertDialog.BUTTON_POSITIVE);go.setEnabled(false);
+            current.targets=List.of();jump.setEnabled(false);
             listing.setText("Leyendo…");
             worker.execute(()->{
                 String output;
+                List<GbaCodeInspector.Row> options=List.of();
                 try{
                     StringBuilder rows=new StringBuilder();
-                    for(GbaCodeInspector.PreviewRow entry:GbaCodeInspector.previewWithLiterals(base,pc,selected,24)){
+                    var preview=GbaCodeInspector.previewWithLiterals(base,pc,selected,24);
+                    for(GbaCodeInspector.PreviewRow entry:preview){
                         GbaCodeInspector.Row line=entry.instruction;
                         rows.append(String.format(Locale.ROOT,"%08X  ",line.address));
                         if(line.mnemonic.isEmpty()){
@@ -2446,12 +2510,36 @@ public final class EditorActivity extends Activity {
                         }
                         rows.append((char)10);
                     }
+                    options=GbaCodeInspector.directNavigationTargets(preview);
                     output=rows.toString();
                 } catch(IOException|IllegalArgumentException problem){output=error("No se leyó esa dirección",problem);}
                 final String result=output;
-                runOnUiThread(()->{if(!closed&&original==base&&dialog.isShowing()){listing.setText(result);scroll.scrollTo(0,0);go.setEnabled(true);}});
+                final var targets=options;
+                runOnUiThread(()->{
+                    if(closed||original!=base||!dialog.isShowing())return;
+                    listing.setText(result);scroll.scrollTo(0,0);go.setEnabled(true);
+                    current.targets=targets;jump.setEnabled(!targets.isEmpty());
+                });
             });
         };
+        jump.setOnClickListener(v->{
+            if(closed||busy||original!=base||!dialog.isShowing())return;
+            var targets=current.targets;
+            if(targets.isEmpty())return;
+            String[] choices=new String[targets.size()];
+            for(int i=0;i<choices.length;i++){
+                var row=targets.get(i);
+                choices[i]=String.format(Locale.ROOT,"%08X  %s → %08X",row.address,row.mnemonic,row.targetAddress);
+            }
+            new AlertDialog.Builder(this).setTitle("Saltos de la ventana mostrada")
+                .setNegativeButton("Cancelar",null).setItems(choices,(picker,index)->{
+                    if(closed||busy||original!=base||!dialog.isShowing()||current.targets!=targets)return;
+                    var row=targets.get(index);
+                    address.setText(String.format(Locale.ROOT,"%08X",row.targetAddress));
+                    mode.setSelection(row.targetMode==GbaCodeInspector.Mode.ARM?0:1);
+                    load.run();
+                }).show();
+        });
         dialog.setOnShowListener(unused->{
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->load.run());
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{

@@ -211,3 +211,28 @@ las cargas literales de palabra relativas a PC que reconoce en ARM y Thumb.
 Solo lee palabras alineadas, completas y dentro de la ROM. Un dato mostrado
 no se interpreta como puntero, instrucción ni código fuente. Esta anotación
 no modifica el formato de las ventanas ASM ni los permisos de edición.
+
+**Seguir salto directo** abre un destino dentro de la ROM en el modo ARM
+o Thumb indicado por la instrucción. El menú corresponde a la ventana que
+se está mostrando. No ofrece saltos indirectos ni destinos en medio de
+una instrucción de varios bytes que ya aparece en esa ventana. Puedes leer
+el destino aunque esté fuera de la ventana actual; eso no implica que el
+juego llegue a ejecutarlo.
+
+## Cuándo se llaman los scripts del mapa
+
+Para el perfil original de Rojo Fuego USA Rev. 1, la ficha de un mapa
+importado con una tabla de scripts ofrece **Cuándo se llaman los scripts**.
+La vista de solo lectura separa entradas directas de las tablas de
+condiciones por cuadro y al llegar por un acceso. Muestra la dirección
+del registro, los dos operandos crudos de cada condición y la dirección
+del script de destino. No decide cuándo se cumple una condición ni
+interpreta instrucciones, texto o código de esos scripts.
+
+La lectura exige terminadores, rechaza etiquetas desconocidas o repetidas,
+limita cada tabla a 64 condiciones y descarta punteros fuera del archivo y
+cruces con datos de mapa ya identificados. Esto no certifica propiedad
+exclusiva sobre todos los datos de una ROM ni habilita cambios. El formato
+de las tablas se contrastó con [el lector de pret/pokefirered](https://github.com/pret/pokefirered/blob/master/src/script.c)
+y [sus constantes](https://github.com/pret/pokefirered/blob/master/include/constants/map_scripts.h);
+el arnés usa mapas sintéticos.

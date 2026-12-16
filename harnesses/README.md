@@ -173,3 +173,12 @@ exchange and reflection on ROMs created by Studio. Both include their
 original-ROM negative controls and do not need a retail ROM. The options
 are for machines with limited temporary space; use the no-option command
 for the full native gate.
+
+`run-studio-sample-pcm.sh --waveform-only` checks a BPS edit to the 32
+four-bit samples of a Studio-authored sound. It verifies exact ROM bytes
+locally, then runs the original and patched event in pinned mGBA. In each
+active frame, the test compares the channel-3 uploaded bank nibble by nibble,
+allowing the cyclic rotation of the playback cursor. An unchanged ROM and
+the wrong button are controls. This measures what the game put in the
+uploaded bank, not rendered PCM or physical hardware. The ordinary full
+runner adds this check without removing the separate PCM measurements.

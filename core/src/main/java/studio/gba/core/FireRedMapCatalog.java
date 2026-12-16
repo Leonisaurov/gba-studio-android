@@ -195,6 +195,47 @@ public final class FireRedMapCatalog {
         }
     }
 
+    /** Inspect the directory on an exact local Rev1 without decoding or editing target scripts. */
+    public static FireRedMapScripts inspectScripts(File rom, int group, int map) throws IOException {
+        if (!validId(group, map, COUNTS)) throw invalid("identificador de mapa");
+        try (RandomAccessFile file = openExact(rom)) {
+            List<Entry> maps = indexSchema(file, GROUP_ROOT, LAYOUT_ROOT, COUNTS, 512);
+            Entry selected = maps.stream().filter(row -> row.group == group && row.map == map)
+                    .findFirst().orElseThrow();
+            return inspectScriptsSchema(file, selected, maps, GROUP_ROOT, LAYOUT_ROOT, COUNTS);
+        }
+    }
+
+    static FireRedMapScripts inspectScriptsSchema(RandomAccessFile file, Entry selected, List<Entry> maps,
+                                                   long groupRoot, long layoutRoot, int[] counts) throws IOException {
+        if (!maps.contains(selected) || maps.stream().anyMatch(row -> row.catalogIdentity != selected.catalogIdentity))
+            throw invalid("catálogo no coincide");
+        var owners = new ArrayList<FireRedMapScripts.Span>();
+        addOwner(owners, groupRoot, 4L * counts.length);
+        var groups = read(file, groupRoot, counts.length * 4, 4);
+        for (int g = 0; g < counts.length; g++) addOwner(owners, u32(groups, g * 4), 4L * counts[g]);
+        int maxLayout = maps.stream().mapToInt(row -> row.layoutId).max().orElse(0);
+        addOwner(owners, layoutRoot, 4L * maxLayout);
+        for (var row : maps) {
+            // Check the directory pointer again against this very descriptor.
+            if (u32(read(file, row.anchor + 8, 4, 4), 0) != row.scriptRoot) throw invalid("raíz de scripts cambió");
+            addOwner(owners, row.anchor, 28); addOwner(owners, row.layoutRecord, 28);
+            addOwner(owners, row.gridStart, row.gridEnd - row.gridStart);
+            addOwner(owners, row.border.start, row.border.end - row.border.start);
+            addOwner(owners, row.primaryTileset, 24); addOwner(owners, row.secondaryTileset, 24);
+            addOwner(owners, row.eventRoot, 20);
+            for (var event : row.eventSpans) addOwner(owners, event.start, event.end - event.start);
+            addOwner(owners, row.connectionRoot, 8);
+            addOwner(owners, row.connectionRows, 12L * row.links.size());
+            if (row.scriptRoot != selected.scriptRoot) addOwner(owners, row.scriptRoot, 1);
+        }
+        return FireRedMapScripts.read(file, selected.scriptRoot, owners);
+    }
+
+    private static void addOwner(List<FireRedMapScripts.Span> owners, long address, long length) {
+        if (address != 0 && length > 0) owners.add(new FireRedMapScripts.Span(address, address + length));
+    }
+
     private static RandomAccessFile openExact(File rom) throws IOException {
         if (rom == null || !rom.isFile()) throw invalid("archivo GBA local");
         RandomAccessFile file = new RandomAccessFile(rom, "r");

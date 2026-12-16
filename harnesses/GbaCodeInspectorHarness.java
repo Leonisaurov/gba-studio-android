@@ -232,11 +232,50 @@ public final class GbaCodeInspectorHarness {
         }
     }
 
+    private static void navigation() throws Exception {
+        byte[] b = new byte[40];
+        half(b, 0, 0xd001); // target 6: second halfword of displayed BL
+        half(b, 2, 0xe7fd); // target 0
+        half(b, 4, 0xf000);
+        half(b, 6, 0xf804); // target 16
+        half(b, 8, 0xe3ff); // target beyond end
+        half(b, 10, 0x4770); // indirect BX
+        half(b, 16, 0x2001);
+        word(b, 20, 0xea000002); // target 36 (outside preview, inside ROM)
+        word(b, 24, 0xe12fff1e); // indirect
+        word(b, 28, 0xea000001); // target 40, beyond last full instruction
+        word(b, 36, 0xe3a00018);
+        File file=File.createTempFile("gba-code-navigation", ".gba");
+        try {
+            Files.write(file.toPath(), b);
+            var thumb=GbaCodeInspector.directNavigationTargets(
+                GbaCodeInspector.previewWithLiterals(file, BASE, Mode.THUMB, 6));
+            expect(thumb.size()==2 && thumb.get(0).address==BASE+2 && thumb.get(1).address==BASE+4,
+                "omit BL interior, indirect, and out-of-ROM destinations");
+            direct(thumb.get(0),Mode.THUMB,BASE,false,true);
+            direct(thumb.get(1),Mode.THUMB,BASE+16,false,true);
+            var picked=thumb.get(1);
+            decoded(GbaCodeInspector.previewWithLiterals(file,picked.targetAddress,picked.targetMode,1)
+                .get(0).instruction,"MOVS","R0, #0x1");
+            var arm=GbaCodeInspector.directNavigationTargets(
+                GbaCodeInspector.previewWithLiterals(file, BASE+20, Mode.ARM, 3));
+            expect(arm.size()==1,"ARM navigation bounded to aligned resident direct targets");
+            var chosen=arm.get(0);
+            direct(chosen,Mode.ARM,BASE+36,false,true);
+            decoded(GbaCodeInspector.previewWithLiterals(file,chosen.targetAddress,chosen.targetMode,1)
+                .get(0).instruction,"MOV","R0, #0x18");
+            expect(Arrays.equals(b,Files.readAllBytes(file.toPath())),"navigation changed source bytes");
+        } finally {
+            Files.deleteIfExists(file.toPath());
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         arm();
         thumb();
         limitsAndFiles();
         literalPreview();
+        navigation();
         System.out.println("PASS GBA ARM/Thumb preview: " + checks + " syntax, branch, ownership, and window checks");
     }
 }
