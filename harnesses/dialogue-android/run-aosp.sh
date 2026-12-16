@@ -3,6 +3,12 @@ set -euo pipefail
 : "${ANDROID_HOME:?}"
 : "${RUNNER_TEMP:?}"
 [[ "${GITHUB_ACTIONS:-}" = true && "${GITHUB_REF:-}" = refs/heads/studio-dialogue-ui-aosp ]]
+case "${1:-dialogue}" in
+    dialogue) marker=STUDIO_DIALOGUE_DASHBOARD_BATCH_UNDO_REAL_PICKER_CANCEL_OK; mode=dialogue ;;
+    --portal) marker=STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK; mode=portal ;;
+    *) echo "Usage: $0 [--portal]" >&2; exit 2 ;;
+esac
+[[ $# -le 1 ]]
 sdkmanager emulator 'system-images;android-35;default;x86_64'
 work=$(mktemp -d "$RUNNER_TEMP/studio-dialogue-aosp.XXXXXXXX")
 export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/user"
@@ -115,8 +121,24 @@ for package in studio.gba.app "$target" "$target.test"; do
 done
 timeout 100 "${adb[@]}" install --no-streaming "$app"
 timeout 100 "${adb[@]}" install --no-streaming -t "$test_apk"
-timeout 300 "${adb[@]}" shell am instrument -w -r "$target.test/studio.gba.qa.DialogueLabRunner" |
+if [[ "$mode" = portal ]]; then
+    mkdir "$work/fixture" "$work/classes"
+    find core/src/main/java -name '*.java' > "$work/sources"
+    javac -encoding UTF-8 -d "$work/classes" @"$work/sources" harnesses/StudioRomPortalsHarness.java
+    cp -R core/src/main/resources/. "$work/classes/"
+    java -cp "$work/classes" studio.gba.core.StudioRomPortalsHarness "$work/fixture"
+    timeout 25 "${adb[@]}" shell mkdir -p /sdcard/Download
+    timeout 25 "${adb[@]}" push "$work/fixture/origin.gba" /sdcard/Download/studio-portal-fixture.gba
+fi
+timeout 300 "${adb[@]}" shell am instrument -w -r -e studio_case "$mode" "$target.test/studio.gba.qa.DialogueLabRunner" |
     tr -d '\r' | tee "$work/result"
-[[ "$(grep -Fxc 'INSTRUMENTATION_RESULT: studio_dialogue=STUDIO_DIALOGUE_DASHBOARD_BATCH_UNDO_REAL_PICKER_CANCEL_OK' "$work/result")" = 1 ]]
+[[ "$(grep -Fxc "INSTRUMENTATION_RESULT: studio_dialogue=$marker" "$work/result")" = 1 ]]
 [[ "$(grep -Fxc 'INSTRUMENTATION_CODE: -1' "$work/result")" = 1 ]]
 [[ "$(grep -c '^INSTRUMENTATION_CODE:' "$work/result")" = 1 ]]
+if [[ "$mode" = portal ]]; then
+    timeout 25 "${adb[@]}" pull /sdcard/Download/studio-portal-fixture.gba "$work/after.gba"
+    timeout 25 "${adb[@]}" pull /sdcard/Download/portales-studio.bps "$work/exported.bps"
+    cmp "$work/fixture/origin.gba" "$work/after.gba"
+    cmp "$work/fixture/moved.bps" "$work/exported.bps"
+    echo STUDIO_PORTAL_DEVICE_BPS_BYTES_AND_BASE_UNCHANGED_OK
+fi

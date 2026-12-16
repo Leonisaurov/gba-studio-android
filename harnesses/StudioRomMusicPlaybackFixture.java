@@ -58,6 +58,12 @@ public final class StudioRomMusicPlaybackFixture {
                 if(!conditional&&i==0&&j==3){
                     Files.copy(sourcePath,out.resolve("base.gba"));
                     Files.copy(patched,out.resolve("patch.gba"));
+                    var grouped=source.draft();
+                    grouped.replaceMusic(line,modes[j],"120|A5:1");
+                    Path both=out.resolve("grouped.bps");
+                    grouped.snapshot().export(both.toFile());
+                    BpsPatch.apply(sourcePath.toFile(),both.toFile(),out.resolve("grouped.gba").toFile());
+
                 }
             }
             for(int offset:new int[]{ROW+5,ROW+7,ROW+8,ROW+12,ROW+64}){

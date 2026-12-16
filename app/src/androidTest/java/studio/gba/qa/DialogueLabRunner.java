@@ -21,11 +21,13 @@ public final class DialogueLabRunner extends Instrumentation {
     private static final String READY="Cambios confirmados: listos para un BPS de muestra.";
     private static final String NOT_READY="Sin borrador listo para exportar.";
     private UiAutomation ui;
+    private boolean portals;
     private String target;
     private String step="start";
 
     @Override public void onCreate(Bundle arguments){
         super.onCreate(arguments);
+        portals=arguments!=null&&"portal".equals(arguments.getString("studio_case"));
         start();
     }
 
@@ -33,7 +35,7 @@ public final class DialogueLabRunner extends Instrumentation {
         Bundle result=new Bundle();
         try{
             test();
-            result.putString("studio_dialogue",MARKER);
+            result.putString("studio_dialogue",portals?"STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK":MARKER);
             finish(Activity.RESULT_OK,result);
         }catch(Throwable error){
             result.putString("studio_dialogue_failure",step+": "+error.toString());
@@ -50,6 +52,7 @@ public final class DialogueLabRunner extends Instrumentation {
             .setClassName(target,"studio.gba.app.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         step="dashboard";
         context.startActivity(launch);
+        if(portals){testPortals();return;}
         tap("Laboratorio · Diálogos de muestra");
         await(PANEL,true);
 
@@ -101,16 +104,90 @@ public final class DialogueLabRunner extends Instrumentation {
         await(NOT_READY,true);
     }
 
+    private void testPortals(){
+        step="open synthetic GBAS via DocumentsUI";
+        tap("Abrir ROM (.gba)");
+        awaitPicker();
+        pickerTap(node->"Show roots".contentEquals(value(node.getContentDescription())));
+        pickerTap(node->"Downloads".contentEquals(value(node.getText())));
+        pickerTap(node->"studio-portal-fixture.gba".contentEquals(value(node.getText())));
+
+        step="review and undo both portal fields";
+        tap("Editar terreno de Studio");
+        tap("Editar destinos de portales…");
+        await("Portales · 0 cambios",true);
+        proposePortal();
+        await("Portales · 1 cambios",true);
+        awaitContains("Nueva posición: (160, 96) px");
+        tap("Deshacer");
+        await("Portales · 0 cambios",true);
+        awaitContains("(16, 16) → Escena 2");
+        require(!await("Revisar BPS",true).isEnabled(),"undo must leave no patch");
+
+        step="review again and export BPS to Downloads";
+        proposePortal();
+        tap("Revisar BPS");
+        await("La ROM base no se modifica.",true,false);
+        tap("Exportar BPS");
+        awaitPicker();
+        pickerTap(node->"Show roots".contentEquals(value(node.getContentDescription())));
+        pickerTap(node->"Downloads".contentEquals(value(node.getText())));
+        pickerTap(node->"Save".contentEquals(value(node.getText())));
+        await("Parche guardado. No se cambió tu ROM.",true);
+    }
+
+    private void proposePortal(){
+        click(awaitContains("(16, 16) → Escena 2"),"first portal");
+        setText(awaitNode(n->"android.widget.EditText".contentEquals(n.getClassName())
+                &&value(n.getHintText()).toString().startsWith("Columna"),true),"20");
+        setText(awaitNode(n->"android.widget.EditText".contentEquals(n.getClassName())
+                &&value(n.getHintText()).toString().startsWith("Fila"),true),"12");
+        click(awaitNode(n->"Escena de destino".contentEquals(value(n.getContentDescription())),true),"destination");
+        click(awaitContains("Escena 3 ·"),"Escena 3");
+        tap("Vista previa");
+        awaitContains("Posición: 160, 96 px");
+        tap("Añadir al borrador");
+    }
+
+    private AccessibilityNodeInfo awaitContains(String text){return await(text,true,false);}
+    private AccessibilityNodeInfo await(String text,boolean scroll,boolean exact){
+        return awaitNode(n->n.isVisibleToUser()&&(exact?text.contentEquals(value(n.getText())):
+            value(n.getText()).toString().contains(text)),scroll);
+    }
+
+    private void pickerTap(Match matcher){
+        long deadline=SystemClock.uptimeMillis()+15_000;
+        while(SystemClock.uptimeMillis()<deadline){
+            var root=ui.getRootInActiveWindow();
+            if(root!=null){
+                String pkg=value(root.getPackageName()).toString();
+                if(pkg.equals("com.android.documentsui")||pkg.equals("com.google.android.documentsui")){
+                    var found=first(root,n->n.isVisibleToUser()&&matcher.accepts(n));
+                    if(found!=null){click(found,"DocumentsUI "+step);return;}
+                }
+            }
+            SystemClock.sleep(180);
+        }
+        throw new AssertionError("DocumentsUI control missing for "+step);
+    }
+
     private void enter(String text){
         var input=awaitNode(node->"android.widget.EditText".contentEquals(node.getClassName())
                 && node.isVisibleToUser(),true);
+        setText(input,text);
+    }
+
+    private void setText(AccessibilityNodeInfo input,String text){
         Bundle args=new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,text);
         require(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args),"edit text via actual accessibility node");
     }
 
     private void tap(String label){
-        var control=await(label,true);
+        click(await(label,true),label);
+    }
+
+    private void click(AccessibilityNodeInfo control,String label){
         for(var node=control;node!=null;node=node.getParent())
             if(node.isClickable()&&node.isEnabled()){
                 require(node.performAction(AccessibilityNodeInfo.ACTION_CLICK),"click rejected: "+label);

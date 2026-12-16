@@ -25,3 +25,11 @@ if [ "$negative" -ne 1 ]; then
     exit 1
 fi
 "$out/playback-pcm" --playback-bps "$out/base.gba" "$out/patch.gba"
+
+negative=0
+"$out/playback-pcm" --grouped-music-bps "$out/base.gba" "$out/patch.gba" || negative=$?
+if [ "$negative" -ne 1 ]; then
+    echo "The playback-only patch should not change the pitch (status $negative)" >&2
+    exit 1
+fi
+"$out/playback-pcm" --grouped-music-bps "$out/base.gba" "$out/grouped.gba"

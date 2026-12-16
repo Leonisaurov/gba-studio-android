@@ -269,7 +269,18 @@ static int verifyPlaybackPatch(const char* base,const char* patched){
     return 0;
 }
 
+static int verifyGroupedMusicPatch(const char* base,const char* patched){
+    struct Score a=measure(base),b=measure(patched);
+    printf("Música agrupada PCM: canales %d → %d, flancos %d → %d, cuadros tardíos activos %d → %d\n",
+            a.channels,b.channels,a.early,b.early,a.lateAudible,b.lateAudible);
+    if(a.channels!=1||b.channels!=2||a.early<12||b.early*10<a.early*17
+            ||b.early*10>a.early*23||a.lateAudible||b.lateAudible<9)return 1;
+    puts("STUDIO_AUTHORED_GROUPED_MUSIC_NATIVE_PITCH_CHANNEL_LOOP_OK");
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if(argc==4&&!strcmp(argv[1],"--grouped-music-bps"))return verifyGroupedMusicPatch(argv[2],argv[3]);
     if(argc==4&&!strcmp(argv[1],"--playback-bps"))return verifyPlaybackPatch(argv[2],argv[3]);
     if(argc==4&&!strcmp(argv[1],"--sample-bps"))return verifySamplePatch(argv[2],argv[3]);
     if(argc==4&&!strcmp(argv[1],"--sample-button-bps"))return verifySampleButtonPatch(argv[2],argv[3]);

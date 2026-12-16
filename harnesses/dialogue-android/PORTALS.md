@@ -1,0 +1,23 @@
+# Disposable AOSP portal and BPS acceptance check
+
+Use the existing dialogue QA debug package and API 35 disposable AOSP guest.
+Build the native Studio engine and both QA APKs exactly as in
+`studio-dialogue-lab-ui.yml`, then replace its final command in an isolated QA
+run with:
+
+```sh
+bash harnesses/dialogue-android/run-aosp.sh --portal
+```
+
+The script retains the existing CI branch/guest safety prerequisites and does
+not publish anything. Without the argument it still runs the dialogue check.
+The portal mode uses the AOSP image's English DocumentsUI labels. It generates
+the authored GBAS fixture locally; don't supply a commercial ROM or device.
+
+Acceptance requires both `STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK` from Android
+instrumentation and `STUDIO_PORTAL_DEVICE_BPS_BYTES_AND_BASE_UNCHANGED_OK` from
+the host. It imports through DocumentsUI, reviews movement to (160, 96) and a
+new destination, confirms that one undo restores the old route and disables
+BPS review, then reapplies the edit and saves through the real picker. It
+compares both the original ROM and exported BPS byte-for-byte against the
+host fixture, without using a permissive substitute picker or a direct export.
