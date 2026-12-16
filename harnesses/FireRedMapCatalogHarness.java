@@ -104,6 +104,23 @@ public final class FireRedMapCatalogHarness {
                 new FireRedMapScripts.Condition(pointer(0x2b3),0x4041,0x8000,pointer(0x705)),
                 new FireRedMapScripts.Condition(pointer(0x2bb),0x4050,7,pointer(0x709)))),
                 "two raw operands with exact ordered records and opaque script targets");
+        var destinations=directory.destinations();
+        check(destinations.size()==3 && destinations.get(0).address()==pointer(0x701)
+                && destinations.get(0).references().equals(List.of(new FireRedMapScripts.ScriptReference(
+                    FireRedMapScripts.Trigger.LOAD,pointer(0x2a1),null)))
+                && destinations.get(1).address()==pointer(0x705)
+                && destinations.get(1).references().size()==2
+                && destinations.get(1).references().get(0).trigger()==FireRedMapScripts.Trigger.FRAME
+                && destinations.get(1).references().get(1).trigger()==FireRedMapScripts.Trigger.WARP
+                && destinations.get(2).references().get(1).condition().rightOperand()==7,
+                "conditional references retain each trigger and group only exact opaque target");
+        var directAlias=scripts(path,scriptFixture().putInt(0x2a2,pointer(0x705)),0).destinations();
+        check(directAlias.size()==2&&directAlias.get(0).references().size()==3
+                &&directAlias.get(0).references().get(0).condition()==null,
+                "direct and conditional references can share exactly one target");
+        try{destinations.get(1).references().clear();throw new AssertionError("mutable destination list");}
+        catch(UnsupportedOperationException expected){}
+        System.out.println("STUDIO_MAP_SCRIPT_DESTINATIONS_GROUP_EXACT_REFERENCES_OK");
         check(scripts(path, b, 1).rootAddress==0 && scripts(path,b,1).rows.isEmpty(),"absent directory");
         check(directory.sharedBy.isEmpty(),"unrelated/absent roots are not peers");
         var peerView=scripts(path, b.putInt(ONE+8,pointer(0x2a1)),1);

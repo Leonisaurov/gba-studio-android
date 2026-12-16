@@ -142,5 +142,16 @@ for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23
   negative=0
   "$w/mgba" "$base" "$base" "$mode" || negative=$?
   test "$negative" -eq "$mismatch"
+  runner="$w/mgba"
+  fixture_dir="$w/action"
+  case "$mode" in
+    script-move-target|script-setpos-target|script-spawn-template)
+      "$runner" "$base" "$fixture_dir/$stem-grouped.gba" "$mode-grouped"
+      negative=0
+      "$runner" "$base" "$patched" "$mode-grouped" || negative=$?
+      test "$negative" -eq 22
+      rm -- "$fixture_dir/$stem-grouped.gba"
+      ;;
+  esac
   rm -- "$base" "$patched"
 done

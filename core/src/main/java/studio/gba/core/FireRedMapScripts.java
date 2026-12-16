@@ -27,6 +27,26 @@ public final class FireRedMapScripts {
         public Row { conditions = List.copyOf(conditions); }
         public boolean isConditionalTable() { return trigger == Trigger.FRAME || trigger == Trigger.WARP; }
     }
+    public record ScriptReference(Trigger trigger,long recordAddress,Condition condition) {}
+    public record ScriptDestination(long address,List<ScriptReference> references) {
+        public ScriptDestination { references = List.copyOf(references); }
+    }
+
+    /** Only addresses explicitly referenced in this validated directory, never script bodies. */
+    public List<ScriptDestination> destinations(){
+        var grouped = new java.util.TreeMap<Long,List<ScriptReference>>();
+        for(var row:rows){
+            if(!row.isConditionalTable()){
+                grouped.computeIfAbsent(row.targetAddress(),key->new ArrayList<>())
+                        .add(new ScriptReference(row.trigger(),row.recordAddress(),null));
+            }else for(var condition:row.conditions()){
+                grouped.computeIfAbsent(condition.scriptAddress(),key->new ArrayList<>())
+                        .add(new ScriptReference(row.trigger(),condition.recordAddress(),condition));
+            }
+        }
+        return grouped.entrySet().stream().map(entry->new ScriptDestination(entry.getKey(),entry.getValue())).toList();
+    }
+
     record Span(long start, long end) {
         boolean overlaps(long first, long limit) { return first < end && start < limit; }
     }

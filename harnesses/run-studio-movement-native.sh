@@ -63,3 +63,15 @@ elif [[ "$mode" == script-grant-resize ]]; then
     test "$negative" -eq 57
 fi
 "$out/mgba" "$base" "$out/roms/$stem-patched.gba" "$mode"
+runner="$out/mgba"
+fixture_dir="$out/roms"
+patched="$fixture_dir/$stem-patched.gba"
+case "$mode" in
+  script-move-target|script-setpos-target|script-spawn-template)
+    "$runner" "$base" "$fixture_dir/$stem-grouped.gba" "$mode-grouped"
+    negative=0
+    "$runner" "$base" "$patched" "$mode-grouped" || negative=$?
+    test "$negative" -eq 22
+    rm -- "$fixture_dir/$stem-grouped.gba"
+    ;;
+esac

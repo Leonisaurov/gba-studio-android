@@ -1193,7 +1193,9 @@ public final class StudioRomDialogueHarness {
                 .anyMatch(row->row.scriptMoveTarget()&&row.original.equals("3")),"patched selection reopens");
         expected[start+14]=16;expected[start+15]=(byte)-32;
         require(Arrays.equals(expected,Files.readAllBytes(paired)),"target and vector patches compose in one BPS");
-        Files.delete(pair);Files.delete(paired);
+        if(nativeWitness)Files.move(paired,work.resolve("move-target-grouped.gba"));
+        else Files.delete(paired);
+        Files.delete(pair);
         var guard=work.resolve("move-target-guard.gba");
         for(int relative:new int[]{9,10,16,24}){
             byte[] bad=original.clone();
@@ -1252,7 +1254,9 @@ public final class StudioRomDialogueHarness {
         atomicExpected[atomicAt+10]=52;atomicExpected[atomicAt+12]=(byte)176;
         atomicExpected[atomicAt+14]=52;atomicExpected[atomicAt+15]=(byte)176;
         require(Arrays.equals(atomicExpected,Files.readAllBytes(atomicOutput)),"atomic patch changes exactly the target and position");
-        Files.delete(atomicPatch);Files.delete(atomicOutput);
+        Files.delete(atomicPatch);
+        if(nativeWitness)Files.move(atomicOutput,work.resolve("absolute-target-grouped.gba"));
+        else Files.delete(atomicOutput);
         draft.undo();
         require(draft.text(line).equals("2")&&draft.text(position).equals("164,48"),"one undo restores both values");
         draft.add(draft.plan(position,"175,52"));

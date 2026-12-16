@@ -2353,6 +2353,30 @@ public final class EditorActivity extends Activity {
                     panel.setMessage(directory.rootAddress==0?"No hay tabla de scripts.":"La tabla está vacía.").show();
                     return;
                 }
+                var destinations=directory.destinations();
+                if(!destinations.isEmpty())panel.setNegativeButton("Destinos de script",(dialog,index)->{
+                    if(closed||base!=original||!origin.isShowing())return;
+                    String[] labels=destinations.stream().map(destination->String.format(Locale.ROOT,
+                            "0x%08X · %d %s",destination.address(),destination.references().size(),
+                            destination.references().size()==1?"referencia":"referencias")).toArray(String[]::new);
+                    new AlertDialog.Builder(this).setTitle("Destinos de este mapa · Solo lectura")
+                        .setItems(labels,(picker,i)->{
+                            if(closed||base!=original||!origin.isShowing())return;
+                            var destination=destinations.get(i);
+                            StringBuilder detail=new StringBuilder();
+                            for(var reference:destination.references()){
+                                detail.append(String.format(Locale.ROOT,"%s · 0x%08X",
+                                        reference.trigger().label,reference.recordAddress()));
+                                if(reference.condition()!=null)detail.append(String.format(Locale.ROOT,
+                                        " · 0x%04X / 0x%04X",reference.condition().leftOperand(),
+                                        reference.condition().rightOperand()));
+                                detail.append('\n');
+                            }
+                            detail.append("\nLa misma dirección no demuestra que se active ni muestra el código.");
+                            new AlertDialog.Builder(this).setTitle(String.format(Locale.ROOT,"Script 0x%08X",destination.address()))
+                                .setMessage(detail).setPositiveButton("Volver al mapa",null).show();
+                        }).setNegativeButton("Volver al mapa",null).show();
+                });
                 String[] labels=new String[directory.rows.size()];
                 for(int i=0;i<labels.length;i++){
                     var row=directory.rows.get(i);
