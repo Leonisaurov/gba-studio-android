@@ -8,6 +8,9 @@ import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.InputDevice;
+import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.io.File;
@@ -270,12 +273,49 @@ public final class DialogueLabRunner extends Instrumentation {
             +"; "+focus;
     }
 
-    private boolean pickerRootRow(AccessibilityNodeInfo n){
-        if(!PortalFixtureProvider.TITLE.contentEquals(value(n.getText())))return false;
-        for(var parent=n;parent!=null;parent=parent.getParent())
-            if(PickerNavigation.rootsList(value(parent.getPackageName()).toString(),
-                    parent.getViewIdResourceName()))return true;
-        return false;
+    private AccessibilityNodeInfo exactPickerListRow(AccessibilityNodeInfo label){
+        if(!PortalFixtureProvider.TITLE.contentEquals(value(label.getText())))return null;
+        String pkg=value(label.getPackageName()).toString();
+        if(!PickerNavigation.documents(pkg))return null;
+        var child=label;
+        for(var parent=label.getParent();parent!=null;parent=parent.getParent()){
+            if(!pkg.contentEquals(value(parent.getPackageName())))return null;
+            if(PickerNavigation.rootsList(pkg,parent.getViewIdResourceName()))
+                return child.isVisibleToUser()&&child.isEnabled()?child:null;
+            child=parent;
+        }
+        return null;
+    }
+
+    private boolean pickerRootRow(AccessibilityNodeInfo n){return exactPickerListRow(n)!=null;}
+
+    private void tapExactPickerRow(AccessibilityNodeInfo label){
+        // ListView owns item clicks; its accessibility ACTION_CLICK is not the
+        // item's action. Tap the center of the exact label within its row.
+        require(label.refresh(), "refresh exact provider label");
+        var row=exactPickerListRow(label);
+        require(row!=null && label.isVisibleToUser() && label.isEnabled()
+            && pickerFocus()==PickerReadiness.Focus.PICKER,"exact provider row in focused picker");
+        Rect bounds=new Rect(), item=new Rect(), list=new Rect();
+        label.getBoundsInScreen(bounds);
+        row.getBoundsInScreen(item);
+        var roots=row.getParent();
+        require(roots!=null && PickerNavigation.rootsList(value(roots.getPackageName()).toString(),
+            roots.getViewIdResourceName()),"provider row still has the exact roots list");
+        roots.getBoundsInScreen(list);
+        require(!bounds.isEmpty() && item.contains(bounds) && list.contains(bounds),
+            "exact provider label bounds lie inside item and roots list");
+        long down=SystemClock.uptimeMillis();
+        injectPickerTouch(down,MotionEvent.ACTION_DOWN,bounds.exactCenterX(),bounds.exactCenterY());
+        injectPickerTouch(down,MotionEvent.ACTION_UP,bounds.exactCenterX(),bounds.exactCenterY());
+    }
+
+    private void injectPickerTouch(long down,int action,float x,float y){
+        MotionEvent event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+        try{
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            require(ui.injectInputEvent(event,true),"inject exact provider label touch "+action);
+        }finally{event.recycle();}
     }
 
     private void pickerRoot(String phase){
@@ -316,7 +356,8 @@ public final class DialogueLabRunner extends Instrumentation {
                     if(found==null)found=first(root,visible);
                     if(found!=null){
                         if(openingRoots)pickerSelectedRoot=pickerRootRow(found);
-                        click(found,"DocumentsUI "+step);
+                        if(pickerRootRow(found))tapExactPickerRow(found);
+                        else click(found,"DocumentsUI "+step);
                         Bundle progress=new Bundle();
                         progress.putString("studio_picker_step",step);
                         if(openingRoots)progress.putString("studio_picker_action",pickerSelectedRoot?"visible provider":"drawer");
