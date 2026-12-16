@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:---all}
-if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill && "$suite" != --portal-resize ]]; then
-  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill | --portal-resize]" >&2
+if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill && "$suite" != --portal-resize && "$suite" != --outline ]]; then
+  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill | --portal-resize | --outline]" >&2
   exit 2
 fi
 : "${MGBA_SRC:?stock mGBA source path}" "${MGBA_BUILD:?matching stock mGBA build path}"
@@ -66,6 +66,15 @@ replay_atlas_fill() {
   rm -r "$w/fill"
 }
 
+replay_outline(){
+  mkdir "$w/outline"
+  java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/outline" outline
+  "$w/mgba" "$w/outline/origin.gba" "$w/outline/outline.gba" outline
+  local negative=0
+  "$w/mgba" "$w/outline/origin.gba" "$w/outline/origin.gba" outline || negative=$?
+  test "$negative" -eq 66
+}
+if [[ "$suite" == --outline ]]; then replay_outline; exit 0; fi
 if [[ "$suite" == --assembly ]]; then
   replay_assembly
   exit 0
@@ -76,6 +85,7 @@ elif [[ "$suite" == --atlas-fill ]]; then
   replay_atlas_fill
   exit 0
 fi
+replay_outline
 replay_atlas_fill
 replay_assembly
 rm -r "$w/assembly"

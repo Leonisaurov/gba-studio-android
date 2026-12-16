@@ -610,7 +610,7 @@ public final class EditorActivity extends Activity {
         operation.setContentDescription("Operación sobre la zona");
         var regionOperations=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
               new String[]{"Reemplazar por el tile elegido","Intercambiar tile inicial ↔ elegido",
-                           "Reflejar izquierda ↔ derecha","Reflejar arriba ↔ abajo"});
+                           "Reflejar izquierda ↔ derecha","Reflejar arriba ↔ abajo","Pintar solo el borde"});
         regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         operation.setAdapter(regionOperations);body.addView(operation);
         java.util.function.Supplier<StudioRomTerrain.Mirror> mirror=()->switch(operation.getSelectedItemPosition()){
@@ -664,10 +664,12 @@ public final class EditorActivity extends Activity {
                 var axis=mirror.get();
                 int edits=axis!=null?draft.previewMirror(scene,area[0],axis)
                         :mode==1?draft.previewSwap(scene,area[0],sampled,tile[0])
+                        :mode==4?draft.previewOutline(scene,area[0],tile[0])
                         :connected?draft.previewConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.preview(scene,area[0],tile[0],filter);
                 updateBackground.accept(axis!=null?draft.rasterMirror(scene,area[0],axis)
                         :mode==1?draft.rasterSwap(scene,area[0],sampled,tile[0])
+                        :mode==4?draft.rasterOutline(scene,area[0],tile[0])
                         :connected?draft.rasterConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.rasterSelection(scene,area[0],tile[0],filter));
                 detail.setText("Vista previa: "+edits+" casillas · "+draft.count()+" cambios ya añadidos.");
@@ -868,6 +870,7 @@ public final class EditorActivity extends Activity {
                 if(axis!=null)draft.addMirror(scene,area[0],axis);
                 else if(operation.getSelectedItemPosition()==1)
                     draft.addSwap(scene,area[0],draft.tile(scene,corner[0],corner[1]),tile[0]);
+                else if(operation.getSelectedItemPosition()==4)draft.addOutline(scene,area[0],tile[0]);
                 else if(matching.isChecked()&&contiguous.isChecked())
                     draft.addConnected(scene,area[0],tile[0],corner[0],corner[1]);
                 else draft.add(scene,area[0],tile[0],source.get());

@@ -454,6 +454,23 @@ public final class StudioRomTerrain {
         public int previewConnected(Scene scene,TileRectangle area,int tile,int x,int y)throws IOException{
             return connectedSelection(scene,area,tile,x,y).size();
         }
+        private Map<Integer,Byte> outlineSelection(Scene scene,TileRectangle area,int tile)throws IOException{
+            requireArea(scene,area,tile);
+            int columns=area.columns(),rows=area.rows();
+            var selected=new boolean[columns*rows];
+            for(int y=0;y<rows;y++)for(int x=0;x<columns;x++)
+                selected[y*columns+x]=x==0||x==columns-1||y==0||y==rows-1;
+            return selection(scene,area,tile,null,selected);
+        }
+        public int previewOutline(Scene scene,TileRectangle area,int tile)throws IOException{
+            return outlineSelection(scene,area,tile).size();
+        }
+        public RasterPlan rasterOutline(Scene scene,TileRectangle area,int tile)throws IOException{
+            return rasterWith(scene,outlineSelection(scene,area,tile));
+        }
+        public void addOutline(Scene scene,TileRectangle area,int tile)throws IOException{
+            applySelection(outlineSelection(scene,area,tile));
+        }
         private Map<Integer,Byte> connectedSelection(Scene scene,TileRectangle area,int target,int x,int y)throws IOException{
             requireArea(scene,area,target);
             if(x<area.left||x>area.right||y<area.top||y>area.bottom)

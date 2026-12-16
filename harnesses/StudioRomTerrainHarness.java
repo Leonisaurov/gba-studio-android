@@ -12,6 +12,7 @@ public final class StudioRomTerrainHarness {
     private static final int DATA=GbaRomExporter.GAME_DATA_OFFSET;
     public static void main(String[] args)throws Exception{
         boolean swapOnly=args.length==2&&args[1].equals("swap");
+        boolean outlineOnly=args.length==2&&args[1].equals("outline");
         boolean fillOnly=args.length==2&&args[1].equals("fill");
         boolean mirrorOnly=args.length==2&&args[1].equals("mirror");
         GameProject project=GameProject.blank("Terreno propio");
@@ -28,6 +29,11 @@ public final class StudioRomTerrainHarness {
         if(mirrorOnly){
             b.setTileAt(31,36,1);b.setTileAt(32,36,2);
             b.setTileAt(31,37,2);b.setTileAt(32,37,2);
+        }
+        if(outlineOnly){
+            for(int y=35;y<=37;y++)for(int x=28;x<=30;x++)b.setTileAt(x,y,1);
+            b.setTileAt(29,36,3); // unchanged solid center
+            b.setTileAt(31,35,3); // expanding border would reach solid terrain
         }
         for(int[] xy:new int[][]{{8,8},{9,8},{9,9},{10,10},{11,10},{8,7},{10,9}})
             b.setTileAt(xy[0],xy[1],xy[0]==10&&xy[1]==9?2:1);
@@ -55,6 +61,10 @@ public final class StudioRomTerrainHarness {
         }
         if(mirrorOnly){
             verifyMirror(root,base,raw,terrain,scene);
+            return;
+        }
+        if(outlineOnly){
+            verifyOutline(root,base,raw,terrain,scene);
             return;
         }
         Files.write(patch,new byte[]{5,6,7});
@@ -429,6 +439,47 @@ public final class StudioRomTerrainHarness {
         require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "only two map bytes changed; original and all object/script/runtime bytes intact");
         System.out.println("STUDIO_TERRAIN_MIRROR_BOTH_AXES_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
+    private static void verifyOutline(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                      StudioRomTerrain.Scene scene)throws Exception{
+        var rectangle=TileRectangle.inside(65,41,30,37,28,35);
+        var line=TileRectangle.inside(65,41,28,35,28,37);
+        var expanded=TileRectangle.inside(65,41,28,35,31,37);
+        var draft=terrain.newDraft();
+        reject(()->draft.addOutline(scene,expanded,2),"a solid perimeter tile rejects the entire edit");
+        require(draft.count()==0&&!draft.canUndo(),"no partial perimeter writes");
+        require(draft.previewOutline(scene,line,2)==3,"a one-column outline is a line");
+        require(draft.previewOutline(scene,TileRectangle.inside(65,41,28,35,28,35),2)==1,
+                "a single-cell outline paints once");
+        require(draft.previewOutline(scene,rectangle,2)==8,"3×3 perimeter has eight cells");
+        var preview=draft.rasterOutline(scene,rectangle,2);
+        int red=0xffff0000,green=0xff00ff00;
+        int anchor=35*8*preview.width()+28*8;
+        int[] before=draft.raster(scene).render(),shown=preview.render();
+        require(before[anchor]==red&&shown[anchor]==green&&draft.count()==0,
+                "preview paints rim only, no mutation");
+        for(int y=8;y<16;y++)for(int x=8;x<16;x++)
+            require(before[anchor+y*preview.width()+x]==shown[anchor+y*preview.width()+x],
+                    "the entire center tile is unaltered in preview");
+        draft.addOutline(scene,rectangle,2);
+        require(draft.count()==8&&draft.tile(scene,29,36)==3,"solid center remains exact");
+        reject(()->draft.addOutline(scene,rectangle,2),"repainting the same border is a no-op");
+        var frozen=draft.prepare();
+        require(draft.undo()&&draft.count()==0&&!draft.canUndo(),"one undo for whole outline");
+        require(draft.raster(scene).render()[anchor]==red,"undo restores raster");
+        Path patch=root.resolve("outline.bps"),replay=root.resolve("outline.gba");
+        frozen.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        byte[] expected=raw.clone();
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        for(int y=35;y<=37;y++)for(int x=28;x<=30;x++)
+            if(x!=29||y!=36)expected[map+y*65+x]=2;
+        require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "exact rim map bytes only; all other bytes, including the source, unchanged");
+        System.out.println("STUDIO_TERRAIN_OUTLINE_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
     }
 
     private static void verifySwap(Path root,Path base,byte[] raw,StudioRomTerrain terrain,

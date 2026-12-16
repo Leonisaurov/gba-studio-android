@@ -722,6 +722,26 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_TURN_STOCK_MGBA_EXACT_SIX_PIXELS_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"outline")){
+        const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
+        int anchor=-1;
+        for(int i=0;i<W*H;i++)if(one[i]!=two[i]){anchor=i;break;}
+        if(anchor<0||anchor%W+24>W||anchor/W+24>H)return 66;
+        const int x0=anchor%W,y0=anchor/W;
+        int changed=0;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            int i=y*W+x;
+            int dx=x-x0,dy=y-y0;
+            int rim=dx>=0&&dx<24&&dy>=0&&dy<24&&(dx<8||dx>=16||dy<8||dy>=16);
+            if(rim){
+                if((one[i]&0xffffff)!=red||(two[i]&0xffffff)!=green)return 66;
+                changed++;
+            }else if(one[i]!=two[i])return 66;
+        }
+        if(changed!=512)return 66;
+        puts("STUDIO_TERRAIN_OUTLINE_STOCK_MGBA_512_RIM_PIXELS_CENTER_INTACT_OK");
+        return 0;
+    }
     if(argc==4&&!strcmp(argv[3],"mirror")){
         const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
         int anchor=-1;
