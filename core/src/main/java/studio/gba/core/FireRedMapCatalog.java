@@ -210,13 +210,59 @@ public final class FireRedMapCatalog {
                                                    long groupRoot, long layoutRoot, int[] counts) throws IOException {
         if (!maps.contains(selected) || maps.stream().anyMatch(row -> row.catalogIdentity != selected.catalogIdentity))
             throw invalid("catálogo no coincide");
+        var owners = scriptOwners(file,maps,groupRoot,layoutRoot,counts);
+        return readDirectory(file,selected,maps,owners);
+    }
+
+    public record MapScriptCaller(Entry map,FireRedMapScripts.ScriptDestination destination) {}
+    public record MapScriptCallers(List<MapScriptCaller> maps,int unreadableDirectories) {
+        public MapScriptCallers { maps = List.copyOf(maps); }
+    }
+
+    public static MapScriptCallers inspectScriptCallers(File rom,int group,int map,long address)throws IOException {
+        if(!validId(group,map,COUNTS))throw invalid("identificador de mapa");
+        try(var file=openExact(rom)){
+            var maps=indexSchema(file,GROUP_ROOT,LAYOUT_ROOT,COUNTS,512);
+            var selected=maps.stream().filter(row->row.group==group&&row.map==map).findFirst().orElseThrow();
+            return inspectScriptCallersSchema(file,selected,maps,GROUP_ROOT,LAYOUT_ROOT,COUNTS,address);
+        }
+    }
+
+    static MapScriptCallers inspectScriptCallersSchema(RandomAccessFile file,Entry selected,List<Entry> maps,
+            long groupRoot,long layoutRoot,int[] counts,long address)throws IOException{
+        if(maps.size()>512||!maps.contains(selected)||maps.stream().anyMatch(row->row.catalogIdentity!=selected.catalogIdentity))
+            throw invalid("catálogo no coincide");
+        var owners=scriptOwners(file,maps,groupRoot,layoutRoot,counts);
+        var directory=readDirectory(file,selected,maps,owners);
+        if(directory.destinations().stream().noneMatch(row->row.address()==address))
+            throw invalid("destino no confirmado para el mapa");
+        var known=new java.util.HashMap<Long,FireRedMapScripts>();
+        var refused=new java.util.HashSet<Long>();
+        known.put(selected.scriptRoot,directory);
+        var callers=new ArrayList<MapScriptCaller>();
+        for(var map:maps){
+            long root=map.scriptRoot;
+            if(map==selected||root==0||refused.contains(root))continue;
+            var other=known.get(root);
+            if(other==null){
+                try{other=readDirectory(file,map,maps,owners);}
+                catch(IOException malformed){refused.add(root);continue;}
+                known.put(root,other);
+            }
+            for(var destination:other.destinations())
+                if(destination.address()==address)callers.add(new MapScriptCaller(map,destination));
+        }
+        return new MapScriptCallers(callers,refused.size());
+    }
+
+    private static List<FireRedMapScripts.Span> scriptOwners(RandomAccessFile file,List<Entry> maps,
+            long groupRoot,long layoutRoot,int[] counts)throws IOException{
         var owners = new ArrayList<FireRedMapScripts.Span>();
         addOwner(owners, groupRoot, 4L * counts.length);
         var groups = read(file, groupRoot, counts.length * 4, 4);
         for (int g = 0; g < counts.length; g++) addOwner(owners, u32(groups, g * 4), 4L * counts[g]);
         int maxLayout = maps.stream().mapToInt(row -> row.layoutId).max().orElse(0);
         addOwner(owners, layoutRoot, 4L * maxLayout);
-        var peers = new ArrayList<FireRedMapScripts.MapReference>();
         for (var row : maps) {
             // Check the directory pointer again against this very descriptor.
             if (u32(read(file, row.anchor + 8, 4, 4), 0) != row.scriptRoot) throw invalid("raíz de scripts cambió");
@@ -228,6 +274,15 @@ public final class FireRedMapCatalog {
             for (var event : row.eventSpans) addOwner(owners, event.start, event.end - event.start);
             addOwner(owners, row.connectionRoot, 8);
             addOwner(owners, row.connectionRows, 12L * row.links.size());
+        }
+        return owners;
+    }
+
+    private static FireRedMapScripts readDirectory(RandomAccessFile file,Entry selected,List<Entry> maps,
+            List<FireRedMapScripts.Span> structuralOwners)throws IOException{
+        var owners=new ArrayList<>(structuralOwners);
+        var peers=new ArrayList<FireRedMapScripts.MapReference>();
+        for(var row:maps){
             if (row.scriptRoot != selected.scriptRoot) addOwner(owners, row.scriptRoot, 1);
             else if (row != selected && row.scriptRoot != 0)
                 peers.add(new FireRedMapScripts.MapReference(row.group, row.map));

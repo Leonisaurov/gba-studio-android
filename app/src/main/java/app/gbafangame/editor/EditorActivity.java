@@ -2374,7 +2374,9 @@ public final class EditorActivity extends Activity {
                             }
                             detail.append("\nLa misma dirección no demuestra que se active ni muestra el código.");
                             new AlertDialog.Builder(this).setTitle(String.format(Locale.ROOT,"Script 0x%08X",destination.address()))
-                                .setMessage(detail).setPositiveButton("Volver al mapa",null).show();
+                                .setMessage(detail).setPositiveButton("Volver al mapa",null)
+                                .setNeutralButton("Buscar en otros mapas",(d,n)->
+                                        showImportedScriptCallers(base,group,map,destination.address(),origin,button)).show();
                         }).setNegativeButton("Volver al mapa",null).show();
                 });
                 String[] labels=new String[directory.rows.size()];
@@ -2396,6 +2398,47 @@ public final class EditorActivity extends Activity {
                     if(row.isConditionalTable())detail.append("\n\nSe muestran los operandos tal como están en la ROM, no su valor en juego.");
                     detail.append("\nNo se lee el contenido del script ni se comprueba que se ejecute.");
                     new AlertDialog.Builder(this).setTitle(row.trigger().label).setMessage(detail)
+                        .setPositiveButton("Volver al mapa",null).show();
+                }).show();
+            });
+        });
+    }
+
+    private void showImportedScriptCallers(File base,int group,int map,long address,AlertDialog origin,Button button){
+        if(closed||busy||base!=original||!origin.isShowing()||!button.isEnabled())return;
+        button.setEnabled(false);
+        worker.execute(()->{
+            FireRedMapCatalog.MapScriptCallers result=null;
+            String failure=null;
+            try{result=FireRedMapCatalog.inspectScriptCallers(base,group,map,address);}
+            catch(IOException problem){failure=problem.getMessage();}
+            final var matches=result;final String reason=failure;
+            runOnUiThread(()->{
+                button.setEnabled(true);
+                if(closed||base!=original||!origin.isShowing())return;
+                var panel=new AlertDialog.Builder(this).setTitle(String.format(Locale.ROOT,
+                        "Otros mapas · 0x%08X",address)).setPositiveButton("Volver al mapa",null);
+                if(matches==null){panel.setMessage("No se pudo buscar. "+(reason==null?"":reason)).show();return;}
+                String note=matches.unreadableDirectories()==0?"":("\nTablas no reconocidas: "+matches.unreadableDirectories()+".");
+                if(matches.maps().isEmpty()){
+                    panel.setMessage("Ninguna referencia en las tablas reconocidas."+note).show();return;
+                }
+                String[] rows=matches.maps().stream().map(caller->caller.map().label()+" · "
+                        +caller.destination().references().size()+" ref.").toArray(String[]::new);
+                if(!note.isEmpty())panel.setTitle("Otros mapas · "+matches.unreadableDirectories()+" tablas no reconocidas");
+                panel.setItems(rows,(dialog,i)->{
+                    if(closed||base!=original||!origin.isShowing())return;
+                    var caller=matches.maps().get(i);
+                    StringBuilder evidence=new StringBuilder(String.format(Locale.ROOT,
+                            "Dirección declarada: 0x%08X%n",address));
+                    for(var reference:caller.destination().references()){
+                        evidence.append(String.format(Locale.ROOT,"%n%s · 0x%08X",
+                                reference.trigger().label,reference.recordAddress()));
+                        if(reference.condition()!=null)evidence.append(String.format(Locale.ROOT," · 0x%04X / 0x%04X",
+                                reference.condition().leftOperand(),reference.condition().rightOperand()));
+                    }
+                    evidence.append("\n\nNo demuestra que el juego ejecute el script.");
+                    new AlertDialog.Builder(this).setTitle(caller.map().label()).setMessage(evidence)
                         .setPositiveButton("Volver al mapa",null).show();
                 }).show();
             });

@@ -88,6 +88,32 @@ public final class FireRedMapCatalogHarness {
         b.put(0x701,(byte)0xff).put(0x705,(byte)0xfa).put(0x709,(byte)0xff);
         return b;
     }
+    private static void mapScriptCallers(File file)throws IOException{
+        var b=scriptFixture().putInt(ONE+8,pointer(0x730)).putInt(TWO+8,pointer(0x730));
+        b.put(0x730,(byte)1).putInt(0x731,pointer(0x705)).put(0x735,(byte)0);
+        var maps=read(file,b);
+        try(var rom=new RandomAccessFile(file,"r")){
+            var refs=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
+                    new int[]{2,1},pointer(0x705));
+            check(refs.unreadableDirectories()==0&&refs.maps().size()==2
+                    &&refs.maps().get(0).map()==maps.get(1)&&refs.maps().get(1).map()==maps.get(2)
+                    &&refs.maps().get(0).destination().references().get(0).recordAddress()==pointer(0x730),
+                    "peer maps share a validated target without counting selected or assuming same root");
+            try{FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
+                    new int[]{2,1},pointer(0x706));throw new AssertionError("unconfirmed destination");}
+            catch(IOException expected){}
+        }
+        maps=read(file,b.put(0x730,(byte)8));
+        try(var rom=new RandomAccessFile(file,"r")){
+            var refs=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
+                    new int[]{2,1},pointer(0x705));
+            check(refs.maps().isEmpty()&&refs.unreadableDirectories()==1,
+                    "malformed shared directory skipped and counted once");
+        }
+        check(java.util.Arrays.equals(b.array(),Files.readAllBytes(file.toPath())),"read only");
+        System.out.println("STUDIO_SCRIPT_CALLERS_CROSS_MAP_SHARED_BAD_ROOT_OK");
+    }
+
     private static void mapScriptDirectories(File path) throws IOException {
         var b = scriptFixture();
         var directory = scripts(path, b, 0);
@@ -1276,6 +1302,7 @@ public final class FireRedMapCatalogHarness {
             directMapLookup(p);
             provenance(p);
             mapScriptDirectories(p);
+            mapScriptCallers(p);
             catalogFilters(p);
             borderPattern(p);
             borderPeers(p);
