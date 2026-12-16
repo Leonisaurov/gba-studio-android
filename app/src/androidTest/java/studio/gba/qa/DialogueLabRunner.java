@@ -24,6 +24,7 @@ public final class DialogueLabRunner extends Instrumentation {
     private static final String READY="Cambios confirmados: listos para un BPS de muestra.";
     private static final String NOT_READY="Sin borrador listo para exportar.";
     private final DisposableSystemUiWait systemUiWait=new DisposableSystemUiWait();
+    private boolean clickedExactSystemUiWait;
     private UiAutomation ui;
     private boolean portals;
     private String target;
@@ -213,6 +214,7 @@ public final class DialogueLabRunner extends Instrumentation {
         // A concurrent dismissal can make the exact node stale. Do not click
         // a parent or relaunch after any in-flight picker or modal.
         boolean clicked=wait.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        clickedExactSystemUiWait|=clicked;
         Bundle status=new Bundle();
         status.putInt("studio_systemui_wait",systemUiWait.attempts());
         status.putString("studio_systemui_wait_step",step);
@@ -385,15 +387,44 @@ public final class DialogueLabRunner extends Instrumentation {
     }
 
     private void awaitPicker(){
-        long deadline=SystemClock.uptimeMillis()+25_000;
+        long deadline=SystemClock.uptimeMillis()+PickerReadiness.INITIAL_MS;
+        String pkg=awaitPickerRoot(deadline);
+        if(PickerReadiness.ready(pkg))return;
+        // A collapsed transition or wrong foreground route does not earn a
+        // second attempt. Only wait for the already-issued request.
+        var first=pickerFocus();
+        if(PickerReadiness.canWaitOnce(first,pkg,clickedExactSystemUiWait)){
+            Bundle progress=new Bundle();
+            progress.putString("studio_picker_readiness_extension",first.name());
+            sendStatus(1,progress);
+            pkg=awaitPickerRoot(deadline+PickerReadiness.FOCUS_SAMPLE_MS+PickerReadiness.LATE_MS);
+            if(PickerReadiness.ready(pkg)){
+                progress=new Bundle();
+                progress.putString("studio_picker_readiness_recovered","active picker accessibility root");
+                sendStatus(1,progress);
+                return;
+            }
+        }
+        throw new AssertionError("real DocumentsUI never exposed its active accessibility root"
+            +"; initialFocus="+first+"; finalFocus="+pickerFocus()
+            +"; finalRoot="+(pkg.isEmpty()?"absent":PickerReadiness.ready(pkg)?"picker":"other"));
+    }
+
+    private String awaitPickerRoot(long deadline){
         while(SystemClock.uptimeMillis()<deadline){
             var root=ui.getRootInActiveWindow();
             String pkg=root==null?"":value(root.getPackageName()).toString();
-            if(pkg.equals("com.android.documentsui")||pkg.equals("com.google.android.documentsui"))return;
+            if(PickerReadiness.ready(pkg))return pkg;
             waitForSystemUi(root,deadline);
             SystemClock.sleep(200);
         }
-        throw new AssertionError("real DocumentsUI never took focus; "+foreground());
+        var root=ui.getRootInActiveWindow();
+        return root==null?"":value(root.getPackageName()).toString();
+    }
+
+    private PickerReadiness.Focus pickerFocus(){
+        try{return PickerReadiness.classify(focusedWindow());}
+        catch(Exception unavailable){return PickerReadiness.Focus.UNKNOWN;}
     }
 
     private static CharSequence value(CharSequence text){return text==null?"":text;}

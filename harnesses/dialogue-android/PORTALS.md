@@ -27,3 +27,12 @@ new destination, confirms that one undo restores the old route and disables
 BPS review, then reapplies the edit and saves through the real picker. It
 compares both the original ROM and exported BPS byte-for-byte against the
 host fixture, without using a permissive substitute picker or a direct export.
+
+On unaccelerated AOSP, the 25-second picker check may recover a single late
+accessibility tree when WindowManager already shows the exact DocumentsUI
+picker, or when both focus and root are absent after a confirmed press on the
+SystemUI ANR's Wait button. This gives only the existing picker request a
+bounded extra settle interval. WindowManager focus alone never authorizes a
+click or counts as a picker success, and known wrong activities do not
+qualify. The two readiness statuses are diagnostic, not proof of import or
+export; the original real SAF and independent byte checks still decide that.
