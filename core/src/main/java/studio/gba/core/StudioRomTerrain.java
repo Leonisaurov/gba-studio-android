@@ -334,7 +334,7 @@ public final class StudioRomTerrain {
         }
     }
 
-    public enum Transform { HORIZONTAL, VERTICAL, CLOCKWISE, COUNTERCLOCKWISE, HALF_TURN }
+    public enum Transform { HORIZONTAL, VERTICAL, CLOCKWISE, COUNTERCLOCKWISE, HALF_TURN, REPEAT_FIRST_ROW, REPEAT_FIRST_COLUMN }
 
     public final class Draft {
         private static final int MAX_CELLS=32_768,MAX_STEPS=24,MAX_HISTORY_CELLS=65_536;
@@ -566,12 +566,14 @@ public final class StudioRomTerrain {
                     case HORIZONTAL,HALF_TURN->area.right-dx;
                     case CLOCKWISE->area.left+dy;
                     case COUNTERCLOCKWISE->area.right-dy;
+                    case REPEAT_FIRST_COLUMN->area.left;
                     default->x;
                 };
                 int sy=switch(axis){
                     case VERTICAL,HALF_TURN->area.bottom-dy;
                     case CLOCKWISE->area.bottom-dx;
                     case COUNTERCLOCKWISE->area.top+dx;
+                    case REPEAT_FIRST_ROW->area.top;
                     default->y;
                 };
                 int current=tile(scene,x,y),next=tile(scene,sx,sy);

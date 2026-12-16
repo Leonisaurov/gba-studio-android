@@ -116,6 +116,17 @@ public final class FireRedMapCatalogHarness {
                         new FireRedMapCatalog.EventScriptReference("Disparadores",0,pointer(0x4b0),pointer(0x4bc)),
                         new FireRedMapCatalog.EventScriptReference("Eventos de fondo",1,pointer(0x4cc),pointer(0x4d4)))),
                     "event arm validation and exact stored field addresses; shared header still lists both maps");
+            var firstPeer=maps.get(1);var secondPeer=maps.get(2);
+            var fields=refs.pointerFields();
+            check(fields.stream().map(FireRedMapCatalog.ScriptPointerField::address).toList().equals(
+                    List.of((long)pointer(0x490),(long)pointer(0x4bc),(long)pointer(0x4d4),(long)pointer(0x731)))
+                    &&fields.stream().allMatch(field->field.uses().size()==2
+                        &&field.uses().get(0).map()==firstPeer&&field.uses().get(1).map()==secondPeer),
+                    "eight map contexts use only four distinct stored pointers");
+            check(fields.get(3).uses().get(0).row()==-1
+                    &&fields.get(3).uses().get(0).recordAddress()==pointer(0x730)
+                    &&fields.get(0).uses().get(0).row()==0,"distinct direct script and event provenance");
+
             try{FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
                     new int[]{2,1},pointer(0x706));throw new AssertionError("unconfirmed destination");}
             catch(IOException expected){}
@@ -138,6 +149,14 @@ public final class FireRedMapCatalogHarness {
             check(reverse.maps().size()==1&&reverse.maps().get(0).map()==maps.get(0)
                     &&reverse.eventMaps().size()==2&&reverse.eventMaps().get(0).map()==maps.get(0)&&reverse.eventMaps().get(1).map()==maps.get(1)
                     &&reverse.unreadableDirectories()==1,"event-only map can open exact other-map references");
+            var sharedCondition=reverse.pointerFields().stream().filter(field->field.address()==pointer(0x2b7))
+                    .findFirst().orElseThrow();
+            check(sharedCondition.uses().size()==2
+                    &&sharedCondition.uses().stream().allMatch(use->use.recordAddress()==pointer(0x2b3))
+                    &&sharedCondition.uses().get(0).kind().equals("Por cuadro")
+                    &&sharedCondition.uses().get(1).kind().equals("Al llegar por un acceso"),
+                    "shared condition pointer has two triggers but one physical field");
+
             for(long rejected:new long[]{pointer(0x706),BASE-1,pointer(b.capacity())}){
                 try{FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(2),maps,BASE+ROOT,BASE+LAYOUTS,
                         new int[]{2,1},rejected,true);throw new AssertionError("unconfirmed event destination");}
@@ -147,6 +166,7 @@ public final class FireRedMapCatalogHarness {
         check(java.util.Arrays.equals(b.array(),Files.readAllBytes(file.toPath())),"read only");
         System.out.println("STUDIO_SCRIPT_CALLERS_CROSS_MAP_SHARED_BAD_ROOT_OK");
         System.out.println("STUDIO_SCRIPT_CALLERS_EVENT_ARMS_EXACT_FIELD_AND_DIRECTORY_INDEPENDENCE_OK");
+        System.out.println("STUDIO_SCRIPT_CALLERS_SHARED_PHYSICAL_FIELD_PROVENANCE_OK");
     }
 
     private static void mapScriptDirectories(File path) throws IOException {

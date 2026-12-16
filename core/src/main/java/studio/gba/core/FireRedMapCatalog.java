@@ -221,8 +221,27 @@ public final class FireRedMapCatalog {
     public record EventScriptCaller(Entry map,List<EventScriptReference> references) {
         public EventScriptCaller { references = List.copyOf(references); }
     }
+    /** The same stored pointer can be declared by multiple maps or trigger contexts. */
+    public record ScriptPointerUse(Entry map,String kind,int row,long recordAddress) {}
+    public record ScriptPointerField(long address,List<ScriptPointerUse> uses) {
+        public ScriptPointerField { uses=List.copyOf(uses); }
+    }
     public record MapScriptCallers(List<MapScriptCaller> maps,List<EventScriptCaller> eventMaps,int unreadableDirectories) {
         public MapScriptCallers { maps = List.copyOf(maps); eventMaps = List.copyOf(eventMaps); }
+
+        /** Exact field addresses only. No claim about any script being executed. */
+        public List<ScriptPointerField> pointerFields(){
+            var fields=new java.util.TreeMap<Long,List<ScriptPointerUse>>();
+            for(var caller:maps)for(var ref:caller.destination.references()){
+                fields.computeIfAbsent(ref.pointerAddress(),key->new ArrayList<>())
+                    .add(new ScriptPointerUse(caller.map,ref.trigger().label,-1,ref.recordAddress()));
+            }
+            for(var caller:eventMaps)for(var ref:caller.references){
+                fields.computeIfAbsent(ref.pointerAddress,key->new ArrayList<>())
+                    .add(new ScriptPointerUse(caller.map,ref.kind,ref.row,ref.recordAddress));
+            }
+            return fields.entrySet().stream().map(row->new ScriptPointerField(row.getKey(),row.getValue())).toList();
+        }
     }
 
     public static MapScriptCallers inspectScriptCallers(File rom,int group,int map,long address)throws IOException {

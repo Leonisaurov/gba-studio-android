@@ -611,7 +611,8 @@ public final class EditorActivity extends Activity {
         var regionOperations=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
               new String[]{"Reemplazar por el tile elegido","Intercambiar tile inicial ↔ elegido",
                            "Reflejar izquierda ↔ derecha","Reflejar arriba ↔ abajo","Pintar solo el borde",
-                           "Girar 90° a la derecha","Girar 90° a la izquierda","Girar 180°"});
+                           "Girar 90° a la derecha","Girar 90° a la izquierda","Girar 180°",
+                           "Repetir fila superior","Repetir columna izquierda"});
         regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         operation.setAdapter(regionOperations);body.addView(operation);
         java.util.function.Supplier<StudioRomTerrain.Transform> regionTransform=()->switch(operation.getSelectedItemPosition()){
@@ -620,6 +621,8 @@ public final class EditorActivity extends Activity {
             case 5->StudioRomTerrain.Transform.CLOCKWISE;
             case 6->StudioRomTerrain.Transform.COUNTERCLOCKWISE;
             case 7->StudioRomTerrain.Transform.HALF_TURN;
+            case 8->StudioRomTerrain.Transform.REPEAT_FIRST_ROW;
+            case 9->StudioRomTerrain.Transform.REPEAT_FIRST_COLUMN;
             default->null;
         };
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
@@ -2525,6 +2528,29 @@ public final class EditorActivity extends Activity {
                 for(var caller:matches.eventMaps())rows.add(caller.map().label()+" · Eventos · "
                         +caller.references().size()+" ref.");
                 if(!note.isEmpty())panel.setTitle("Otros mapas · "+matches.unreadableDirectories()+" tablas no reconocidas");
+                var fields=matches.pointerFields();
+                if(!fields.isEmpty())panel.setNeutralButton("Campos físicos ("+fields.size()+")",(dialog,ignored)->{
+                    if(closed||base!=original||!origin.isShowing())return;
+                    var labels=new ArrayList<String>();
+                    for(var field:fields)labels.add(String.format(Locale.ROOT,
+                        "0x%08X · %d contextos",field.address(),field.uses().size()));
+                    new AlertDialog.Builder(this).setTitle("Campos de puntero · Solo lectura")
+                        .setPositiveButton("Volver al mapa",null)
+                        .setItems(labels.toArray(new String[0]),(picker,index)->{
+                            if(closed||base!=original||!origin.isShowing())return;
+                            var field=fields.get(index);
+                            var detail=new StringBuilder(String.format(Locale.ROOT,
+                                "Puntero guardado en 0x%08X%nDestino: 0x%08X%n",field.address(),address));
+                            for(var use:field.uses()){
+                                detail.append(String.format(Locale.ROOT,"%n%s · %s",use.map().label(),use.kind()));
+                                if(use.row()>=0)detail.append(" · Fila ").append(use.row());
+                                detail.append(String.format(Locale.ROOT,"%nRegistro 0x%08X%n",use.recordAddress()));
+                            }
+                            detail.append("\nSon referencias al mismo campo, no ejecuciones del script.");
+                            new AlertDialog.Builder(this).setTitle("Contextos declarados").setMessage(detail)
+                                .setPositiveButton("Volver al mapa",null).show();
+                        }).show();
+                });
                 panel.setItems(rows.toArray(new String[0]),(dialog,i)->{
                     if(closed||base!=original||!origin.isShowing())return;
                     if(i>=matches.maps().size()){

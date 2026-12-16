@@ -14,6 +14,7 @@ public final class StudioRomTerrainHarness {
         boolean swapOnly=args.length==2&&args[1].equals("swap");
         boolean outlineOnly=args.length==2&&args[1].equals("outline");
         boolean fillOnly=args.length==2&&args[1].equals("fill");
+        boolean repeatOnly=args.length==2&&args[1].equals("repeat");
         boolean rotateOnly=args.length==2&&args[1].equals("rotate");
         boolean mirrorOnly=args.length==2&&args[1].equals("mirror");
         GameProject project=GameProject.blank("Terreno propio");
@@ -27,7 +28,7 @@ public final class StudioRomTerrainHarness {
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
         a.setTileAt(2,4,1);a.setTileAt(3,4,1);a.setTileAt(17,12,3);
         b.setTileAt(31,37,1);b.setTileAt(32,37,swapOnly?2:1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
-        if(mirrorOnly||rotateOnly){
+        if(mirrorOnly||rotateOnly||repeatOnly){
             b.setTileAt(31,36,1);b.setTileAt(32,36,2);
             b.setTileAt(31,37,2);b.setTileAt(32,37,2);
         }
@@ -62,6 +63,10 @@ public final class StudioRomTerrainHarness {
         }
         if(mirrorOnly){
             verifyMirror(root,base,raw,terrain,scene);
+            return;
+        }
+        if(repeatOnly){
+            verifyRepeat(root,base,raw,terrain,scene);
             return;
         }
         if(rotateOnly){
@@ -491,6 +496,49 @@ public final class StudioRomTerrainHarness {
         require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "only two map bytes changed; original and all object/script/runtime bytes intact");
         System.out.println("STUDIO_TERRAIN_ROTATE_THREE_DIRECTIONS_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
+    private static void verifyRepeat(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                      StudioRomTerrain.Scene scene)throws Exception{
+        var row=StudioRomTerrain.Transform.REPEAT_FIRST_ROW;
+        var column=StudioRomTerrain.Transform.REPEAT_FIRST_COLUMN;
+        var area=TileRectangle.inside(65,41,32,37,31,36);
+        var draft=terrain.newDraft();
+        reject(()->draft.addTransform(scene,TileRectangle.inside(65,41,31,36,32,38),row),
+                "solid at end must reject previously selected replacements");
+        reject(()->draft.addTransform(scene,TileRectangle.inside(65,41,31,36,32,36),row),
+                "single source row is a no-op");
+        require(!draft.canUndo()&&draft.count()==0,"no partial changes from rejected repeats");
+        require(draft.previewTransform(scene,area,row)==1,"row preview counts one changed cell");
+        var shown=draft.rasterTransform(scene,area,row);
+        int anchor=37*8*shown.width()+31*8;
+        require(shown.render()[anchor]==0xffff0000&&draft.count()==0,"row preview renders source color without changing draft");
+        draft.addTransform(scene,area,row);
+        require(draft.tile(scene,31,37)==1&&draft.tile(scene,32,37)==2,"repeat rows preserve column positions");
+        var rowEdit=draft.prepare();
+        draft.addTransform(scene,area,column);
+        require(draft.count()==3&&draft.tile(scene,32,37)==1,"column repetition uses pending row edit");
+        require(draft.undo()&&draft.count()==1&&draft.undo()&&draft.count()==0&&!draft.canUndo(),
+                "one undo for each entire repetition");
+        draft.addTransform(scene,area,column);
+        require(draft.tile(scene,32,36)==1&&draft.tile(scene,32,37)==2&&draft.count()==1,
+                "repeat columns preserve row positions");
+        var columnEdit=draft.prepare();
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        for(int i=0;i<2;i++){
+            var edit=i==0?rowEdit:columnEdit;
+            String label=i==0?"repeat-row":"repeat-column";
+            Path patch=root.resolve(label+".bps"),replay=root.resolve(label+".gba");
+            edit.export(patch.toFile());
+            BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+            byte[] expected=raw.clone();
+            expected[map+(i==0?37*65+31:36*65+32)]=1;
+            require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                    "only the expected map byte changed for "+label);
+        }
+        System.out.println("STUDIO_TERRAIN_REPEAT_ROW_COLUMN_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
     }
 
     private static void verifyOutline(Path root,Path base,byte[] raw,StudioRomTerrain terrain,

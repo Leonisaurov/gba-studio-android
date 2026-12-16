@@ -27,7 +27,9 @@ public final class FireRedMapScripts {
         public Row { conditions = List.copyOf(conditions); }
         public boolean isConditionalTable() { return trigger == Trigger.FRAME || trigger == Trigger.WARP; }
     }
-    public record ScriptReference(Trigger trigger,long recordAddress,Condition condition) {}
+    public record ScriptReference(Trigger trigger,long recordAddress,Condition condition) {
+        public long pointerAddress() { return recordAddress + (condition == null ? 1 : 4); }
+    }
     public record ScriptDestination(long address,List<ScriptReference> references) {
         public ScriptDestination { references = List.copyOf(references); }
     }
