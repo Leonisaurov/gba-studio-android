@@ -124,22 +124,29 @@ public final class DialogueLabRunner extends Instrumentation {
         step="import: select exact fixture document";
         pickerTap(node->PortalFixtureProvider.IMPORT_NAME.contentEquals(value(node.getText())));
 
-        step="review and undo both portal fields";
+        step="portal: await app recognition of fixture ROM";
+        awaitContains("Terreno editable · motor visual de Studio");
+        step="portal: open Studio terrain editor";
         tap("Editar terreno de Studio");
+        step="portal: open fixed destination list";
         tap("Editar destinos de portales…");
+        step="portal: require initial empty draft";
         await("Portales · 0 cambios",true);
-        proposePortal();
+        proposePortal("first");
+        step="portal: check the combined draft and preview position";
         await("Portales · 1 cambios",true);
         awaitContains("Nueva posición: (160, 96) px");
+        step="portal: undo both fields";
         tap("Deshacer");
         await("Portales · 0 cambios",true);
         awaitContains("(16, 16) → Escena 2");
         require(!await("Revisar BPS",true).isEnabled(),"undo must leave no patch");
 
-        step="review again and export BPS to QA provider";
-        proposePortal();
+        proposePortal("second");
+        step="portal: review prospective patch";
         tap("Revisar BPS");
         await("La ROM base no se modifica.",true,false);
+        step="portal: export through real DocumentsUI";
         tap("Exportar BPS");
         awaitPicker();
         pickerRoot("export");
@@ -149,16 +156,23 @@ public final class DialogueLabRunner extends Instrumentation {
         await("Parche guardado. No se cambió tu ROM.",true);
     }
 
-    private void proposePortal(){
+    private void proposePortal(String pass){
+        step="portal "+pass+": open original portal row";
         click(awaitContains("(16, 16) → Escena 2"),"first portal");
+        step="portal "+pass+": enter column";
         setText(awaitNode(n->"android.widget.EditText".contentEquals(n.getClassName())
                 &&value(n.getHintText()).toString().startsWith("Columna"),true),"20");
+        step="portal "+pass+": enter row";
         setText(awaitNode(n->"android.widget.EditText".contentEquals(n.getClassName())
                 &&value(n.getHintText()).toString().startsWith("Fila"),true),"12");
+        step="portal "+pass+": open destination spinner";
         click(awaitNode(n->"Escena de destino".contentEquals(value(n.getContentDescription())),true),"destination");
+        step="portal "+pass+": select destination scene 3";
         click(awaitContains("Escena 3 ·"),"Escena 3");
+        step="portal "+pass+": verify the proposal";
         tap("Vista previa");
         awaitContains("Posición: 160, 96 px");
+        step="portal "+pass+": confirm proposal";
         tap("Añadir al borrador");
     }
 
