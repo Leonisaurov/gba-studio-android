@@ -727,6 +727,66 @@ public final class RomMapNavigation {
         return row.other == current ? this : moveTo(row.other, null);
     }
 
+    /** Connection record bytes also covered by a validated terrain or border grid. */
+    public static final class ConnectionGridOverlap {
+        public final FireRedMapCatalog.Entry other;
+        public final boolean border, sourceConnections;
+        public final long start, end;
+        public final int firstX, firstY, lastX, lastY, firstConnection, lastConnection;
+        private final Object origin;
+
+        private ConnectionGridOverlap(FireRedMapCatalog.Entry other, boolean border, boolean sourceConnections, long connectionStart,
+                                      long gridStart, int width, long start, long end, Object origin) {
+            this.other = other; this.border = border; this.sourceConnections = sourceConnections;
+            this.start = start; this.end = end; this.origin = origin;
+            int first = (int)((start - gridStart) / 2), last = (int)((end - 1 - gridStart) / 2);
+            firstX = first % width; firstY = first / width; lastX = last % width; lastY = last / width;
+            firstConnection = (int)((start - connectionStart) / 12) + 1;
+            lastConnection = (int)((end - 1 - connectionStart) / 12) + 1;
+        }
+
+        public String label() {
+            String links = "Conexión #" + firstConnection;
+            if (lastConnection != firstConnection) links += "–" + lastConnection;
+            String cells = (border ? "Borde" : "Terreno") + " (" + firstX + ", " + firstY + ")";
+            if (firstX != lastX || firstY != lastY) cells += " → (" + lastX + ", " + lastY + ")";
+            return other.label() + "\n" + (sourceConnections ? links + " · " + cells : cells + " · " + links)
+                    + " · " + (end - start) + " bytes";
+        }
+    }
+
+    private void connectionGridRows(List<ConnectionGridOverlap> rows, FireRedMapCatalog.Entry other,
+                                    FireRedMapCatalog.Entry links, FireRedMapCatalog.Entry grid,
+                                    boolean sourceConnections) {
+        long from = links.connectionRows;
+        if (from == 0) return;
+        long end = from + 12L * links.links.size();
+        long lo = Math.max(from, grid.gridStart), hi = Math.min(end, grid.gridEnd);
+        if (lo < hi) rows.add(new ConnectionGridOverlap(other, false, sourceConnections, from,
+                grid.gridStart, grid.width, lo, hi, stamp));
+        lo = Math.max(from, grid.border.start); hi = Math.min(end, grid.border.end);
+        if (lo < hi) rows.add(new ConnectionGridOverlap(other, true, sourceConnections, from,
+                grid.border.start, grid.border.width, lo, hi, stamp));
+    }
+
+    public List<ConnectionGridOverlap> connectionGridOverlaps() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var rows = new ArrayList<ConnectionGridOverlap>();
+        for (var other : maps) {
+            if (other.catalogIdentity != current.catalogIdentity) continue;
+            connectionGridRows(rows, other, current, other, true);
+            if (other != current) connectionGridRows(rows, other, other, current, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectConnectionGridOverlap(ConnectionGridOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.other.group, row.other.map)) != row.other)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return moveTo(row.other, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {

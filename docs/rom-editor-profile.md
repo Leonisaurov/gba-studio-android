@@ -157,6 +157,12 @@ registrado tanto en el terreno o borde como en una tabla de objetos, accesos
 o eventos. Indica las celdas y filas afectadas. No ejecuta eventos ni habilita
 la edición de esos bytes, incluso si pertenecen al mapa que ya está abierto.
 
+**Conexiones y cuadrículas solapadas** marca los bytes de una tabla de
+conexiones que también se usan como terreno o borde. Las filas y celdas
+se calculan con la forma real de la cuadrícula. Seleccionar un resultado
+abre el otro mapa para inspección; no sigue una conexión del juego ni
+autoriza escribir en esos bytes.
+
 Los accesos y referencias de objetos clonados requieren que el origen y el
 destino pertenezcan a la misma indexación. Un ID numérico idéntico de otro
 catálogo no confirma una ruta ni un acceso entrante. El visor indica cuando

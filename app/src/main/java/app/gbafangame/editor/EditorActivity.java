@@ -1455,6 +1455,7 @@ public final class EditorActivity extends Activity {
                 var cloneLinks=navigation.cloneLinks(view);
                 var headerPeers=navigation.sharedHeaderTargets();
                 var connectionListPeers=navigation.sharedConnectionLists();
+                var connectionGrids=navigation.connectionGridOverlaps();
                 RomMapNavigation.Arrival landing=arrival==null?null:navigation.arrival(arrival,view);
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
@@ -1558,6 +1559,21 @@ public final class EditorActivity extends Activity {
                                 .setItems(labels,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     var next=navigation.inspectBorderTerrainOverlap(borderTerrain.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
+                    if(!connectionGrids.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Conexiones y cuadrículas solapadas ("+connectionGrids.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=connectionGrids.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectConnectionGridOverlap(connectionGrids.get(i));
                                     if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });

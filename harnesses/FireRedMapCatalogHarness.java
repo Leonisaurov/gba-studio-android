@@ -445,6 +445,44 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_CONNECTION_EVENT_INTERSECTIONS_READ_ONLY_OK");
     }
 
+    private static void connectionGridOverlaps(File path)throws IOException{
+        var bytes=fixture();
+        bytes.putInt(0x240+8,pointer(ROW+8)).putInt(0x240+12,pointer(ROW+4));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(1));
+        var rows=nav.connectionGridOverlaps();
+        check(rows.size()==2,"terrain and border overlap separately");
+        var ground=rows.get(0);
+        var border=rows.get(1);
+        check(ground.other==maps.get(2)&&!ground.border&&ground.start==BASE+ROW+4
+                &&ground.end==BASE+ROW+12&&ground.firstX==0&&ground.firstY==0
+                &&ground.lastX==3&&ground.lastY==0&&ground.firstConnection==1&&ground.lastConnection==1,
+                "partial intersection projects to peer terrain shape");
+        check(border.other==maps.get(2)&&border.border&&border.start==BASE+ROW+8
+                &&border.end==BASE+ROW+12&&border.lastX==1&&border.lastY==0
+                &&border.label().contains("Borde"),"border projection uses its own row width");
+        var peer=nav.inspectConnectionGridOverlap(ground);
+        check(peer.current==maps.get(2)&&peer.back().current==maps.get(1),"read-only peer and back");
+        var reverse=peer.connectionGridOverlaps().stream().filter(row->row.other==maps.get(1)
+                &&!row.sourceConnections).toList();
+        check(reverse.size()==2&&reverse.get(0).start==ground.start&&reverse.get(0).end==ground.end
+                &&reverse.get(0).firstX==ground.firstX&&reverse.get(0).lastX==ground.lastX
+                &&reverse.get(1).border&&reverse.get(1).start==border.start,
+                "terrain and border expose the same alias in the other direction");
+        check(peer.inspectConnectionGridOverlap(reverse.get(1)).current==maps.get(1),"open the connection owner");
+        try{peer.inspectConnectionGridOverlap(border);throw new AssertionError("stale overlap");}
+        catch(IllegalArgumentException expected){}
+        var second=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(1),second.get(2)),maps.get(1))
+                .connectionGridOverlaps().isEmpty(),"identical bytes from foreign snapshot are excluded");
+        bytes.putInt(0x240+8,pointer(ROW+12)).putInt(0x240+12,pointer(ROW+12));
+        var adjacent=read(path,bytes);
+        check(RomMapNavigation.start(adjacent,adjacent.get(1)).connectionGridOverlaps().isEmpty(),
+                "touching ranges do not overlap");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        System.out.println("STUDIO_CONNECTION_GRID_INTERSECTIONS_READ_ONLY_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -1231,6 +1269,7 @@ public final class FireRedMapCatalogHarness {
             sharedHeaders(p);
             sharedConnectionLists(p);
             connectionEventOverlaps(p);
+            connectionGridOverlaps(p);
             navigation(p);
             incomingConnections(p);
             connectionReferences(p);
