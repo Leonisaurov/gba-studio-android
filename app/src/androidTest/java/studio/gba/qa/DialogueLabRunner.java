@@ -14,6 +14,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** Disposable-guest proof through the real Studio dashboard and real SAF cancel. */
 public final class DialogueLabRunner extends Instrumentation {
@@ -57,9 +58,10 @@ public final class DialogueLabRunner extends Instrumentation {
             .setClassName(target,"studio.gba.app.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         step="launch Studio dashboard";
         context.startActivity(launch);
-        awaitDashboard(launch,portals?"Abrir ROM (.gba)":"Laboratorio · Diálogos de muestra");
+        var entry=awaitDashboard(launch,portals?"Abrir ROM (.gba)":"Laboratorio · Diálogos de muestra");
+        step=portals?"tap Studio dashboard ROM button":"tap Studio dashboard dialogue sample";
+        click(entry,step);
         if(portals){testPortals();return;}
-        tap("Laboratorio · Diálogos de muestra");
         await(PANEL,true);
 
         step="confirm first dialogue";
@@ -111,8 +113,6 @@ public final class DialogueLabRunner extends Instrumentation {
     }
 
     private void testPortals(){
-        step="tap Studio dashboard ROM button";
-        tap("Abrir ROM (.gba)");
         step="await real DocumentsUI after ROM button";
         awaitPicker();
         step="select generated ROM in DocumentsUI";
@@ -163,17 +163,28 @@ public final class DialogueLabRunner extends Instrumentation {
             value(n.getText()).toString().contains(text)),scroll);
     }
 
-    private void awaitDashboard(Intent launch,String entry) throws Exception {
+    static String dashboardCaption(String label){
+        // MainActivity.actionButton stores this uppercase text in the TextView.
+        return label.toUpperCase(Locale.ROOT);
+    }
+
+    private AccessibilityNodeInfo awaitDashboard(Intent launch,String entry) throws Exception {
+        String caption=dashboardCaption(entry);
         long deadline=SystemClock.uptimeMillis()+65_000;
         int polls=0,waits=0;
         while(SystemClock.uptimeMillis()<deadline){
             var active=ui.getRootInActiveWindow();
             if(active!=null && target.contentEquals(value(active.getPackageName()))){
-                var action=first(active,n->n.isVisibleToUser() && entry.contentEquals(value(n.getText())));
-                if(action!=null)return;
+                var action=first(active,n->n.isVisibleToUser() && n.isEnabled()
+                    && n.isClickable() && caption.contentEquals(value(n.getText())));
+                if(action!=null)return action;
                 if(++polls%4==0){
-                    var container=first(active,AccessibilityNodeInfo::isScrollable);
-                    if(container!=null)container.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                    // A late activity redraw can expose a scroll offset from a
+                    // previous poll. Search both directions, not just downward.
+                    boolean forward=((polls-1)/16)%2==0;
+                    var container=first(active,n->n.isVisibleToUser()&&n.isScrollable());
+                    if(container!=null)container.performAction(forward?
+                        AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
                 }
             }else if(waits<2 && active!=null && "android".contentEquals(value(active.getPackageName()))){
                 var wait=first(active,n->n.isVisibleToUser() && n.isEnabled()
@@ -185,12 +196,31 @@ public final class DialogueLabRunner extends Instrumentation {
                     status.putInt("studio_systemui_wait",waits);
                     sendStatus(1,status);
                     SystemClock.sleep(2_000);
+                    polls=0;
                     getTargetContext().startActivity(launch);
                 }
             }
             SystemClock.sleep(300);
         }
-        throw new AssertionError("dashboard control missing: "+entry+"; "+foreground());
+        throw new AssertionError("dashboard control missing: "+caption+"; "+foreground()
+            +"; "+dashboardNodes(ui.getRootInActiveWindow()));
+    }
+
+    private String dashboardNodes(AccessibilityNodeInfo root){
+        // Never collect editable fields, content descriptions, or another app's
+        // text. Report a short list of visible controls on the fresh QA home.
+        if(root==null||!target.contentEquals(value(root.getPackageName())))return "dashboard nodes unavailable";
+        var captions=new ArrayList<String>();
+        first(root,n->{
+            if(captions.size()<12&&n.isVisibleToUser()&&n.isClickable()&&!n.isEditable()
+                    &&target.contentEquals(value(n.getPackageName()))){
+                var text=value(n.getText());
+                if(text.length()>0)captions.add(text.subSequence(0,Math.min(72,text.length()))
+                    .toString().replaceAll("[\\p{Cntrl}\\p{Cf}]", " "));
+            }
+            return captions.size()==12;
+        });
+        return "visible dashboard controls="+captions;
     }
 
     private String focusedWindow() throws Exception {
