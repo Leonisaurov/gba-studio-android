@@ -128,25 +128,11 @@ if [[ "$mode" = portal ]]; then
     cp -R core/src/main/resources/. "$work/classes/"
     java -cp "$work/classes" studio.gba.core.StudioRomPortalsHarness "$work/fixture"
     downloads=/storage/emulated/0/Download
-    storage_deadline=$((SECONDS+75))
-    storage_ready=false
-    while (( SECONDS < storage_deadline )); do
-        if [[ "$(timeout 8 "${adb[@]}" shell cmd user is-user-unlocked 0 | tr -d '\r' || :)" = true ]] &&
-           timeout 8 "${adb[@]}" shell "test -d '$downloads' && test -w '$downloads'"; then
-            storage_ready=true
-            break
-        fi
-        sleep 3
-    done
-    if [[ "$storage_ready" != true ]]; then
-        echo 'Unlocked guest Downloads is not writable for fixture staging.' >&2
-        timeout 8 "${adb[@]}" shell 'am get-current-user; cmd user is-user-unlocked 0; ls -ld /sdcard /storage/emulated/0 /storage/emulated/0/Download' >&2 || :
-        exit 22
-    fi
-    timeout 25 "${adb[@]}" push "$work/fixture/origin.gba" "$downloads/studio-portal-fixture.gba"
-    timeout 25 "${adb[@]}" pull "$downloads/studio-portal-fixture.gba" "$work/staged.gba"
+    # Only the disposable debug package receives the generated synthetic fixture.
+    # Its instrumentation publishes the file via Android's shared-storage API.
+    timeout 25 "${adb[@]}" shell -T "run-as '$target' sh -c 'umask 077; mkdir -p cache; cat > cache/studio-portal-origin.gba'" < "$work/fixture/origin.gba"
+    timeout 25 "${adb[@]}" exec-out run-as "$target" cat cache/studio-portal-origin.gba > "$work/staged.gba"
     cmp "$work/fixture/origin.gba" "$work/staged.gba"
-    echo STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK
 fi
 timeout 300 "${adb[@]}" shell am instrument -w -r -e studio_case "$mode" "$target.test/studio.gba.qa.DialogueLabRunner" |
     tr -d '\r' | tee "$work/result"
@@ -154,6 +140,7 @@ timeout 300 "${adb[@]}" shell am instrument -w -r -e studio_case "$mode" "$targe
 [[ "$(grep -Fxc 'INSTRUMENTATION_CODE: -1' "$work/result")" = 1 ]]
 [[ "$(grep -c '^INSTRUMENTATION_CODE:' "$work/result")" = 1 ]]
 if [[ "$mode" = portal ]]; then
+    [[ "$(grep -Fxc 'INSTRUMENTATION_STATUS: studio_fixture=STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK' "$work/result")" = 1 ]]
     timeout 25 "${adb[@]}" pull "$downloads/studio-portal-fixture.gba" "$work/after.gba"
     timeout 25 "${adb[@]}" pull "$downloads/portales-studio.bps" "$work/exported.bps"
     cmp "$work/fixture/origin.gba" "$work/after.gba"

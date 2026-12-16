@@ -3,19 +3,25 @@ package studio.gba.qa;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.os.UserManager;
+import android.provider.MediaStore;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Disposable-guest proof through the real Studio dashboard and real SAF cancel. */
 public final class DialogueLabRunner extends Instrumentation {
     private static final String MARKER="STUDIO_DIALOGUE_DASHBOARD_BATCH_UNDO_REAL_PICKER_CANCEL_OK";
+    private static final String PORTAL_FIXTURE="studio-portal-fixture.gba";
     private static final String SAVE="Guardar BPS de muestra";
     private static final String PANEL="Borrador de diálogos · Muestra";
     private static final String READY="Cambios confirmados: listos para un BPS de muestra.";
@@ -50,6 +56,7 @@ public final class DialogueLabRunner extends Instrumentation {
         var context=getTargetContext();
         Intent launch=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(target,"studio.gba.app.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if(portals) stagePortalFixture();
         step="dashboard";
         context.startActivity(launch);
         if(portals){testPortals();return;}
@@ -104,13 +111,55 @@ public final class DialogueLabRunner extends Instrumentation {
         await(NOT_READY,true);
     }
 
+    private void stagePortalFixture() throws Exception {
+        step="stage generated ROM through MediaStore";
+        var context=getTargetContext();
+        var user=context.getSystemService(UserManager.class);
+        long deadline=SystemClock.uptimeMillis()+30_000;
+        while(!user.isUserUnlocked() && SystemClock.uptimeMillis()<deadline) SystemClock.sleep(250);
+        require(user.isUserUnlocked(),"guest is locked");
+        var fixture=new File(context.getCacheDir(),"studio-portal-origin.gba").toPath();
+        byte[] expected=Files.readAllBytes(fixture);
+        require(expected.length>192 && expected.length<=32*1024*1024,"unexpected synthetic ROM length");
+
+        var resolver=context.getContentResolver();
+        var values=new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME,PORTAL_FIXTURE);
+        values.put(MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream");
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/");
+        values.put(MediaStore.MediaColumns.IS_PENDING,1);
+        var uri=resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),values);
+        require(uri!=null,"cannot insert synthetic ROM into Downloads");
+        boolean staged=false;
+        try {
+            try(var out=resolver.openOutputStream(uri,"w")){
+                require(out!=null,"cannot open synthetic ROM for writing");
+                out.write(expected);
+            }
+            values.clear();
+            values.put(MediaStore.MediaColumns.IS_PENDING,0);
+            require(resolver.update(uri,values,null,null)==1,"cannot finish staging Downloads entry");
+            try(var in=resolver.openInputStream(uri)){
+                require(in!=null && Arrays.equals(expected,in.readNBytes(expected.length+1)),
+                        "Downloads differs from the synthetic ROM");
+            }
+            Files.delete(fixture);
+            var status=new Bundle();
+            status.putString("studio_fixture","STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK");
+            sendStatus(1,status);
+            staged=true;
+        }finally{
+            if(!staged) resolver.delete(uri,null,null);
+        }
+    }
+
     private void testPortals(){
         step="open synthetic GBAS via DocumentsUI";
         tap("Abrir ROM (.gba)");
         awaitPicker();
         pickerTap(node->"Show roots".contentEquals(value(node.getContentDescription())));
         pickerTap(node->"Downloads".contentEquals(value(node.getText())));
-        pickerTap(node->"studio-portal-fixture.gba".contentEquals(value(node.getText())));
+        pickerTap(node->PORTAL_FIXTURE.contentEquals(value(node.getText())));
 
         step="review and undo both portal fields";
         tap("Editar terreno de Studio");
