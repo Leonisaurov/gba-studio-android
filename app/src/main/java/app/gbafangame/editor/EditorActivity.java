@@ -612,7 +612,9 @@ public final class EditorActivity extends Activity {
               new String[]{"Reemplazar por el tile elegido","Intercambiar tile inicial ↔ elegido",
                            "Reflejar izquierda ↔ derecha","Reflejar arriba ↔ abajo","Pintar solo el borde",
                            "Girar 90° a la derecha","Girar 90° a la izquierda","Girar 180°",
-                           "Repetir fila superior","Repetir columna izquierda"});
+                           "Repetir fila superior","Repetir columna izquierda",
+                           "Desplazar izquierda (cíclico)","Desplazar derecha (cíclico)",
+                           "Desplazar arriba (cíclico)","Desplazar abajo (cíclico)"});
         regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         operation.setAdapter(regionOperations);body.addView(operation);
         java.util.function.Supplier<StudioRomTerrain.Transform> regionTransform=()->switch(operation.getSelectedItemPosition()){
@@ -623,6 +625,10 @@ public final class EditorActivity extends Activity {
             case 7->StudioRomTerrain.Transform.HALF_TURN;
             case 8->StudioRomTerrain.Transform.REPEAT_FIRST_ROW;
             case 9->StudioRomTerrain.Transform.REPEAT_FIRST_COLUMN;
+            case 10->StudioRomTerrain.Transform.SHIFT_LEFT;
+            case 11->StudioRomTerrain.Transform.SHIFT_RIGHT;
+            case 12->StudioRomTerrain.Transform.SHIFT_UP;
+            case 13->StudioRomTerrain.Transform.SHIFT_DOWN;
             default->null;
         };
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
@@ -1740,7 +1746,7 @@ public final class EditorActivity extends Activity {
                     var eventOverlaps=navigation.eventOverlaps();
                     if(!eventOverlaps.isEmpty()){
                         Button sharedEvents=new Button(this);
-                        sharedEvents.setText("Tablas de eventos compartidas ("+eventOverlaps.size()+")");
+                        sharedEvents.setText("Solapes en tablas de eventos ("+eventOverlaps.size()+")");
                         sharedEvents.setOnClickListener(v->{
                             if(closed||busy||base!=original||!mapDialog.isShowing())return;
                             String[] labels=new String[eventOverlaps.size()];
@@ -1748,7 +1754,8 @@ public final class EditorActivity extends Activity {
                             new AlertDialog.Builder(this).setTitle("Bytes de eventos · Solo lectura")
                                 .setItems(labels,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
-                                    showMapStructure(base,navigation.inspectEventOverlap(eventOverlaps.get(i)),mapDialog);
+                                    var next=navigation.inspectEventOverlap(eventOverlaps.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });
                         body.addView(sharedEvents);

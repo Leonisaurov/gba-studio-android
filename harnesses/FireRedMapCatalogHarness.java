@@ -415,6 +415,7 @@ public final class FireRedMapCatalogHarness {
         bytes.putInt(TWO+4,pointer(0x3c0));
         bytes.putInt(0x3c4,pointer(0x380)); // A zero-count pointer must not be used.
         var maps=read(path,bytes);
+        var original=Files.readAllBytes(path.toPath());
         var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(0),maps.get(1)),maps.get(0));
         var overlap=nav.eventOverlaps();
         check(overlap.size()==2&&overlap.stream().allMatch(o->o.map==maps.get(1)),
@@ -426,10 +427,23 @@ public final class FireRedMapCatalogHarness {
         var destination=nav.inspectEventOverlap(overlap.get(1));
         check(destination.current==maps.get(1)&&destination.back().current==maps.get(0)
                 &&nav.connections().isEmpty(),"read-only catalog travel only");
+        var local=destination.eventOverlaps().stream().filter(row->row.local).toList();
+        check(local.size()==1&&local.get(0).map==maps.get(1)
+                &&local.get(0).start==pointer(0x390)&&local.get(0).bytes==16
+                &&!local.get(0).sameSpan&&local.get(0).label().contains("Este mapa")
+                &&local.get(0).label().contains("Accesos")
+                &&local.get(0).label().contains("Disparadores")
+                &&destination.inspectEventOverlap(local.get(0))==destination
+                &&destination.back().current==maps.get(0),
+                "different same-map tables alias once, excluding self-pairs and adjacent arrays");
+        try{nav.inspectEventOverlap(local.get(0));throw new AssertionError("stale local link accepted");}
+        catch(IllegalArgumentException expected){}
         try{destination.inspectEventOverlap(overlap.get(1));throw new AssertionError("stale link accepted");}
         catch(IllegalArgumentException expected){}
         try{overlap.clear();throw new AssertionError("mutable report");}
         catch(UnsupportedOperationException expected){}
+        check(java.util.Arrays.equals(original,Files.readAllBytes(path.toPath())),
+                "inspection never changes the original fixture");
         var reread=read(path,bytes);
         check(RomMapNavigation.start(List.of(maps.get(0),reread.get(1)),maps.get(0)).eventOverlaps().isEmpty(),
                 "same addresses across catalog snapshots never alias");

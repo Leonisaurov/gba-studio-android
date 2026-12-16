@@ -761,6 +761,26 @@ int main(int argc,char**argv){
                    :"STUDIO_TERRAIN_MIRROR_STOCK_MGBA_RED_TILE_MOVED_DIAGONALLY_OK");
         return 0;
     }
+    if(argc==4&&(!strcmp(argv[3],"shift-right")||!strcmp(argv[3],"shift-left")
+                 ||!strcmp(argv[3],"shift-down")||!strcmp(argv[3],"shift-up"))){
+        const int vertical=!strcmp(argv[3],"shift-down")||!strcmp(argv[3],"shift-up");
+        const int distance=!strcmp(argv[3],"shift-left")||!strcmp(argv[3],"shift-up")?16:8;
+        const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
+        int anchor=-1;
+        for(int i=0;i<W*H;i++)if(one[i]!=two[i]){anchor=i;break;}
+        if(anchor<0)return 68;
+        const int x0=anchor%W,y0=anchor/W,x1=x0+(vertical?0:distance),y1=y0+(vertical?distance:0);
+        if(x1+8>W||y1+8>H)return 68;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            const int i=y*W+x;
+            const color_t old=one[i]&0xffffff,next=two[i]&0xffffff;
+            if(box8(x,y,x0,y0)){if(old!=red||next!=green)return 68;}
+            else if(box8(x,y,x1,y1)){if(old!=green||next!=red)return 68;}
+            else if(one[i]!=two[i])return 68;
+        }
+        printf("STUDIO_TERRAIN_STOCK_MGBA_WRAPPED_%s_EXACT_PIXELS_OK\n",argv[3]);
+        return 0;
+    }
     if(argc==4&&(!strcmp(argv[3],"repeat-row")||!strcmp(argv[3],"repeat-column"))){
         const int repeatRow=!strcmp(argv[3],"repeat-row");
         const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;

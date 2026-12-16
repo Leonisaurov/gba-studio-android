@@ -594,23 +594,24 @@ public final class RomMapNavigation {
 
     public static final class EventOverlap {
         public final FireRedMapCatalog.Entry map;
-        public final long bytes;
+        public final long start, bytes;
+        public final boolean local;
         public final boolean sameSpan;
         private final Object origin;
         private final String localRows, otherRows;
 
         private EventOverlap(FireRedMapCatalog.Entry map, Object origin, FireRedMapCatalog.EventSpan source,
-                             FireRedMapCatalog.EventSpan target, long lo, long hi) {
+                             FireRedMapCatalog.EventSpan target, long lo, long hi, boolean local) {
             this.map = map; this.origin = origin;
-            this.bytes = hi - lo;
+            this.start = lo; this.bytes = hi - lo; this.local = local;
             this.sameSpan = source.start == target.start && source.end == target.end;
             this.localRows = source.label(lo, hi);
             this.otherRows = target.label(lo, hi);
         }
 
         public String label() {
-            return map.label() + "\n" + localRows + " → " + otherRows
-                    + " · " + bytes + " bytes · " + (sameSpan ? "Mismo tramo" : "Solape parcial");
+            return (local ? "Este mapa · " : "") + map.label() + "\n" + localRows + " → " + otherRows
+                    + String.format(java.util.Locale.ROOT, " · %d bytes desde 0x%08X · ", bytes, start) + (sameSpan ? "Mismo tramo" : "Solape parcial");
         }
     }
 
@@ -621,10 +622,16 @@ public final class RomMapNavigation {
         maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
         var result = new ArrayList<EventOverlap>();
         for (var candidate : maps) {
-            if (candidate == current || candidate.catalogIdentity != current.catalogIdentity) continue;
-            for (var source : current.eventSpans) for (var target : candidate.eventSpans) {
-                long lo = Math.max(source.start, target.start), hi = Math.min(source.end, target.end);
-                if (lo < hi) result.add(new EventOverlap(candidate, stamp, source, target, lo, hi));
+            if (candidate.catalogIdentity != current.catalogIdentity) continue;
+            boolean local = candidate == current;
+            for (int i = 0; i < current.eventSpans.size(); i++) {
+                var source = current.eventSpans.get(i);
+                // One row per pair of distinct interpretations in the same map.
+                for (int j = local ? i + 1 : 0; j < candidate.eventSpans.size(); j++) {
+                    var target = candidate.eventSpans.get(j);
+                    long lo = Math.max(source.start, target.start), hi = Math.min(source.end, target.end);
+                    if (lo < hi) result.add(new EventOverlap(candidate, stamp, source, target, lo, hi, local));
+                }
             }
         }
         return Collections.unmodifiableList(result);
@@ -633,7 +640,7 @@ public final class RomMapNavigation {
     public RomMapNavigation inspectEventOverlap(EventOverlap overlap) {
         if (overlap == null || overlap.origin != stamp || catalog.get(id(overlap.map.group, overlap.map.map)) != overlap.map)
             throw new IllegalArgumentException("El solape no pertenece a este mapa abierto");
-        return moveTo(overlap.map, null);
+        return overlap.local ? this : moveTo(overlap.map, null);
     }
 
     /** A recorded terrain/border cell overlaps opaque bytes interpreted as event rows. */

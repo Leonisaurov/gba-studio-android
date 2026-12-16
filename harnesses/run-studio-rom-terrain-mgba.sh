@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:---all}
-if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill && "$suite" != --portal-resize && "$suite" != --outline && "$suite" != --repeat ]]; then
-  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill | --portal-resize | --outline | --repeat]" >&2
+if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill && "$suite" != --portal-resize && "$suite" != --outline && "$suite" != --repeat && "$suite" != --shift ]]; then
+  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill | --portal-resize | --outline | --repeat | --shift]" >&2
   exit 2
 fi
 : "${MGBA_SRC:?stock mGBA source path}" "${MGBA_BUILD:?matching stock mGBA build path}"
@@ -38,6 +38,18 @@ replay_assembly() {
   "$w/mgba" "$w/assembly/asm-batch-origin.gba" "$w/assembly/asm-batch-origin.gba" imported-asm-batch || negative=$?
   test "$negative" -eq 59
 }
+
+replay_shift(){
+  mkdir "$w/shift"
+  java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/shift" shift
+  for mode in shift-right shift-left shift-down shift-up; do
+    "$w/mgba" "$w/shift/origin.gba" "$w/shift/$mode.gba" "$mode"
+    local negative=0
+    "$w/mgba" "$w/shift/origin.gba" "$w/shift/origin.gba" "$mode" || negative=$?
+    test "$negative" -eq 68
+  done
+}
+if [[ "$suite" == --shift ]]; then replay_shift; exit 0; fi
 
 replay_repeat(){
   mkdir "$w/repeat"
@@ -209,3 +221,4 @@ for tuple in 'movement-native:move:movement:19' 'jump-native:jump:manual-jump:23
 done
 
 replay_repeat
+replay_shift

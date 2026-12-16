@@ -14,6 +14,7 @@ public final class StudioRomTerrainHarness {
         boolean swapOnly=args.length==2&&args[1].equals("swap");
         boolean outlineOnly=args.length==2&&args[1].equals("outline");
         boolean fillOnly=args.length==2&&args[1].equals("fill");
+        boolean shiftOnly=args.length==2&&args[1].equals("shift");
         boolean repeatOnly=args.length==2&&args[1].equals("repeat");
         boolean rotateOnly=args.length==2&&args[1].equals("rotate");
         boolean mirrorOnly=args.length==2&&args[1].equals("mirror");
@@ -32,6 +33,10 @@ public final class StudioRomTerrainHarness {
             b.setTileAt(31,36,1);b.setTileAt(32,36,2);
             b.setTileAt(31,37,2);b.setTileAt(32,37,2);
         }
+        if(shiftOnly){
+            for(int y=34;y<=36;y++)for(int x=30;x<=32;x++)b.setTileAt(x,y,2);
+            b.setTileAt(30,34,1);
+        }
         if(outlineOnly){
             for(int y=35;y<=37;y++)for(int x=28;x<=30;x++)b.setTileAt(x,y,1);
             b.setTileAt(29,36,3); // unchanged solid center
@@ -41,7 +46,7 @@ public final class StudioRomTerrainHarness {
             b.setTileAt(xy[0],xy[1],xy[0]==10&&xy[1]==9?2:1);
         GameObject actor=GameObject.create(GameObject.Kind.HERO,16,24);
         a.getObjects().add(actor);
-        b.getObjects().add(GameObject.create(GameObject.Kind.HERO,256,272));
+        b.getObjects().add(GameObject.create(GameObject.Kind.HERO,shiftOnly?288:256,shiftOnly?240:272));
         project.setStartSceneId(b.getId());
         a.getEvents().add(new GameEvent(null,GameEvent.Trigger.BUTTON,GameEvent.Action.SHOW_TEXT,"A","","Sin cambios"));
         byte[] raw=new GbaRomExporter().exportProject(project);
@@ -63,6 +68,10 @@ public final class StudioRomTerrainHarness {
         }
         if(mirrorOnly){
             verifyMirror(root,base,raw,terrain,scene);
+            return;
+        }
+        if(shiftOnly){
+            verifyShift(root,base,raw,terrain,scene);
             return;
         }
         if(repeatOnly){
@@ -496,6 +505,47 @@ public final class StudioRomTerrainHarness {
         require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "only two map bytes changed; original and all object/script/runtime bytes intact");
         System.out.println("STUDIO_TERRAIN_ROTATE_THREE_DIRECTIONS_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
+    private static void verifyShift(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                     StudioRomTerrain.Scene scene)throws Exception{
+        var area=TileRectangle.inside(65,41,32,36,30,34);
+        var modes=new StudioRomTerrain.Transform[]{StudioRomTerrain.Transform.SHIFT_RIGHT,
+                StudioRomTerrain.Transform.SHIFT_LEFT,StudioRomTerrain.Transform.SHIFT_DOWN,
+                StudioRomTerrain.Transform.SHIFT_UP};
+        int[][] destinations={{31,34},{32,34},{30,35},{30,36}};
+        String[] names={"shift-right","shift-left","shift-down","shift-up"};
+        var draft=terrain.newDraft();
+        reject(()->draft.addTransform(scene,TileRectangle.inside(65,41,31,38,32,38),modes[0]),
+                "shift over mixed physics");
+        reject(()->draft.addTransform(scene,TileRectangle.inside(65,41,30,34,30,36),modes[0]),
+                "single column cannot shift horizontally");
+        require(!draft.canUndo()&&draft.count()==0,"rejected shifts do not modify draft");
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        for(int i=0;i<modes.length;i++){
+            int x=destinations[i][0],y=destinations[i][1];
+            require(draft.previewTransform(scene,area,modes[i])==2,"two changed cells");
+            var plan=draft.rasterTransform(scene,area,modes[i]);
+            require(plan.render()[y*8*plan.width()+x*8]==0xffff0000&&draft.count()==0,"nonmutating preview");
+            draft.addTransform(scene,area,modes[i]);
+            require(draft.tile(scene,x,y)==1&&draft.tile(scene,30,34)==2,"expected wrapped position");
+            Path patch=root.resolve(names[i]+".bps"),replay=root.resolve(names[i]+".gba");
+            draft.prepare().export(patch.toFile());
+            BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+            byte[] expected=raw.clone();
+            expected[map+34*65+30]=2;
+            expected[map+y*65+x]=1;
+            require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                    "only expected map bytes changed, base untouched");
+            require(draft.undo()&&!draft.canUndo()&&draft.count()==0,"one undo for wrapped region");
+        }
+        draft.addTransform(scene,area,modes[0]);
+        draft.addTransform(scene,area,modes[1]);
+        require(draft.count()==0&&draft.undo()&&draft.tile(scene,31,34)==1,
+                "inverse shift samples draft before recalculating changes");
+        System.out.println("STUDIO_TERRAIN_WRAPPED_SHIFT_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
     }
 
     private static void verifyRepeat(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
