@@ -127,7 +127,7 @@ public final class DialogueLabRunner extends Instrumentation {
         step="portal: await app recognition of fixture ROM";
         awaitContains("Terreno editable · motor visual de Studio");
         step="portal: open Studio terrain editor";
-        tap("Editar terreno de Studio");
+        tapPortalButton("Editar terreno de Studio");
         step="portal: open fixed destination list";
         tap("Editar destinos de portales…");
         step="portal: require initial empty draft";
@@ -137,17 +137,17 @@ public final class DialogueLabRunner extends Instrumentation {
         await("Portales · 1 cambios",true);
         awaitContains("Nueva posición: (160, 96) px");
         step="portal: undo both fields";
-        tap("Deshacer");
+        tapPortalButton("Deshacer");
         await("Portales · 0 cambios",true);
         awaitContains("(16, 16) → Escena 2");
-        require(!await("Revisar BPS",true).isEnabled(),"undo must leave no patch");
+        require(!awaitPortalButton("Revisar BPS").isEnabled(),"undo must leave no patch");
 
         proposePortal("second");
         step="portal: review prospective patch";
-        tap("Revisar BPS");
+        tapPortalButton("Revisar BPS");
         await("La ROM base no se modifica.",true,false);
         step="portal: export through real DocumentsUI";
-        tap("Exportar BPS");
+        tapPortalButton("Exportar BPS");
         awaitPicker();
         pickerRoot("export");
         step="export: confirm the stock Save control";
@@ -170,10 +170,24 @@ public final class DialogueLabRunner extends Instrumentation {
         step="portal "+pass+": select destination scene 3";
         click(awaitContains("Escena 3 ·"),"Escena 3");
         step="portal "+pass+": verify the proposal";
-        tap("Vista previa");
+        tapPortalButton("Vista previa");
         awaitContains("Posición: 160, 96 px");
         step="portal "+pass+": confirm proposal";
-        tap("Añadir al borrador");
+        tapPortalButton("Añadir al borrador");
+    }
+
+    private AccessibilityNodeInfo awaitPortalButton(String label){
+        // Theme.Material Button uses textAllCaps. Android 15 TextView exposes
+        // its transformed display text to accessibility, not the setText value.
+        var locale=getTargetContext().getResources().getConfiguration().getLocales().get(0);
+        return awaitNode(node->node.isVisibleToUser()&&PortalButtonCaption.matches(
+            value(node.getClassName()).toString(),value(node.getText()).toString(),label,locale),true);
+    }
+
+    private void tapPortalButton(String label){
+        var button=awaitPortalButton(label);
+        require(button.isEnabled()&&button.isClickable()
+            &&button.performAction(AccessibilityNodeInfo.ACTION_CLICK),"portal button rejected: "+label);
     }
 
     private AccessibilityNodeInfo awaitContains(String text){return await(text,true,false);}
