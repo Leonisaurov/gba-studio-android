@@ -595,6 +595,45 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_TILESET_RECORDS_DISTINGUISH_GRID_ROLES_AND_FOREIGN_SNAPSHOTS_OK");
     }
 
+    private static void partialTilesetHeaders(File path)throws IOException{
+        var bytes=fixture().putInt(0x240+16,pointer(0x42c)).putInt(0x240+20,pointer(0x438));
+        var maps=read(path,bytes);
+        var start=RomMapNavigation.start(List.of(maps.get(2),maps.get(0),maps.get(1)),maps.get(0));
+        var rows=start.tilesetHeaderOverlaps();
+        check(rows.size()==3&&rows.stream().allMatch(row->row.map==maps.get(2)),
+                "cross-map partial header pairs only, no exact share or adjacent pair");
+        var first=rows.get(0); var middle=rows.get(1); var last=rows.get(2);
+        check(first.bytes==12&&first.start==0x0800042c&&first.sourceHeader==0x08000420
+                &&first.targetHeader==0x0800042c&&first.sourceRoles==1&&first.targetRoles==1
+                &&middle.bytes==4&&middle.start==0x08000440&&middle.sourceRoles==2&&middle.targetRoles==1
+                &&last.bytes==16&&last.start==0x08000440&&last.sourceRoles==2&&last.targetRoles==2,
+                "every span, role and position is exact");
+        check(first.label().contains("0x0800042C")&&first.label().contains("12 bytes")
+                &&first.label().contains("0x08000420"),"explicit provenance");
+        var peer=start.inspectTilesetHeaderOverlap(first);
+        check(peer.current==maps.get(2)&&peer.back().current==maps.get(0)&&start.connections().isEmpty(),
+                "inspection navigates without inventing a connection");
+        check(peer.tilesetHeaderOverlaps().stream().anyMatch(row->row.map==maps.get(0)
+                &&row.sourceHeader==first.targetHeader&&row.targetHeader==first.sourceHeader
+                &&row.start==first.start&&row.bytes==first.bytes),"reverse intersection stays exact");
+        try{peer.inspectTilesetHeaderOverlap(first);throw new AssertionError("stale overlap");}
+        catch(IllegalArgumentException expected){}
+        try{rows.clear();throw new AssertionError("mutable overlaps");}
+        catch(UnsupportedOperationException expected){}
+        check(start.tilesetUses().stream().allMatch(use->use.peers.size()==1),
+                "exact shared headers remain separate");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        var merged=read(path,bytes.putInt(0x220+20,pointer(0x420)).putInt(0x240+20,pointer(0x42c)));
+        var mergedStart=RomMapNavigation.start(merged,merged.get(0));
+        var mergedRows=mergedStart.tilesetHeaderOverlaps();
+        check(mergedRows.size()==1&&mergedRows.get(0).sourceRoles==3
+                &&mergedRows.get(0).targetRoles==3&&mergedRows.get(0).bytes==12,
+                "a physically identical pair of declarations coalesces its roles");
+        check(RomMapNavigation.start(List.of(maps.get(0),merged.get(2)),maps.get(0))
+                .tilesetHeaderOverlaps().isEmpty(),"foreign snapshot cannot alias");
+        System.out.println("STUDIO_MAP_TILESET_PARTIAL_HEADER_PROVENANCE_READ_ONLY_OK");
+    }
+
     private static void directMapLookup(File path) throws IOException {
         var maps=read(path,fixture());
         check(RomMapId.parse(" 001 ")==1&&RomMapId.parse("0")==0&&RomMapId.parse("255")==255,
@@ -1344,6 +1383,7 @@ public final class FireRedMapCatalogHarness {
             borderTerrainOverlaps(p);
             gridEventOverlaps(p);
             tilesetReferences(p);
+            partialTilesetHeaders(p);
             eventStorage(p);
             sharedHeaders(p);
             sharedConnectionLists(p);

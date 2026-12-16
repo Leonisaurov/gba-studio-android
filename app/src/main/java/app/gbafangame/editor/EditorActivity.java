@@ -1584,6 +1584,21 @@ public final class EditorActivity extends Activity {
                     resources.setText("Recursos gráficos compartidos");
                     resources.setOnClickListener(v->showMapTilesetUses(base,navigation,mapDialog));
                     body.addView(resources);
+                    var overlappingHeaders=navigation.tilesetHeaderOverlaps();
+                    if(!overlappingHeaders.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Cabeceras gráficas solapadas ("+overlappingHeaders.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            var rows=overlappingHeaders.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Solapamiento parcial de cabeceras · Solo lectura")
+                                .setItems(rows,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    showMapStructure(base,navigation.inspectTilesetHeaderOverlap(overlappingHeaders.get(i)),mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
                     var borderPeers=navigation.borderPeers();
                     Button borderPattern=new Button(this);
                     borderPattern.setText("Patrón de borde ("+e.border.width+" × "+e.border.height+")"

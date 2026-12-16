@@ -77,6 +77,8 @@ public final class FireRedMapCatalog {
         }
     }
 
+    static final int TILESET_HEADER_BYTES = 24;
+
     public static final class Entry {
         public final int group, map, width, height, layoutId;
         public final int objects, warps, coordinateEvents, backgroundEvents;
@@ -121,8 +123,8 @@ public final class FireRedMapCatalog {
             rows.add(span("Registro de disposición", layoutRecord, 28));
             rows.add(span("Cuadrícula", gridStart, gridEnd - gridStart));
             rows.add(span("Patrón de borde", border.start, border.end - border.start));
-            rows.add(span("Cabecera de tileset primario", primaryTileset, 24));
-            rows.add(span("Cabecera de tileset secundario", secondaryTileset, 24));
+            rows.add(span("Cabecera de tileset primario", primaryTileset, TILESET_HEADER_BYTES));
+            rows.add(span("Cabecera de tileset secundario", secondaryTileset, TILESET_HEADER_BYTES));
             rows.add(eventRoot == 0 ? "Tabla de eventos: ausente" : span("Cabecera de eventos", eventRoot, 20));
             for (var events : eventSpans)
                 rows.add(span(EventSpan.NAMES[events.kind], events.start, events.end - events.start));
@@ -324,7 +326,7 @@ public final class FireRedMapCatalog {
             addOwner(owners, row.anchor, 28); addOwner(owners, row.layoutRecord, 28);
             addOwner(owners, row.gridStart, row.gridEnd - row.gridStart);
             addOwner(owners, row.border.start, row.border.end - row.border.start);
-            addOwner(owners, row.primaryTileset, 24); addOwner(owners, row.secondaryTileset, 24);
+            addOwner(owners, row.primaryTileset, TILESET_HEADER_BYTES); addOwner(owners, row.secondaryTileset, TILESET_HEADER_BYTES);
             addOwner(owners, row.eventRoot, 20);
             for (var event : row.eventSpans) addOwner(owners, event.start, event.end - event.start);
             addOwner(owners, row.connectionRoot, 8);
@@ -398,8 +400,8 @@ public final class FireRedMapCatalog {
         long grid = u32(geometry, 12);
         range(file, grid, 2L * w * h, 2);
         long primaryTileset = u32(geometry, 16), secondaryTileset = u32(geometry, 20);
-        range(file, primaryTileset, 24, 4);
-        range(file, secondaryTileset, 24, 4);
+        range(file, primaryTileset, TILESET_HEADER_BYTES, 4);
+        range(file, secondaryTileset, TILESET_HEADER_BYTES, 4);
 
         long scripts = u32(header, 8);
         if (scripts != 0) range(file, scripts, 1, 1); // No script decoding or execution.

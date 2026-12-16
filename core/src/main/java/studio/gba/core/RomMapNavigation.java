@@ -471,6 +471,64 @@ public final class RomMapNavigation {
         return moveTo(peer.map, null);
     }
 
+    /** An intersection of validated header ranges, not equality of data the headers reference. */
+    public static final class TilesetHeaderOverlap {
+        public final FireRedMapCatalog.Entry map;
+        public final long sourceHeader, targetHeader, start, bytes;
+        public final int sourceRoles, targetRoles;
+        private final Object origin;
+
+        private TilesetHeaderOverlap(FireRedMapCatalog.Entry map, Object origin, long sourceHeader,
+                                     int sourceRoles, long targetHeader, int targetRoles, long start, long bytes) {
+            this.map = map; this.origin = origin;
+            this.sourceHeader = sourceHeader; this.sourceRoles = sourceRoles;
+            this.targetHeader = targetHeader; this.targetRoles = targetRoles;
+            this.start = start; this.bytes = bytes;
+        }
+
+        public String label() {
+            return String.format(java.util.Locale.ROOT,
+                    "%s · %d bytes desde 0x%08X\nEste mapa: %s, 0x%08X (+%d) → %s, 0x%08X (+%d)",
+                    map.label(), bytes, start, tilesetRoles(sourceRoles), sourceHeader, start - sourceHeader,
+                    tilesetRoles(targetRoles), targetHeader, start - targetHeader);
+        }
+    }
+
+    public List<TilesetHeaderOverlap> tilesetHeaderOverlaps() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var rows = new ArrayList<TilesetHeaderOverlap>();
+        for (var map : maps) {
+            if (map == current || map.catalogIdentity != current.catalogIdentity) continue;
+            boolean oneSource = current.primaryTileset == current.secondaryTileset;
+            addTilesetHeaderOverlaps(rows, map, current.primaryTileset, oneSource ? 3 : 1);
+            if (!oneSource) addTilesetHeaderOverlaps(rows, map, current.secondaryTileset, 2);
+        }
+        return List.copyOf(rows);
+    }
+
+    private void addTilesetHeaderOverlaps(List<TilesetHeaderOverlap> rows, FireRedMapCatalog.Entry map,
+                                         long source, int sourceRoles) {
+        boolean oneTarget = map.primaryTileset == map.secondaryTileset;
+        addTilesetHeaderOverlap(rows, map, source, sourceRoles, map.primaryTileset, oneTarget ? 3 : 1);
+        if (!oneTarget) addTilesetHeaderOverlap(rows, map, source, sourceRoles, map.secondaryTileset, 2);
+    }
+
+    private void addTilesetHeaderOverlap(List<TilesetHeaderOverlap> rows, FireRedMapCatalog.Entry map,
+                                        long source, int sourceRoles, long target, int targetRoles) {
+        if (source == target) return; // Exact shared records are already in tilesetUses().
+        long first = Math.max(source, target);
+        long end = Math.min(source, target) + FireRedMapCatalog.TILESET_HEADER_BYTES;
+        if (first < end)
+            rows.add(new TilesetHeaderOverlap(map, stamp, source, sourceRoles, target, targetRoles, first, end - first));
+    }
+
+    public RomMapNavigation inspectTilesetHeaderOverlap(TilesetHeaderOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.map.group, row.map.map)) != row.map)
+            throw new IllegalArgumentException("La cabecera no pertenece a este mapa abierto");
+        return moveTo(row.map, null);
+    }
+
     public static final class EventOverlap {
         public final FireRedMapCatalog.Entry map;
         public final long bytes;
