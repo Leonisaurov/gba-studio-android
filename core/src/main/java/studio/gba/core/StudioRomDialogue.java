@@ -1049,6 +1049,54 @@ public final class StudioRomDialogue {
             put(edit.condition,edit.nextCondition);put(edit.destination,edit.nextDestination);
         }
 
+        public Line movementPartner(Line line){
+            if(line==null||!lines.contains(line)||line.scriptOperand==null
+                    ||!(line.scriptOperand.relativeMovement()||line.scriptOperand.absolutePosition()))return null;
+            boolean target=line.scriptMoveTarget();
+            return lines.stream().filter(row->row!=line&&row.scene==line.scene&&row.event==line.event
+                    &&row.scriptOperand==line.scriptOperand&&(target?row.movement!=null:row.scriptMoveTarget()))
+                    .findFirst().orElse(null);
+        }
+
+        public final class MovementEdit {
+            private final Line target,vector;
+            private final Edit beforeTarget,beforeVector,nextTarget,nextVector;
+            public final String object,coordinates;
+            private MovementEdit(Line target,Line vector,Edit nextTarget,Edit nextVector,String object,String coordinates){
+                this.target=target;this.vector=vector;this.beforeTarget=changes.get(target);
+                this.beforeVector=changes.get(vector);this.nextTarget=nextTarget;this.nextVector=nextVector;
+                this.object=object;this.coordinates=coordinates;
+            }
+            private Draft owner(){return Draft.this;}
+        }
+
+        public MovementEdit planMovement(Line row,String object,String coordinates)throws IOException{
+            Line partner=movementPartner(row);
+            if(partner==null)throw new IOException("Selecciona un paso de movimiento reconocido.");
+            Line target=row.scriptMoveTarget()?row:partner, vector=target==row?partner:row;
+            object=object==null?"":object.trim();
+            String pair=coordinates==null?"":coordinates.trim();
+            if(pair.length()>32||!pair.matches("-?[0-9]{1,5} *, *-?[0-9]{1,5}"))
+                throw new IOException("Escribe los dos valores enteros X, Y separados por una coma.");
+            String[] parts=pair.split(",",2);
+            pair=Integer.parseInt(parts[0].trim())+","+Integer.parseInt(parts[1].trim());
+            Edit nextTarget=target.original.equals(object)?null:StudioRomDialogue.this.plan(target,object);
+            Edit nextVector=vector.original.equals(pair)?null:StudioRomDialogue.this.plan(vector,pair);
+            if(object.equals(text(target))&&pair.equals(text(vector)))throw new IOException("El movimiento no cambió.");
+            return new MovementEdit(target,vector,nextTarget,nextVector,object,pair);
+        }
+
+        public void applyMovement(MovementEdit edit)throws IOException{
+            if(edit==null||edit.owner()!=this||changes.get(edit.target)!=edit.beforeTarget
+                    ||changes.get(edit.vector)!=edit.beforeVector)
+                throw new IOException("El borrador cambió. Revisa el movimiento de nuevo.");
+            int count=changes.size()-(edit.beforeTarget==null?0:1)-(edit.beforeVector==null?0:1)
+                    +(edit.nextTarget==null?0:1)+(edit.nextVector==null?0:1);
+            if(count>MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
+            remember(List.of(new Change(edit.target,edit.beforeTarget),new Change(edit.vector,edit.beforeVector)));
+            put(edit.target,edit.nextTarget);put(edit.vector,edit.nextVector);
+        }
+
         public ScriptFlagMode scriptFlagMode(Line line){
             if(line==null||!lines.contains(line)||line.scriptOperand==null||!line.scriptOperand.flagState())
                 throw new IllegalArgumentException("No es una bandera de este script.");

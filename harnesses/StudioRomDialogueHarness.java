@@ -1175,7 +1175,8 @@ public final class StudioRomDialogueHarness {
         require(draft.text(line).equals("3")&&draft.text(rows.get(0)).equals("8"),"undo is independent");
         var vector=rows.get(2);
         require(vector.movement!=null&&vector.original.equals("-8,4"),"target retains the signed vector");
-        draft.add(draft.plan(vector,"16,-32"));
+        refuse(()->draft.planMovement(line,"3","128,-32"),"signed vector bound retained by grouped review");
+        draft.applyMovement(draft.planMovement(vector,"3","16,-32"));
         var pair=work.resolve("both.bps");
         var paired=work.resolve("both.gba");
         draft.snapshot().export(pair.toFile());
@@ -1235,6 +1236,30 @@ public final class StudioRomDialogueHarness {
                 "both decoration templates offered without hero, item or taller template");
         for(String bad:new String[]{"0","1","2","4","5","255","65536","3,4"})
             refuse(()->draft.plan(line,bad),"noncandidate or unchanged decoration rejected");
+        var position=rows.get(2);
+        require(draft.movementPartner(line)==position&&draft.movementPartner(position)==line
+                &&draft.movementPartner(rows.get(0))==null,"only matching movement instruction is grouped");
+        var atomic=draft.planMovement(position,"3","176, 52");
+        refuse(()->source.draft().applyMovement(atomic),"foreign reviewed draft blocked");
+        refuse(()->draft.planMovement(line,"4","176,52"),"incompatible object blocked");
+        refuse(()->draft.planMovement(line,"3","-1,52"),"invalid position blocked");
+        var atomicPatch=work.resolve("atomic.bps");var atomicOutput=work.resolve("atomic.gba");
+        draft.applyMovement(atomic);
+        draft.snapshot().export(atomicPatch.toFile());
+        BpsPatch.apply(base.toFile(),atomicPatch.toFile(),atomicOutput.toFile());
+        int atomicAt=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET+16;
+        byte[] atomicExpected=original.clone();atomicExpected[atomicAt+9]=2;
+        atomicExpected[atomicAt+10]=52;atomicExpected[atomicAt+12]=(byte)176;
+        atomicExpected[atomicAt+14]=52;atomicExpected[atomicAt+15]=(byte)176;
+        require(Arrays.equals(atomicExpected,Files.readAllBytes(atomicOutput)),"atomic patch changes exactly the target and position");
+        Files.delete(atomicPatch);Files.delete(atomicOutput);
+        draft.undo();
+        require(draft.text(line).equals("2")&&draft.text(position).equals("164,48"),"one undo restores both values");
+        draft.add(draft.plan(position,"175,52"));
+        refuse(()->draft.applyMovement(atomic),"stale review cannot overwrite either value");
+        require(draft.text(line).equals("2")&&draft.text(position).equals("175,52"),"stale refusal changes neither row");
+        draft.undo();
+        System.out.println("STUDIO_AUTHORED_MOVEMENT_TARGET_AND_POSITION_ATOMIC_OK");
         draft.add(draft.plan(line,"3"));
         require(draft.editorLabel(line).contains(spawn?"Objeto que se copia":"Objeto que se recoloca")&&draft.editorLabel(line).contains("104, 48"),"draft labels the selected decoration");
         draft.add(draft.plan(rows.get(0),"9"));

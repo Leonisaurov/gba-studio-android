@@ -1232,6 +1232,56 @@ public final class EditorActivity extends Activity {
         dialog.show();
     }
 
+    private void editStudioScriptMovement(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line,StudioRomDialogue.Line partner){
+        var target=line.scriptMoveTarget()?line:partner;
+        var vector=target==line?partner:line;
+        var objects=target.moveObjects;
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
+        var picker=new android.widget.Spinner(this);
+        picker.setContentDescription("Objeto del script");
+        var labels=objects.stream().map(StudioRomDialogue.MovableObject::label).toArray(String[]::new);
+        var adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(adapter);
+        int selected=Integer.parseInt(draft.text(target));
+        for(int i=0;i<objects.size();i++)if(objects.get(i).number()==selected)picker.setSelection(i);
+        body.addView(picker);
+        boolean relative=target.scriptOperand.relativeMovement();
+        var coordinates=new EditText(this);
+        coordinates.setSingleLine(true);coordinates.setText(draft.text(vector));
+        coordinates.setContentDescription(relative?"Desplazamiento X, Y":"Posición X, Y");
+        body.addView(text(relative?"Desplazamiento X, Y (px)":"Posición X, Y (px)",14));
+        body.addView(coordinates);
+        Runnable back=()->showStudioDialogues(terrain,source,draft);
+        var builder=new AlertDialog.Builder(this)
+                .setTitle(relative?"Mover objeto":target.scriptOperand.spawnPosition()?"Copiar objeto":"Recolocar objeto")
+                .setView(body).setNegativeButton("Volver",(d,n)->back.run()).setPositiveButton("Vista previa",null);
+        if(!draft.text(target).equals(target.original)||!draft.text(vector).equals(vector.original))
+            builder.setNeutralButton("Restaurar original",(d,n)->{
+                if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+                try{draft.applyMovement(draft.planMovement(line,target.original,vector.original));back.run();}
+                catch(IOException denied){status.setText(denied.getMessage());}
+            });
+        var dialog=builder.create();
+        dialog.setOnCancelListener(d->back.run());dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||draft!=dialogueDraft||!dialog.isShowing())return;
+            try{
+                var object=objects.get(picker.getSelectedItemPosition());
+                var edit=draft.planMovement(line,Integer.toString(object.number()),coordinates.getText().toString());
+                new AlertDialog.Builder(this).setTitle("Movimiento propuesto")
+                        .setMessage(object.label()+" · "+edit.coordinates+" px")
+                        .setNegativeButton("Volver",null).setPositiveButton("Añadir al borrador",(d,n)->{
+                            if(!terrainCurrent(terrain)||draft!=dialogueDraft||!dialog.isShowing())return;
+                            try{draft.applyMovement(edit);dialog.dismiss();back.run();}
+                            catch(IOException denied){coordinates.setError(denied.getMessage());}
+                        }).show();
+            }catch(IOException denied){coordinates.setError(denied.getMessage());}
+        });
+    }
+
     private void editStudioDialogue(StudioRomTerrain terrain,StudioRomDialogue source,
                                     StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
         if(!terrainCurrent(terrain))return;
@@ -1240,6 +1290,8 @@ public final class EditorActivity extends Activity {
         if(line.variableMode()!=null){editStudioVariable(terrain,source,draft,line);return;}
         if(line.musicPlayback()!=null){chooseStudioMusicPlayback(terrain,source,draft,line);return;}
         if(line.flagMode!=null){chooseStudioFlagMode(terrain,source,draft,line);return;}
+        var movementPartner=draft.movementPartner(line);
+        if(movementPartner!=null){editStudioScriptMovement(terrain,source,draft,line,movementPartner);return;}
         if(line.movementTarget()){chooseStudioMovementTarget(terrain,source,draft,line);return;}
         if(line.comparison()!=null){editStudioComparison(terrain,source,draft,line);return;}
         if(line.choicePrompt()||line.scriptItemName()){
