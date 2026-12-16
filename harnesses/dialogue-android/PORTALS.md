@@ -10,11 +10,17 @@ bash harnesses/dialogue-android/run-aosp.sh --portal
 ```
 
 The script retains the existing CI branch/guest safety prerequisites and does
-not publish anything. Without the argument it still runs the dialogue check.
+not publish anything. The explicit dialogue mode remains available separately.
 The portal mode uses the AOSP image's English DocumentsUI labels. It generates
 the authored GBAS fixture locally; don't supply a commercial ROM or device.
 
-Acceptance requires both `STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK` from Android
+The provider is confined to the debug instrumentation APK with the platform
+MANAGE_DOCUMENTS permission. The host stages and verifies one generated ROM
+with run-as; DocumentsUI still conveys ordinary URI grants for real import and
+export. This exercises SAF, not Downloads or MediaStore.
+
+Acceptance requires `STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK`,
+`STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK` from Android
 instrumentation and `STUDIO_PORTAL_DEVICE_BPS_BYTES_AND_BASE_UNCHANGED_OK` from
 the host. It imports through DocumentsUI, reviews movement to (160, 96) and a
 new destination, confirms that one undo restores the old route and disables

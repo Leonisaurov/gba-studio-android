@@ -5,7 +5,7 @@ on:
     branches: [studio-dialogue-ui-aosp]
     paths:
       - '.github/workflows/studio-dialogue-lab-ui.yml'
-      - 'app/src/androidTest/java/studio/gba/qa/DialogueLabRunner.java'
+      - 'app/src/androidTest/**'
       - 'harnesses/dialogue-android/**'
 
 permissions:

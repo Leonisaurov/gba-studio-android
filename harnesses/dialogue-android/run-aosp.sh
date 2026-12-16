@@ -127,12 +127,12 @@ if [[ "$mode" = portal ]]; then
     javac -encoding UTF-8 -d "$work/classes" @"$work/sources" harnesses/StudioRomPortalsHarness.java
     cp -R core/src/main/resources/. "$work/classes/"
     java -cp "$work/classes" studio.gba.core.StudioRomPortalsHarness "$work/fixture"
-    downloads=/storage/emulated/0/Download
-    # Only the disposable debug package receives the generated synthetic fixture.
-    # Its instrumentation publishes the file via Android's shared-storage API.
-    timeout 25 "${adb[@]}" shell -T "run-as '$target' sh -c 'umask 077; mkdir -p cache; cat > cache/studio-portal-origin.gba'" < "$work/fixture/origin.gba"
-    timeout 25 "${adb[@]}" exec-out run-as "$target" cat cache/studio-portal-origin.gba > "$work/staged.gba"
+    # Write only the private test APK's owned synthetic file. Actual Studio
+    # import and export still use URI grants from the genuine DocumentsUI.
+    timeout 25 "${adb[@]}" shell -T "run-as '$target.test' sh -c 'umask 077; mkdir -p files; cat > files/studio-portal-fixture.gba'" < "$work/fixture/origin.gba"
+    timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/studio-portal-fixture.gba > "$work/staged.gba"
     cmp "$work/fixture/origin.gba" "$work/staged.gba"
+    echo STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK
 fi
 timeout 300 "${adb[@]}" shell am instrument -w -r -e studio_case "$mode" "$target.test/studio.gba.qa.DialogueLabRunner" |
     tr -d '\r' | tee "$work/result"
@@ -140,9 +140,8 @@ timeout 300 "${adb[@]}" shell am instrument -w -r -e studio_case "$mode" "$targe
 [[ "$(grep -Fxc 'INSTRUMENTATION_CODE: -1' "$work/result")" = 1 ]]
 [[ "$(grep -c '^INSTRUMENTATION_CODE:' "$work/result")" = 1 ]]
 if [[ "$mode" = portal ]]; then
-    [[ "$(grep -Fxc 'INSTRUMENTATION_STATUS: studio_fixture=STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK' "$work/result")" = 1 ]]
-    timeout 25 "${adb[@]}" pull "$downloads/studio-portal-fixture.gba" "$work/after.gba"
-    timeout 25 "${adb[@]}" pull "$downloads/portales-studio.bps" "$work/exported.bps"
+    timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/studio-portal-fixture.gba > "$work/after.gba"
+    timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/portales-studio.bps > "$work/exported.bps"
     cmp "$work/fixture/origin.gba" "$work/after.gba"
     cmp "$work/fixture/moved.bps" "$work/exported.bps"
     echo STUDIO_PORTAL_DEVICE_BPS_BYTES_AND_BASE_UNCHANGED_OK
