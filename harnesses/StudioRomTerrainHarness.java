@@ -33,6 +33,10 @@ public final class StudioRomTerrainHarness {
             b.setTileAt(31,36,1);b.setTileAt(32,36,2);
             b.setTileAt(31,37,2);b.setTileAt(32,37,2);
         }
+        if(rotateOnly){
+            for(int y=34;y<=36;y++)for(int x=40;x<=42;x++)b.setTileAt(x,y,2);
+            b.setTileAt(41,36,1);
+        }
         if(shiftOnly){
             for(int y=34;y<=36;y++)for(int x=30;x<=32;x++)b.setTileAt(x,y,2);
             b.setTileAt(30,34,1);
@@ -80,6 +84,7 @@ public final class StudioRomTerrainHarness {
         }
         if(rotateOnly){
             verifyRotate(root,base,raw,terrain,scene);
+            verifyDiagonal(root,base,raw,terrain,scene);
             return;
         }
         if(outlineOnly){
@@ -505,6 +510,42 @@ public final class StudioRomTerrainHarness {
         require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "only two map bytes changed; original and all object/script/runtime bytes intact");
         System.out.println("STUDIO_TERRAIN_ROTATE_THREE_DIRECTIONS_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
+    private static void verifyDiagonal(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                       StudioRomTerrain.Scene scene)throws Exception{
+        var area=TileRectangle.inside(65,41,40,34,42,36);
+        var modes=new StudioRomTerrain.Transform[]{StudioRomTerrain.Transform.MAIN_DIAGONAL,
+                StudioRomTerrain.Transform.OTHER_DIAGONAL};
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        var draft=terrain.newDraft();
+        for(int i=0;i<modes.length;i++){
+            var mode=modes[i];
+            int x=i==0?42:40;
+            reject(()->draft.addTransform(scene,TileRectangle.inside(65,41,40,34,42,35),mode),
+                    "diagonal requires square");
+            // Non-square refusal and no preview must not alter draft; check the rendered movement instead.
+            var preview=draft.rasterTransform(scene,area,mode);
+            require(preview.render()[(35*8)*preview.width()+x*8]==0xffff0000
+                    &&draft.count()==0&&!draft.canUndo(),"preview reflects red tile without writes");
+            draft.addTransform(scene,area,mode);
+            require(draft.count()==2&&draft.tile(scene,x,35)==1,"red tile reflected in draft");
+            var frozen=draft.prepare();
+            draft.addTransform(scene,area,mode);
+            require(draft.count()==0&&draft.undo()&&draft.count()==2&&draft.undo()&&draft.count()==0,
+                    "reflection is its own inverse and each application has one undo");
+            Path patch=root.resolve("diagonal-"+i+".bps"),replay=root.resolve("diagonal-"+i+".gba");
+            frozen.export(patch.toFile());
+            BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+            byte[] expected=raw.clone();
+            expected[map+36*65+41]=2;
+            expected[map+35*65+x]=1;
+            require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                    "only two reflected map bytes changed");
+        }
+        System.out.println("STUDIO_TERRAIN_DIAGONAL_BOTH_AXES_PREVIEW_UNDO_EXACT_BPS_OK");
     }
 
     private static void verifyShift(Path root,Path base,byte[] raw,StudioRomTerrain terrain,

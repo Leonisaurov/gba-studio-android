@@ -163,6 +163,12 @@ se calculan con la forma real de la cuadrícula. Seleccionar un resultado
 abre el otro mapa para inspección; no sigue una conexión del juego ni
 autoriza escribir en esos bytes.
 
+**Cabeceras de mapa o disposición y cuadrículas solapadas** señala los
+rangos que forman tanto la cabecera de un mapa o su disposición como valores
+de terreno o borde. El visor muestra la dirección, cantidad de bytes y
+celdas afectadas, en ambos sentidos si pertenecen a mapas distintos. No
+deduce que las celdas sean transitables ni permite alterar las cabeceras.
+
 Los accesos y referencias de objetos clonados requieren que el origen y el
 destino pertenezcan a la misma indexación. Un ID numérico idéntico de otro
 catálogo no confirma una ruta ni un acceso entrante. El visor indica cuando

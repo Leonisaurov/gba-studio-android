@@ -335,7 +335,7 @@ public final class StudioRomTerrain {
     }
 
     public enum Transform { HORIZONTAL, VERTICAL, CLOCKWISE, COUNTERCLOCKWISE, HALF_TURN, REPEAT_FIRST_ROW, REPEAT_FIRST_COLUMN,
-        SHIFT_LEFT, SHIFT_RIGHT, SHIFT_UP, SHIFT_DOWN, REPEAT_LAST_ROW, REPEAT_LAST_COLUMN }
+        SHIFT_LEFT, SHIFT_RIGHT, SHIFT_UP, SHIFT_DOWN, REPEAT_LAST_ROW, REPEAT_LAST_COLUMN, MAIN_DIAGONAL, OTHER_DIAGONAL }
 
     public final class Draft {
         private static final int MAX_CELLS=32_768,MAX_STEPS=24,MAX_HISTORY_CELLS=65_536;
@@ -557,16 +557,17 @@ public final class StudioRomTerrain {
         private Map<Integer,Byte> transformSelection(Scene scene,TileRectangle area,Transform axis)throws IOException{
             requireArea(scene,area,0);
             if(axis==null)throw new IOException("Elige cómo transformar la zona.");
-            if((axis==Transform.CLOCKWISE||axis==Transform.COUNTERCLOCKWISE)&&area.columns()!=area.rows())
-                throw new IOException("Selecciona una zona cuadrada para girarla 90°.");
+            if((axis==Transform.CLOCKWISE||axis==Transform.COUNTERCLOCKWISE
+                    ||axis==Transform.MAIN_DIAGONAL||axis==Transform.OTHER_DIAGONAL)&&area.columns()!=area.rows())
+                throw new IOException("Esta transformación requiere una zona cuadrada.");
             Map<Integer,Byte> selected=new HashMap<>();
             int total=changes.size();
             for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
                 int dx=x-area.left,dy=y-area.top;
                 int sx=switch(axis){
                     case HORIZONTAL,HALF_TURN->area.right-dx;
-                    case CLOCKWISE->area.left+dy;
-                    case COUNTERCLOCKWISE->area.right-dy;
+                    case CLOCKWISE,MAIN_DIAGONAL->area.left+dy;
+                    case COUNTERCLOCKWISE,OTHER_DIAGONAL->area.right-dy;
                     case REPEAT_FIRST_COLUMN->area.left;
                     case REPEAT_LAST_COLUMN->area.right;
                     case SHIFT_LEFT->x==area.right?area.left:x+1;
@@ -575,8 +576,8 @@ public final class StudioRomTerrain {
                 };
                 int sy=switch(axis){
                     case VERTICAL,HALF_TURN->area.bottom-dy;
-                    case CLOCKWISE->area.bottom-dx;
-                    case COUNTERCLOCKWISE->area.top+dx;
+                    case CLOCKWISE,OTHER_DIAGONAL->area.bottom-dx;
+                    case COUNTERCLOCKWISE,MAIN_DIAGONAL->area.top+dx;
                     case REPEAT_FIRST_ROW->area.top;
                     case REPEAT_LAST_ROW->area.bottom;
                     case SHIFT_UP->y==area.bottom?area.top:y+1;

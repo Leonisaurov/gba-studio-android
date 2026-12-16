@@ -140,6 +140,8 @@ public final class FireRedMapCatalog {
             return String.format(java.util.Locale.ROOT, "%s: 0x%08X · %d bytes", label, start, bytes);
         }
 
+        long mapHeaderAddress() { return anchor; }
+
         public String label() { return "Mapa " + group + " · " + map + " (" + width + " × " + height + ")"; }
     }
 

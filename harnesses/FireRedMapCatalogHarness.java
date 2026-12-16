@@ -595,6 +595,46 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_CONNECTION_GRID_INTERSECTIONS_READ_ONLY_OK");
     }
 
+    private static void mapMetadataOverlaps(File path)throws IOException{
+        var bytes=fixture().putInt(0x240+8,pointer(ZERO+24)).putInt(0x240+12,pointer(0x220+20));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(0));
+        var rows=nav.mapMetadataOverlaps();
+        check(rows.size()==2,"map header and layout report distinct aliases into peer border and terrain");
+        var border=rows.get(0); var ground=rows.get(1);
+        check(border.other==maps.get(2)&&border.border&&!border.layout&&border.sourceMetadata
+                &&border.start==BASE+ZERO+24&&border.end==BASE+ZERO+28
+                &&border.firstX==0&&border.firstY==0&&border.lastX==1&&border.lastY==0,
+                "partial header tail clips to two border cells");
+        check(ground.other==maps.get(2)&&ground.layout&&!ground.border&&ground.sourceMetadata
+                &&ground.start==BASE+0x234&&ground.end==BASE+0x23c
+                &&ground.firstX==0&&ground.firstY==0&&ground.lastX==3&&ground.lastY==0
+                &&ground.label().contains("8 bytes desde 0x08000234"),"exact layout overlap");
+        var peer=nav.inspectMapMetadataOverlap(ground);
+        check(peer.current==maps.get(2)&&peer.back().current==maps.get(0),"read-only peer and back");
+        var reverse=peer.mapMetadataOverlaps().stream().filter(r->r.other==maps.get(0)&&!r.sourceMetadata).toList();
+        check(reverse.size()==2&&reverse.get(1).start==ground.start&&reverse.get(1).end==ground.end
+                &&reverse.get(0).border&&reverse.get(0).start==border.start,"reverse exposes identical ranges");
+        try{peer.inspectMapMetadataOverlap(ground);throw new AssertionError("stale overlap");}
+        catch(IllegalArgumentException expected){}
+        try{rows.clear();throw new AssertionError("mutable report");}
+        catch(UnsupportedOperationException expected){}
+        var foreign=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),foreign.get(2)),maps.get(0))
+                .mapMetadataOverlaps().isEmpty(),"foreign catalog bytes cannot alias");
+        bytes.putInt(0x240+8,pointer(ZERO+28)).putInt(0x240+12,pointer(0x220+28));
+        var adjacent=read(path,bytes);
+        check(RomMapNavigation.start(adjacent,adjacent.get(0)).mapMetadataOverlaps().isEmpty(),
+                "intervals touching the selected records do not overlap");
+        bytes=fixture().putInt(0x220+8,pointer(ZERO+24));
+        var own=read(path,bytes);
+        var ownNav=RomMapNavigation.start(own,own.get(0));
+        var self=ownNav.mapMetadataOverlaps().stream().filter(r->r.other==own.get(0)).toList();
+        check(self.size()==1&&ownNav.inspectMapMetadataOverlap(self.get(0))==ownNav,"self alias once, no navigation");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        System.out.println("STUDIO_MAP_METADATA_GRID_INTERSECTIONS_READ_ONLY_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -1496,6 +1536,7 @@ public final class FireRedMapCatalogHarness {
             sharedConnectionLists(p);
             connectionEventOverlaps(p);
             connectionGridOverlaps(p);
+            mapMetadataOverlaps(p);
             navigation(p);
             incomingConnections(p);
             connectionReferences(p);

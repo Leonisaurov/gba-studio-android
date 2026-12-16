@@ -974,6 +974,65 @@ public final class RomMapNavigation {
         return moveTo(row.other, null);
     }
 
+    /** Bytes interpreted both as map metadata and as packed terrain or border words. */
+    public static final class MapMetadataOverlap {
+        public final FireRedMapCatalog.Entry other;
+        public final boolean layout, border, sourceMetadata;
+        public final long start, end;
+        public final int firstX, firstY, lastX, lastY;
+        private final Object origin;
+
+        private MapMetadataOverlap(FireRedMapCatalog.Entry other, boolean layout, boolean border,
+                                   boolean sourceMetadata, long start, long end,
+                                   long wordsStart, int width, Object origin) {
+            this.other = other; this.layout = layout; this.border = border;
+            this.sourceMetadata = sourceMetadata; this.start = start; this.end = end; this.origin = origin;
+            int first = (int)((start - wordsStart) / 2), last = (int)((end - 1 - wordsStart) / 2);
+            firstX = first % width; firstY = first / width; lastX = last % width; lastY = last / width;
+        }
+
+        public String label() {
+            String metadata = layout ? "Disposición" : "Cabecera de mapa";
+            String words = (border ? "Borde" : "Terreno") + " (" + firstX + ", " + firstY + ")";
+            if (firstX != lastX || firstY != lastY) words += " → (" + lastX + ", " + lastY + ")";
+            return other.label() + "\n" + (sourceMetadata ? metadata + " · " + words : words + " · " + metadata)
+                    + String.format(java.util.Locale.ROOT, " · %d bytes desde 0x%08X", end - start, start);
+        }
+    }
+
+    private void mapMetadataRows(List<MapMetadataOverlap> rows, FireRedMapCatalog.Entry other,
+                                 FireRedMapCatalog.Entry metadata, FireRedMapCatalog.Entry grid,
+                                 boolean sourceMetadata) {
+        for (boolean layout : new boolean[]{false, true}) {
+            long from = layout ? metadata.layoutRecord : metadata.mapHeaderAddress();
+            for (boolean border : new boolean[]{false, true}) {
+                long wordsStart = border ? grid.border.start : grid.gridStart;
+                long start = Math.max(from, wordsStart);
+                long end = Math.min(from + 28L, border ? grid.border.end : grid.gridEnd);
+                if (start < end) rows.add(new MapMetadataOverlap(other, layout, border, sourceMetadata,
+                        start, end, wordsStart, border ? grid.border.width : grid.width, stamp));
+            }
+        }
+    }
+
+    public List<MapMetadataOverlap> mapMetadataOverlaps() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var rows = new ArrayList<MapMetadataOverlap>();
+        for (var other : maps) {
+            if (other.catalogIdentity != current.catalogIdentity) continue;
+            mapMetadataRows(rows, other, current, other, true);
+            if (other != current) mapMetadataRows(rows, other, other, current, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectMapMetadataOverlap(MapMetadataOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.other.group, row.other.map)) != row.other)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return moveTo(row.other, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {

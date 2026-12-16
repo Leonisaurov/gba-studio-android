@@ -615,7 +615,8 @@ public final class EditorActivity extends Activity {
                            "Repetir fila superior","Repetir columna izquierda",
                            "Desplazar izquierda (cíclico)","Desplazar derecha (cíclico)",
                            "Desplazar arriba (cíclico)","Desplazar abajo (cíclico)",
-                           "Repetir fila inferior","Repetir columna derecha"});
+                           "Repetir fila inferior","Repetir columna derecha",
+                           "Reflejar diagonal ↘","Reflejar diagonal ↙"});
         regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         operation.setAdapter(regionOperations);body.addView(operation);
         java.util.function.Supplier<StudioRomTerrain.Transform> regionTransform=()->switch(operation.getSelectedItemPosition()){
@@ -632,6 +633,8 @@ public final class EditorActivity extends Activity {
             case 13->StudioRomTerrain.Transform.SHIFT_DOWN;
             case 14->StudioRomTerrain.Transform.REPEAT_LAST_ROW;
             case 15->StudioRomTerrain.Transform.REPEAT_LAST_COLUMN;
+            case 16->StudioRomTerrain.Transform.MAIN_DIAGONAL;
+            case 17->StudioRomTerrain.Transform.OTHER_DIAGONAL;
             default->null;
         };
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
@@ -1576,6 +1579,7 @@ public final class EditorActivity extends Activity {
                 var headerPeers=navigation.sharedHeaderTargets();
                 var connectionListPeers=navigation.sharedConnectionLists();
                 var connectionGrids=navigation.connectionGridOverlaps();
+                var mapMetadata=navigation.mapMetadataOverlaps();
                 RomMapNavigation.Arrival landing=arrival==null?null:navigation.arrival(arrival,view);
                 if(arrival!=null&&landing==null)
                     throw new IOException("La casilla de llegada no está confirmada.");
@@ -1741,6 +1745,21 @@ public final class EditorActivity extends Activity {
                                 .setItems(labels,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     var next=navigation.inspectConnectionGridOverlap(connectionGrids.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
+                    if(!mapMetadata.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Cabeceras de mapa o disposición y cuadrículas solapadas ("+mapMetadata.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=mapMetadata.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectMapMetadataOverlap(mapMetadata.get(i));
                                     if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });
