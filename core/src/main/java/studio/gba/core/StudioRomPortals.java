@@ -15,7 +15,7 @@ public final class StudioRomPortals {
     private final File base;
     private final CompiledBpsExport.Reference reference;
     private final List<Portal> portals;
-    private final List<Integer> viable;
+    private final java.util.Map<Integer,Footprint> viable;
     private final List<List<Footprint>> footprints;
     private record Footprint(int x,int y,int w,int h) {
         boolean intersects(int left,int top,int width,int height){
@@ -23,9 +23,9 @@ public final class StudioRomPortals {
         }
     }
     private StudioRomPortals(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference reference,
-                             List<Portal> portals,List<Integer> viable,List<List<Footprint>> footprints){
+                             List<Portal> portals,java.util.Map<Integer,Footprint> viable,List<List<Footprint>> footprints){
         this.terrain=terrain;this.base=base;this.reference=reference;
-        this.portals=List.copyOf(portals);this.viable=List.copyOf(viable);this.footprints=List.copyOf(footprints);
+        this.portals=List.copyOf(portals);this.viable=java.util.Collections.unmodifiableMap(new LinkedHashMap<>(viable));this.footprints=List.copyOf(footprints);
     }
     public static final class Portal {
         public final int scene,object,x,y,destination;
@@ -36,12 +36,12 @@ public final class StudioRomPortals {
         public String label(){return "Escena "+(scene+1)+" · Portal "+(object+1)+" ("+x+", "+y+") → Escena "+(destination+1);}
     }
     static StudioRomPortals inspect(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,int count,byte[] rom){
-        var good=new ArrayList<Integer>();
+        var good=new LinkedHashMap<Integer,Footprint>();
         var footprints=new ArrayList<List<Footprint>>();
         for(int scene=0;scene<count;scene++){
             int start=start(scene);
             var tileMap=terrain.scenes().get(scene);
-            int found=0;boolean inside=false;
+            int found=0;Footprint spawn=null;
             var localObjects=new ArrayList<Footprint>();
             for(int i=0;i<u16(rom,start+2);i++){
                 int obj=object(scene,i);
@@ -49,10 +49,10 @@ public final class StudioRomPortals {
                 localObjects.add(new Footprint(x,y,w,h));
                 if(u16(rom,obj+10)==GameObject.Kind.HERO.ordinal()){
                     found++;
-                    inside=terrain.clearSpawnTerrain(tileMap,x,y,w,h);
+                    if(terrain.clearSpawnTerrain(tileMap,x,y,w,h))spawn=localObjects.get(i);
                 }
             }
-            if(found==1&&inside)good.add(scene);
+            if(found==1&&spawn!=null)good.put(scene,spawn);
             footprints.add(List.copyOf(localObjects));
         }
         var all=new ArrayList<Portal>();
@@ -93,7 +93,7 @@ public final class StudioRomPortals {
     public List<Integer> alternatives(Portal portal){
         if(!portals.contains(portal))throw new IllegalArgumentException("Portal de otra ROM.");
         List<Integer> result=new ArrayList<>();
-        for(int scene:viable)if(scene!=portal.scene&&scene!=portal.destination)result.add(scene);
+        for(int scene:viable.keySet())if(scene!=portal.scene&&scene!=portal.destination)result.add(scene);
         return List.copyOf(result);
     }
     public Edit plan(Portal portal,int destination)throws IOException{
@@ -105,7 +105,48 @@ public final class StudioRomPortals {
     public final class Draft {
         private final LinkedHashMap<Portal,Edit> edits=new LinkedHashMap<>();
         private final ArrayDeque<Change> undo=new ArrayDeque<>();
+        private long revision;
         StudioRomTerrain terrain(){return terrain;}
+        public final class Proposal {
+            private final Portal portal;
+            private final long reviewedRevision;
+            public final int x,y,destination;
+            private Proposal(Portal portal,int destination,int x,int y){
+                this.portal=portal;this.destination=destination;this.x=x;this.y=y;
+                reviewedRevision=revision;
+            }
+            private Draft owner(){return Draft.this;}
+        }
+
+        /** Null coordinates keep the exact current position, including off-grid positions.
+         * Restore uses the exact original position, not a rounded tile coordinate. */
+        public Proposal preview(Portal portal,int destination,Integer tileX,Integer tileY,boolean restorePosition)throws IOException{
+            if(!portals.contains(portal))throw new IOException("Portal de otra ROM.");
+            if(destination!=portal.destination)plan(portal,destination);
+            int x=x(portal),y=y(portal);
+            if((tileX==null)!=(tileY==null)||restorePosition&&tileX!=null)
+                throw new IOException("Indica ambas coordenadas o deja ambas vacías.");
+            if(restorePosition){x=portal.x;y=portal.y;}
+            else if(tileX!=null){
+                var scene=terrain.scenes().get(portal.scene);
+                if(tileX<0||tileY<0||tileX>=scene.width||tileY>=scene.height)
+                    throw new IOException("Los tiles están fuera del mapa.");
+                x=tileX*GameScene.TILE_SIZE;y=tileY*GameScene.TILE_SIZE;
+            }
+            if(x!=x(portal)||y!=y(portal)){
+                if(x!=portal.x||y!=portal.y)verifyPosition(portal,x,y,null);
+                for(var other:edits.values())if(other.portal!=portal&&other.portal.scene==portal.scene
+                        &&new Footprint(other.x,other.y,other.portal.width,other.portal.height)
+                            .intersects(x,y,portal.width,portal.height))
+                    throw new IOException("La nueva posición pisa otro portal del borrador.");
+            }else if(destination==destination(portal))throw new IOException("El portal no cambió.");
+            return new Proposal(portal,destination,x,y);
+        }
+        public void confirm(Proposal proposal)throws IOException{
+            if(proposal==null||proposal.owner()!=this||proposal.reviewedRevision!=revision)
+                throw new IOException("El borrador cambió. Revisa el portal de nuevo.");
+            save(proposal.portal,proposal.destination,proposal.x,proposal.y);
+        }
         public int count(){return edits.size();}
         public boolean canUndo(){return !undo.isEmpty();}
         public int destination(Portal portal){
@@ -153,6 +194,7 @@ public final class StudioRomPortals {
             return (x(portal)!=portal.x||y(portal)!=portal.y)&&save(portal,destination(portal),portal.x,portal.y);
         }
         private boolean save(Portal portal,int destination,int x,int y){
+            revision++;
             undo.addLast(new Change(portal,edits.get(portal)));
             if(undo.size()>128)undo.removeFirst();
             if(destination==portal.destination&&x==portal.x&&y==portal.y)edits.remove(portal);
@@ -161,6 +203,7 @@ public final class StudioRomPortals {
         }
         public boolean undo(){
             if(undo.isEmpty())return false;
+            revision++;
             var change=undo.removeLast();
             if(change.old==null)edits.remove(change.portal);else edits.put(change.portal,change.old);
             return true;
@@ -208,6 +251,12 @@ public final class StudioRomPortals {
                 if(u16(rom,portal.at)!=portal.destination||u16(rom,obj)!=portal.x||u16(rom,obj+2)!=portal.y)
                     throw new IOException("Cambió un portal original.");
                 if(edit.moved())verifyPosition(portal,edit.x,edit.y,rom);
+                if(edit.destination!=portal.destination){
+                    var spawn=viable.get(edit.destination);
+                    if(spawn==null||!terrain.clearSpawnTerrain(terrain.scenes().get(edit.destination),
+                            spawn.x,spawn.y,spawn.w,spawn.h,rom))
+                        throw new IOException("El terreno combinado bloquea al personaje inicial del destino.");
+                }
             }
             for(var edit:edits){
                 var portal=edit.portal;

@@ -435,7 +435,7 @@ public final class EditorActivity extends Activity {
                         if(description.length()>0)description.append('\n');
                         description.append("Escena ").append(portal.scene+1)
                             .append(" · Portal ").append(portal.object+1).append(" (")
-                            .append(portal.x).append(", ").append(portal.y).append(")");
+                            .append(draft.x(portal)).append(", ").append(draft.y(portal)).append(")");
                         if(portal.destination!=target.number)
                             description.append(" · Antes: escena ").append(portal.destination+1);
                     }
@@ -451,36 +451,58 @@ public final class EditorActivity extends Activity {
     private void showStudioPortals(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft){
         showStudioPortals(terrain,source,draft,null,null);
     }
-    private void moveStudioPortal(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft,
+    private void editStudioPortal(StudioRomTerrain terrain,StudioRomPortals source,StudioRomPortals.Draft draft,
             StudioRomPortals.Portal portal,Runnable back){
         if(!portalCurrent(terrain,source,draft))return;
         var map=terrain.scenes().get(portal.scene);
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(14),dp(8),dp(14),dp(4));
-        body.addView(text("Posición actual: "+draft.x(portal)+", "+draft.y(portal)+" px. El destino no cambia.",14));
+        body.addView(text("Posición actual: "+draft.x(portal)+", "+draft.y(portal)+" px. Deja ambas coordenadas vacías para conservarla.",14));
         EditText x=new EditText(this),y=new EditText(this);
         x.setHint("Columna (0–"+(map.width-1)+")");
         y.setHint("Fila (0–"+(map.height-1)+")");
         for(EditText input:new EditText[]{x,y}){
             input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);body.addView(input);
         }
-        var builder=new AlertDialog.Builder(this).setTitle("Mover portal a un tile").setView(body)
-                .setNegativeButton("Volver",(d,n)->back.run()).setPositiveButton("Guardar posición",null);
-        if(draft.x(portal)!=portal.x||draft.y(portal)!=portal.y)
-            builder.setNeutralButton("Posición original",(d,n)->{
-                if(!portalCurrent(terrain,source,draft))return;
-                try{draft.restorePosition(portal);back.run();}
-                catch(IOException denied){status.setText(denied.getMessage());}
-            });
-        var panel=builder.create();
-        panel.setOnCancelListener(d->back.run());
-        panel.show();
+        var restore=new android.widget.CheckBox(this);
+        restore.setText("Restaurar posición original");
+        restore.setVisibility(draft.x(portal)==portal.x&&draft.y(portal)==portal.y?View.GONE:View.VISIBLE);
+        restore.setOnCheckedChangeListener((button,checked)->{
+            x.setEnabled(!checked);y.setEnabled(!checked);
+        });
+        body.addView(restore);
+        var destinations=new java.util.ArrayList<Integer>();
+        destinations.add(portal.destination);
+        destinations.addAll(source.alternatives(portal));
+        String[] choices=destinations.stream().map(n->terrain.scenes().get(n).label()
+                +(n==portal.destination?" · original":"")).toArray(String[]::new);
+        var picker=new android.widget.Spinner(this);
+        picker.setContentDescription("Escena de destino");
+        var adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,choices);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(adapter);
+        picker.setSelection(destinations.indexOf(draft.destination(portal)));
+        body.addView(picker);
+        var scroll=new ScrollView(this);scroll.addView(body);
+        var panel=new AlertDialog.Builder(this).setTitle("Editar portal").setView(scroll)
+                .setNegativeButton("Volver",(d,n)->back.run()).setPositiveButton("Vista previa",null).create();
+        panel.setOnCancelListener(d->back.run());panel.show();
         panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!portalCurrent(terrain,source,draft)||!panel.isShowing())return;
             try{
-                draft.move(portal,Integer.parseInt(x.getText().toString()),Integer.parseInt(y.getText().toString()));
-                panel.dismiss();back.run();
+                String col=x.getText().toString().trim(),row=y.getText().toString().trim();
+                boolean reset=restore.isChecked();
+                var proposal=draft.preview(portal,destinations.get(picker.getSelectedItemPosition()),
+                        reset||col.isEmpty()?null:Integer.valueOf(col),reset||row.isEmpty()?null:Integer.valueOf(row),reset);
+                new AlertDialog.Builder(this).setTitle("Portal propuesto")
+                        .setMessage("Posición: "+proposal.x+", "+proposal.y+" px\nDestino: "
+                                +terrain.scenes().get(proposal.destination).label())
+                        .setNegativeButton("Volver",null).setPositiveButton("Añadir al borrador",(d,n)->{
+                            if(!portalCurrent(terrain,source,draft)||!panel.isShowing())return;
+                            try{draft.confirm(proposal);panel.dismiss();back.run();}
+                            catch(IOException denied){x.setError(denied.getMessage());}
+                        }).show();
             }catch(NumberFormatException denied){x.setError("Escribe una columna y fila válidas.");}
             catch(IOException denied){x.setError(denied.getMessage());}
         });
@@ -508,22 +530,8 @@ public final class EditorActivity extends Activity {
                         chooseStudioPortalDestination(terrain,source,draft,scene,area);
                         return;
                     }
-                    var portal=portals.get(i);
-                    var destinations=new java.util.ArrayList<Integer>();
-                    destinations.add(portal.destination);
-                    destinations.addAll(source.alternatives(portal));
-                    String[] choices=destinations.stream().map(n->terrain.scenes().get(n).label()+
-                            (n==portal.destination?" · original":"")).toArray(String[]::new);
-                    new AlertDialog.Builder(this).setTitle("Destino del portal")
-                         .setSingleChoiceItems(choices,destinations.indexOf(draft.destination(portal)),(p,n)->{
-                             if(!portalCurrent(terrain,source,draft))return;
-                             p.dismiss();
-                             try{draft.set(portal,destinations.get(n));}
-                             catch(IOException denied){status.setText(denied.getMessage());}
-                             showStudioPortals(terrain,source,draft,scene,area);
-                         }).setNeutralButton("Mover portal",(p,n)->moveStudioPortal(terrain,source,draft,portal,
-                                ()->showStudioPortals(terrain,source,draft,scene,area)))
-                         .setNegativeButton("Volver",(p,n)->showStudioPortals(terrain,source,draft,scene,area)).show();
+                    editStudioPortal(terrain,source,draft,portals.get(i),
+                            ()->showStudioPortals(terrain,source,draft,scene,area));
                 })
                 .setNegativeButton("Volver",(d,n)->{if(scene==null)chooseStudioTerrain();})
                 .setNeutralButton("Deshacer",(d,n)->{

@@ -116,13 +116,30 @@ public final class StudioRomPortalsHarness {
         refuse(()->moved.move(portal,4,4),"overlap hero");
         refuse(()->moved.move(portal,12,2),"overlap other portal");
         require(moved.count()==0,"invalid moves do not mutate");
-        require(moved.move(portal,20,12)&&moved.x(portal)==160&&moved.y(portal)==96
-                &&moved.destination(portal)==1,"new tile touches solid edge without overlap");
+        refuse(()->moved.preview(portal,3,20,12,false),"bad destination cannot stage valid move");
+        refuse(()->moved.preview(portal,2,18,12,false),"bad move cannot stage valid destination");
+        refuse(()->moved.preview(portal,2,20,null,false),"partial positions not allowed");
+        refuse(()->moved.preview(portal,1,null,null,false),"no-op cannot stage");
+        var stale=moved.preview(portal,2,20,12,false);
+        require(moved.count()==0&&moved.x(portal)==16&&moved.destination(portal)==1,"preview is pure");
+        refuse(()->source.newDraft().confirm(stale),"foreign proposal");
+        moved.set(east,1);
+        moved.undo();
+        refuse(()->moved.confirm(stale),"ABA proposal must fail even after undo");
+        var combined=moved.preview(portal,2,20,12,false);
+        moved.confirm(combined);
+        refuse(()->moved.confirm(combined),"one confirmation per proposal");
+        require(moved.count()==1&&moved.x(portal)==160&&moved.y(portal)==96
+                &&moved.destination(portal)==2,"combined preview becomes one draft entry");
         refuse(()->moved.move(east,23,14),"overlap pending position");
-        require(moved.set(portal,2)&&moved.count()==1,"one draft entry can combine route and position");
+        refuse(()->moved.preview(east,1,23,14,false),"atomic overlap on pending position");
         var frozen=moved.freeze();
-        require(moved.restorePosition(portal)&&moved.x(portal)==portal.x&&moved.destination(portal)==2
-                &&moved.undo()&&moved.x(portal)==160,"restore and undo preserve route change");
+        require(moved.undo()&&!moved.canUndo()&&moved.x(portal)==16&&moved.y(portal)==16
+                &&moved.destination(portal)==1,"one undo removes both position and route");
+        moved.confirm(moved.preview(portal,2,20,12,false));
+        moved.confirm(moved.preview(portal,2,null,null,true));
+        require(moved.x(portal)==portal.x&&moved.destination(portal)==2
+                &&moved.undo()&&moved.x(portal)==160,"position reset and undo preserve route change");
         var movedPatch=root.resolve("moved.bps");
         var movedRom=root.resolve("moved.gba");
         frozen.export(movedPatch.toFile());
@@ -140,7 +157,14 @@ public final class StudioRomPortalsHarness {
         byte[] originalCrossed=crossed.clone();
         refuse(()->frozen.apply(crossed),"combined terrain must not overlap relocated portal");
         require(Arrays.equals(crossed,originalCrossed),"failed final validation writes nothing");
-        System.out.println("STUDIO_AUTHORED_FIXED_PORTAL_MOVE_EXACT_BPS_AND_FOOTPRINT_GUARDS_OK");
+        int greenHeader=header+2*GbaRomExporter.SCENE_STRIDE;
+        int greenGrid=GbaRomExporter.GAME_DATA_OFFSET+java.nio.ByteBuffer.wrap(rom)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(greenHeader+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        byte[] blockedSpawn=rom.clone();blockedSpawn[greenGrid+4*green.width+4]=1;
+        byte[] blockedSpawnBefore=blockedSpawn.clone();
+        refuse(()->frozen.apply(blockedSpawn),"final bytes must not block changed destination hero");
+        require(Arrays.equals(blockedSpawnBefore,blockedSpawn),"blocked destination writes no portal fields");
+        System.out.println("STUDIO_AUTHORED_ATOMIC_PORTAL_REVIEW_BPS_AND_DESTINATION_SPAWN_GUARDS_OK");
         var tiles=terrain.newDraft();var area=terrain.scenes().get(0);
         tiles.add(area,TileRectangle.inside(area.width,area.height,9,10,9,10),2);
         var texts=terrain.inspectDialogues();var captions=texts.draft();
