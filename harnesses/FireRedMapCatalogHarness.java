@@ -49,6 +49,26 @@ public final class FireRedMapCatalogHarness {
     private static void rejects(File path,ByteBuffer b,String why)throws IOException{
         try{read(path,b);throw new AssertionError(why);}catch(IOException expected){}
     }
+    private static void provenance(File path)throws IOException{
+        // Place opaque script root on the final byte: the inspector must not infer a span.
+        var maps=read(path,fixture().putInt(ZERO+8,pointer(0x7ff)).put(0x7ff,(byte)0xff));
+        var first=maps.get(0).provenance();
+        var second=maps.get(1).provenance();
+        check(first.contains("Cuadrícula: 0x08000500 · 216 bytes")
+                &&first.contains("Patrón de borde: 0x08000280 · 8 bytes"),"exact declared geometry");
+        check(first.contains("Cabecera de eventos: 0x08000300 · 20 bytes")
+                &&first.contains("Objetos: 0x08000380 · 24 bytes"),"exact event root and records");
+        check(first.contains("Raíz de scripts de mapa: 0x080007FF · longitud y contenido desconocidos"),
+                "unreadable beyond the final byte, opaque script remains just an address");
+        check(first.contains("Tabla de conexiones: ausente")&&second.contains("Tabla de eventos: ausente")
+                &&second.contains("Raíz de scripts de mapa: ausente")
+                &&second.stream().anyMatch(v->v.startsWith("Cabecera de conexiones (1 registros validados)")),
+                "distinguishes absent pointers and separately validated connection structure");
+        try{first.clear();throw new AssertionError("provenance is immutable");}
+        catch(UnsupportedOperationException expected){}
+        read(path,fixture());
+        check(maps.get(0).provenance().equals(first),"captured provenance is stable after file replacement");
+    }
     private static void catalogFilters(File path)throws IOException{
         var all=read(path,fixture());
         var zero=all.get(0);
@@ -1052,6 +1072,7 @@ public final class FireRedMapCatalogHarness {
             try{FireRedMapCatalog.index(p);throw new AssertionError("synthetic ROM reached production path");}
             catch(IOException expected){}
             directMapLookup(p);
+            provenance(p);
             catalogFilters(p);
             borderPattern(p);
             borderPeers(p);

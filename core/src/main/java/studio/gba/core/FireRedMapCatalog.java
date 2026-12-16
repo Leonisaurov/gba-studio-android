@@ -113,6 +113,29 @@ public final class FireRedMapCatalog {
             this.warpCells = List.copyOf(warpCells);
             this.eventSpans = Collections.unmodifiableList(eventSpans);
         }
+        /** The map's declared ranges, not an inventory of executable behavior or edit permissions. */
+        public List<String> provenance() {
+            var rows = new ArrayList<String>();
+            rows.add(span("Cabecera de mapa", anchor, 28));
+            rows.add(span("Registro de disposición", layoutRecord, 28));
+            rows.add(span("Cuadrícula", gridStart, gridEnd - gridStart));
+            rows.add(span("Patrón de borde", border.start, border.end - border.start));
+            rows.add(span("Cabecera de tileset primario", primaryTileset, 24));
+            rows.add(span("Cabecera de tileset secundario", secondaryTileset, 24));
+            rows.add(eventRoot == 0 ? "Tabla de eventos: ausente" : span("Cabecera de eventos", eventRoot, 20));
+            for (var events : eventSpans)
+                rows.add(span(EventSpan.NAMES[events.kind], events.start, events.end - events.start));
+            rows.add(connectionRoot == 0 ? "Tabla de conexiones: ausente"
+                    : span("Cabecera de conexiones (" + links.size() + " registros validados)", connectionRoot, 8));
+            rows.add(scriptRoot == 0 ? "Raíz de scripts de mapa: ausente"
+                    : String.format(java.util.Locale.ROOT, "Raíz de scripts de mapa: 0x%08X · longitud y contenido desconocidos", scriptRoot));
+            return List.copyOf(rows);
+        }
+
+        private static String span(String label, long start, long bytes) {
+            return String.format(java.util.Locale.ROOT, "%s: 0x%08X · %d bytes", label, start, bytes);
+        }
+
         public String label() { return "Mapa " + group + " · " + map + " (" + width + " × " + height + ")"; }
     }
 

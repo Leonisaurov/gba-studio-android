@@ -12,6 +12,7 @@ public final class StudioRomTerrainHarness {
     private static final int DATA=GbaRomExporter.GAME_DATA_OFFSET;
     public static void main(String[] args)throws Exception{
         boolean swapOnly=args.length==2&&args[1].equals("swap");
+        boolean mirrorOnly=args.length==2&&args[1].equals("mirror");
         GameProject project=GameProject.blank("Terreno propio");
         GameScene a=project.getStartScene(), b=new GameScene("second","Destino","#123456");
         a.setMapSize(30,20);b.setMapSize(65,41);project.getScenes().add(b);
@@ -23,6 +24,10 @@ public final class StudioRomTerrainHarness {
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
         a.setTileAt(2,4,1);a.setTileAt(3,4,1);a.setTileAt(17,12,3);
         b.setTileAt(31,37,1);b.setTileAt(32,37,swapOnly?2:1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
+        if(mirrorOnly){
+            b.setTileAt(31,36,1);b.setTileAt(32,36,2);
+            b.setTileAt(31,37,2);b.setTileAt(32,37,2);
+        }
         for(int[] xy:new int[][]{{8,8},{9,8},{9,9},{10,10},{11,10},{8,7},{10,9}})
             b.setTileAt(xy[0],xy[1],xy[0]==10&&xy[1]==9?2:1);
         GameObject actor=GameObject.create(GameObject.Kind.HERO,16,24);
@@ -41,6 +46,10 @@ public final class StudioRomTerrainHarness {
         require(terrain.preview(scene).cell(32,38).collision==1,"solid preview");
         if(swapOnly){
             verifySwap(root,base,raw,terrain,scene);
+            return;
+        }
+        if(mirrorOnly){
+            verifyMirror(root,base,raw,terrain,scene);
             return;
         }
         Files.write(patch,new byte[]{5,6,7});
@@ -325,6 +334,51 @@ public final class StudioRomTerrainHarness {
         System.out.println("STUDIO_AUTHORED_ROM_IMPORT_RECTANGLE_EXPORT_NO_PROJECT_NEEDED_OK");
     }
     private interface Step{void run()throws IOException;}
+    private static void verifyMirror(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                     StudioRomTerrain.Scene scene)throws Exception{
+        var h=StudioRomTerrain.Mirror.HORIZONTAL;
+        var v=StudioRomTerrain.Mirror.VERTICAL;
+        var area=TileRectangle.inside(65,41,32,37,31,36);
+        var draft=terrain.newDraft();
+        reject(()->draft.addMirror(scene,area,null),"missing axis");
+        reject(()->draft.addMirror(scene,null,h),"missing rectangle");
+        reject(()->draft.addMirror(scene,TileRectangle.inside(65,41,31,38,32,38),h),"different physics");
+        reject(()->draft.addMirror(scene,TileRectangle.inside(65,41,31,36,31,37),h),"symmetric");
+        reject(()->draft.addMirror(terrain.scenes().get(0),area,h),"area outside scene");
+        require(draft.count()==0&&!draft.canUndo(),"refusal is atomic");
+
+        require(draft.previewMirror(scene,area,h)==2&&draft.previewMirror(scene,area,v)==2,"mapped pairs");
+        var rendered=draft.rasterMirror(scene,area,h);
+        int sample=(36*8)*rendered.width()+31*8;
+        int[] pixels=rendered.render();
+        require(pixels[sample]==0xff00ff00&&pixels[sample+8]==0xffff0000&&draft.count()==0,
+                "preview shows exact uncommitted source pair");
+        draft.addMirror(scene,area,h);
+        require(draft.tile(scene,32,36)==1&&draft.tile(scene,31,36)==2&&draft.tile(scene,31,37)==2,
+                "horizontal moves only the top row");
+        draft.addMirror(scene,area,v);
+        require(draft.count()==2&&draft.tile(scene,32,37)==1&&draft.tile(scene,32,36)==2,
+                "vertical uses draft snapshot; no cascading changes");
+        var frozen=draft.prepare();
+        require(draft.undo()&&draft.tile(scene,32,36)==1&&draft.undo()&&draft.count()==0,
+                "one undo for each axis");
+        draft.addMirror(scene,area,v);
+        draft.addMirror(scene,area,v);
+        require(draft.count()==0,"twice returns exact original bytes");
+
+        Path patch=root.resolve("mirror.bps"),replay=root.resolve("mirror.gba");
+        frozen.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        byte[] expected=raw.clone();
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        expected[map+36*65+31]=2;expected[map+37*65+32]=1;
+        require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "only two map bytes changed; original and all object/script/runtime bytes intact");
+        System.out.println("STUDIO_TERRAIN_MIRROR_BOTH_AXES_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
     private static void verifySwap(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
                                    StudioRomTerrain.Scene scene)throws Exception{
         var area=TileRectangle.inside(65,41,31,37,32,38);

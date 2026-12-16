@@ -577,7 +577,7 @@ public final class EditorActivity extends Activity {
         RomMapView map=terrain.preview(scene);
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(6),dp(12),dp(6));
-        body.addView(text("Selecciona dos esquinas y un tile. Solo se cambia el aspecto, no la colisión, fricción ni rebote.",14));
+        body.addView(text("Selecciona dos esquinas y una operación. Solo cambia el aspecto, no la física ni los objetos.",14));
         PixelCanvasView canvas=new PixelCanvasView(this);
         body.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
         TextView detail=text("Toca la primera esquina.",14);
@@ -589,8 +589,18 @@ public final class EditorActivity extends Activity {
         Button paint=new Button(this);paint.setText("Dibujar tile de destino");paint.setEnabled(false);body.addView(paint);
         var matching=new android.widget.CheckBox(this);matching.setText("Solo el tile de la primera esquina");body.addView(matching);
         var contiguous=new android.widget.CheckBox(this);contiguous.setText("Solo casillas conectadas por lados");contiguous.setVisibility(View.GONE);body.addView(contiguous);
-        var swap=new android.widget.CheckBox(this);
-        swap.setText("Intercambiar el tile de la primera esquina con el elegido");body.addView(swap);
+        var operation=new android.widget.Spinner(this);
+        operation.setContentDescription("Operación sobre la zona");
+        var regionOperations=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
+              new String[]{"Reemplazar por el tile elegido","Intercambiar tile inicial ↔ elegido",
+                           "Reflejar izquierda ↔ derecha","Reflejar arriba ↔ abajo"});
+        regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        operation.setAdapter(regionOperations);body.addView(operation);
+        java.util.function.Supplier<StudioRomTerrain.Mirror> mirror=()->switch(operation.getSelectedItemPosition()){
+            case 2->StudioRomTerrain.Mirror.HORIZONTAL;
+            case 3->StudioRomTerrain.Mirror.VERTICAL;
+            default->null;
+        };
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         AlertDialog panel=new AlertDialog.Builder(this).setTitle(scene.label()).setView(scroll)
@@ -626,15 +636,21 @@ public final class EditorActivity extends Activity {
             paint.setEnabled(terrain.canPaintTile(tile[0]));
             choose.setText(tile[0]==0?"Tile: vacío":"Tile: "+tile[0]);
             canvas.setRomAreaPreview(area[0]);
+            int mode=operation.getSelectedItemPosition();
+            matching.setVisibility(mode==0?View.VISIBLE:View.GONE);
+            contiguous.setVisibility(mode==0&&matching.isChecked()?View.VISIBLE:View.GONE);
             if(area[0]==null){updateBackground.accept(draft.raster(scene));return;}
             try{
                 Integer filter=source.get();
                 boolean connected=matching.isChecked()&&contiguous.isChecked();
                 int sampled=draft.tile(scene,corner[0],corner[1]);
-                int edits=swap.isChecked()?draft.previewSwap(scene,area[0],sampled,tile[0])
+                var axis=mirror.get();
+                int edits=axis!=null?draft.previewMirror(scene,area[0],axis)
+                        :mode==1?draft.previewSwap(scene,area[0],sampled,tile[0])
                         :connected?draft.previewConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.preview(scene,area[0],tile[0],filter);
-                updateBackground.accept(swap.isChecked()?draft.rasterSwap(scene,area[0],sampled,tile[0])
+                updateBackground.accept(axis!=null?draft.rasterMirror(scene,area[0],axis)
+                        :mode==1?draft.rasterSwap(scene,area[0],sampled,tile[0])
                         :connected?draft.rasterConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.rasterSelection(scene,area[0],tile[0],filter));
                 detail.setText("Vista previa: "+edits+" casillas · "+draft.count()+" cambios ya añadidos.");
@@ -643,13 +659,14 @@ public final class EditorActivity extends Activity {
                 updateBackground.accept(draft.raster(scene));detail.setText(denied.getMessage());
             }
         };
-        swap.setOnCheckedChangeListener((view,checked)->{
-            matching.setEnabled(!checked);
-            contiguous.setVisibility(!checked&&matching.isChecked()?View.VISIBLE:View.GONE);
-            if(terrainCurrent(terrain)&&panel.isShowing()&&area[0]!=null)refresh.run();
+        operation.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
+                if(terrainCurrent(terrain)&&panel.isShowing())refresh.run();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
         matching.setOnCheckedChangeListener((view,checked)->{
-            contiguous.setVisibility(!swap.isChecked()&&checked?View.VISIBLE:View.GONE);
+            contiguous.setVisibility(operation.getSelectedItemPosition()==0&&checked?View.VISIBLE:View.GONE);
             if(terrainCurrent(terrain)&&panel.isShowing()&&area[0]!=null)refresh.run();
         });
         contiguous.setOnCheckedChangeListener((view,checked)->{
@@ -811,7 +828,9 @@ public final class EditorActivity extends Activity {
         save.setOnClickListener(v->{
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
             try{
-                if(swap.isChecked())
+                var axis=mirror.get();
+                if(axis!=null)draft.addMirror(scene,area[0],axis);
+                else if(operation.getSelectedItemPosition()==1)
                     draft.addSwap(scene,area[0],draft.tile(scene,corner[0],corner[1]),tile[0]);
                 else if(matching.isChecked()&&contiguous.isChecked())
                     draft.addConnected(scene,area[0],tile[0],corner[0],corner[1]);
@@ -1438,6 +1457,19 @@ public final class EditorActivity extends Activity {
                     area.addView(body);
                     AlertDialog mapDialog=new AlertDialog.Builder(this).setTitle(e.label()).setView(area)
                         .setPositiveButton("Cerrar",null).create();
+
+                    Button provenance=new Button(this);
+                    provenance.setText("Estructura reconocida en la ROM");
+                    provenance.setOnClickListener(v->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                        new AlertDialog.Builder(this).setTitle("Estructura reconocida · Solo lectura")
+                            .setMessage(String.join("\n",e.provenance())+"\n\n"
+                                +"Son rangos de registros validados, no todos los datos del mapa. "
+                                +"Los scripts no se leen ni se ejecutan. Esto no recupera código fuente "
+                                +"ni significa que estos datos se puedan editar.")
+                            .setPositiveButton("Volver al mapa",null).show();
+                    });
+                    body.addView(provenance);
 
                     Button resources=new Button(this);
                     resources.setText("Recursos gráficos compartidos");

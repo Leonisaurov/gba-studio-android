@@ -297,6 +297,8 @@ public final class StudioRomTerrain {
         }
     }
 
+    public enum Mirror { HORIZONTAL, VERTICAL }
+
     public final class Draft {
         private static final int MAX_CELLS=32_768,MAX_STEPS=24,MAX_HISTORY_CELLS=65_536;
         private final Map<Integer,Byte> changes=new HashMap<>();
@@ -496,6 +498,36 @@ public final class StudioRomTerrain {
         }
         public void addSwap(Scene scene,TileRectangle area,int first,int second)throws IOException{
             applySelection(swapSelection(scene,area,first,second));
+        }
+        private Map<Integer,Byte> mirrorSelection(Scene scene,TileRectangle area,Mirror axis)throws IOException{
+            requireArea(scene,area,0);
+            if(axis==null)throw new IOException("Elige el eje del reflejo.");
+            Map<Integer,Byte> selected=new HashMap<>();
+            int total=changes.size();
+            for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
+                int sx=axis==Mirror.HORIZONTAL?area.right-(x-area.left):x;
+                int sy=axis==Mirror.VERTICAL?area.bottom-(y-area.top):y;
+                int current=tile(scene,x,y),next=tile(scene,sx,sy);
+                if(current==next)continue;
+                if(flags[current]!=flags[next])
+                    throw new IOException("El reflejo cambiaría la colisión, fricción o rebote.");
+                int key=scene.start+y*scene.width+x,original=scene.tile(x,y);
+                selected.put(key,next==original?null:(byte)next);
+                if(!changes.containsKey(key))total++;
+                else if(next==original)total--;
+            }
+            if(selected.isEmpty())throw new IOException("La zona ya es simétrica en ese eje.");
+            requireBudget(selected.size(),total);
+            return selected;
+        }
+        public int previewMirror(Scene scene,TileRectangle area,Mirror axis)throws IOException{
+            return mirrorSelection(scene,area,axis).size();
+        }
+        public RasterPlan rasterMirror(Scene scene,TileRectangle area,Mirror axis)throws IOException{
+            return rasterWith(scene,mirrorSelection(scene,area,axis));
+        }
+        public void addMirror(Scene scene,TileRectangle area,Mirror axis)throws IOException{
+            applySelection(mirrorSelection(scene,area,axis));
         }
         private static void replace(Map<Integer,Byte> target,Integer key,Byte value){
             if(value==null)target.remove(key);

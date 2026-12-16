@@ -59,6 +59,12 @@ descriptor de conexiones. Señala si coinciden desde campos de distinto tipo.
 No interpreta los scripts ni afirma que ambos mapas ejecuten los mismos eventos.
 Una dirección nula o dos contenidos iguales en direcciones distintas no aparecen.
 
+**Estructuras de este mapa** muestra qué rangos leyó Studio: cabeceras,
+cuadrícula, borde y tablas de eventos reconocidas. Para un script solo
+muestra su dirección de inicio: no deduce el tamaño de la rutina, sus
+reglas ni su destino. Estos rangos son evidencia de lectura, no una lista
+de bytes que se puedan editar ni código fuente recuperado.
+
 **Tablas de eventos compartidas** aparece si los registros de dos mapas
 ocupan parte de los mismos bytes. El informe distingue tramos completos
 de solapes parciales, e indica las filas implicadas en ambos mapas aunque
@@ -150,6 +156,15 @@ destino pertenezcan a la misma indexación. Un ID numérico idéntico de otro
 catálogo no confirma una ruta ni un acceso entrante. El visor indica cuando
 el destino de un acceso corresponde a otro catálogo, sin ofrecer navegación.
 
+## Reflejar el terreno en una ROM creada con Studio
+
+En el editor de terreno, selecciona dos esquinas y elige **Reflejar
+izquierda ↔ derecha** o **Reflejar arriba ↔ abajo**. La vista previa muestra
+el resultado antes de añadirlo al borrador. Cada reflexión se puede
+deshacer en un paso. Studio rechaza toda la operación si una sola casilla
+cambia de colisión, fricción o rebote; los objetos no se mueven. El BPS
+conserva la ROM base intacta. Esta herramienta no se aplica a Rojo Fuego.
+
 ## Exportar una ventana de la ROM a ensamblador
 
 En **Código de la ROM**, escribe la dirección hexadecimal alineada, selecciona
@@ -168,15 +183,19 @@ ventanas ARM y Thumb de `.rodata.studio_rom`, incluidas filas opacas.
 ### Revisar y aplicar una edición de bytes como BPS
 
 En la ventana exportada, cambia solo literales hexadecimales de las líneas
-`.byte` sin añadir ni quitar valores. En **Código de la ROM → Importar ASM
-editado**, Studio compara el SHA-256 exacto, regenera la ventana original,
-rechaza cambios al resto del archivo y muestra los bytes anteriores y
-propuestos. Solo se permiten hasta 16 bytes modificados fuera de la cabecera;
+`.byte` sin añadir ni quitar valores. En **Código de la ROM → Importar hasta
+8 ventanas ASM**, selecciona una o más ventanas a la vez. Studio compara el
+SHA-256 exacto, regenera cada ventana, rechaza cambios al resto de los archivos
+y muestra los bytes anteriores y propuestos ordenados por dirección. Las
+ventanas deben pertenecer a la misma ROM y no pueden solaparse, ni siquiera
+en filas no editadas. Se permiten hasta 16 bytes modificados por ventana
+fuera de la cabecera;
 las filas desconocidas o truncadas no se pueden editar. Antes de guardar,
 Studio también rechaza cambios a los límites de instrucciones o que produzcan
 una instrucción desconocida. No ejecuta directivas externas ni un ensamblador.
 
-Al confirmar, el BPS se genera y se reaplica sobre copias privadas para
-verificar los bytes. La ROM y el ASM se conservan. Que una instrucción
+Al confirmar, se genera un único BPS que se reaplica sobre copias privadas
+para verificar los bytes. Si falla alguna ventana, no se genera un parche
+parcial. Se conservan la ROM y todos los archivos ASM. Que una instrucción
 se pueda leer no prueba que sea válida para ese juego, ni que ese tramo se
 ejecute; el parche no es una traducción ni recupera el código fuente.

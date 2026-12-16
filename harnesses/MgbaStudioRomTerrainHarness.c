@@ -676,6 +676,23 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_TURN_STOCK_MGBA_EXACT_SIX_PIXELS_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"mirror")){
+        const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
+        int anchor=-1;
+        for(int i=0;i<W*H;i++)if(one[i]!=two[i]){anchor=i;break;}
+        if(anchor<0||anchor%W+16>W||anchor/W+16>H)return 60;
+        const int x0=anchor%W,y0=anchor/W;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            const int i=y*W+x;
+            const int first=box8(x,y,x0,y0),second=box8(x,y,x0+8,y0+8);
+            color_t old=one[i]&0xffffff,next=two[i]&0xffffff;
+            if(first){if(old!=red||next!=green)return 60;}
+            else if(second){if(old!=green||next!=red)return 60;}
+            else if(one[i]!=two[i])return 60;
+        }
+        puts("STUDIO_TERRAIN_MIRROR_STOCK_MGBA_RED_TILE_MOVED_DIAGONALLY_OK");
+        return 0;
+    }
     if(argc==4&&!strcmp(argv[3],"swap")){
         const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
         int redToGreen=0,greenToRed=0;
