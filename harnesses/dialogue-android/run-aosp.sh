@@ -3,7 +3,7 @@ set -euo pipefail
 : "${ANDROID_HOME:?}"
 : "${RUNNER_TEMP:?}"
 [[ "${GITHUB_ACTIONS:-}" = true && "${GITHUB_REF:-}" = refs/heads/studio-dialogue-ui-aosp ]]
-case "${1:-dialogue}" in
+case "${1:---portal}" in
     dialogue) marker=STUDIO_DIALOGUE_DASHBOARD_BATCH_UNDO_REAL_PICKER_CANCEL_OK; mode=dialogue ;;
     --portal) marker=STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK; mode=portal ;;
     *) echo "Usage: $0 [--portal]" >&2; exit 2 ;;
