@@ -477,17 +477,24 @@ public final class StudioRomDialogueHarness {
         int row=GbaRomExporter.GAME_DATA_OFFSET+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.EVENTS_OFFSET;
         require((original[row+7]&255)==3&&(original[row+16]&255)==249&&(original[row+17]&255)==255,
                 "fixture includes channel/loop flags and negative comparison");
+        var playback=draft.musicPartner(line);
+        require(playback!=null&&draft.musicPartner(playback)==line,"score and playback pair within the same event");
+        var mode=StudioRomDialogue.MusicPlayback.TRACK_ONE_ONCE;
+        refuse(()->draft.replaceMusic(playback,mode,"59|A4:1"),"invalid score preserves the entire action");
+        require(draft.count()==0&&!draft.canUndo(),"rejected pair leaves no draft or undo");
         for(boolean grow:new boolean[]{false,true}){
             String replacement=grow?"60|"+"A4:1,".repeat(19)+"A4:1":"240|A5:1";
-            draft.add(draft.plan(line,replacement));
+            draft.replaceMusic(grow?line:playback,mode,replacement);
+            require(draft.count()==2&&draft.text(playback).equals(mode.label),"score and playback form one draft edit");
             var batch=draft.snapshot();
             draft.undo();
-            require(draft.count()==0,"one undo restores the entire score");
+            require(draft.count()==0&&!draft.canUndo(),"one undo restores score and playback");
             var patch=work.resolve("music.bps");
             var output=work.resolve("music-patched.gba");
             batch.export(patch.toFile());
             BpsPatch.apply(input.toFile(),patch.toFile(),output.toFile());
             byte[] expected=original.clone();
+            expected[row+7]=(byte)(original[row+7]&~3);
             expected[row+8]=(byte)(grow?20:1);expected[row+10]=(byte)(grow?60:240);
             Arrays.fill(expected,row+18,row+78,(byte)0);
             for(int i=0;i<(grow?20:1);i++){
@@ -495,7 +502,7 @@ public final class StudioRomDialogueHarness {
                 expected[at]=(byte)register;expected[at+1]=(byte)(register>>>8);expected[at+2]=(byte)(grow?60:15);
             }
             require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(input)),
-                    "exact payload and header operands only, preserving flags and neighboring event");
+                    "exact payload and header operands only, preserving the condition and neighboring event");
             require(StudioRomTerrain.open(output.toFile()).inspectDialogues().lines().stream()
                     .anyMatch(l->l.musicLimit==20&&l.original.equals(replacement)),"readback preserves canonical score");
             Files.delete(output);Files.delete(patch);

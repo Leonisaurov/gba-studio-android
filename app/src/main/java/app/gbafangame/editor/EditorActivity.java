@@ -1159,23 +1159,35 @@ public final class EditorActivity extends Activity {
         });
     }
 
-    private void chooseStudioMusicPlayback(StudioRomTerrain terrain,StudioRomDialogue source,
-            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
+    private void editStudioMusic(StudioRomTerrain terrain,StudioRomDialogue source,
+            StudioRomDialogue.Draft draft,StudioRomDialogue.Line line,StudioRomDialogue.Line partner){
+        var score=line.musicLimit>0?line:partner;
+        var playback=score==line?partner:line;
         var modes=StudioRomDialogue.MusicPlayback.values();
         String[] labels=java.util.Arrays.stream(modes).map(mode->mode.label).toArray(String[]::new);
-        int index=java.util.Arrays.asList(labels).indexOf(draft.text(line));
+        var container=new android.widget.LinearLayout(this);
+        container.setOrientation(android.widget.LinearLayout.VERTICAL);
+        var value=new android.widget.EditText(this);
+        value.setHint("BPM|NOTA:PULSOS");
+        value.setText(draft.text(score));
+        container.addView(value);
+        var selector=new android.widget.Spinner(this);
+        selector.setAdapter(new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+        selector.setSelection(java.util.Arrays.asList(labels).indexOf(draft.text(playback)));
+        container.addView(selector);
         Runnable back=()->showStudioDialogues(terrain,source,draft);
-        var dialog=new AlertDialog.Builder(this).setTitle("Reproducción musical")
-                .setSingleChoiceItems(labels,index,(picker,i)->{
-                    if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
-                    try{
-                        if(modes[i]==line.musicPlayback())draft.restore(line);
-                        else if(i!=index)draft.add(draft.plan(line,labels[i]));
-                        picker.dismiss();back.run();
-                    }catch(IOException denied){status.setText(denied.getMessage());}
-                }).setNegativeButton("Volver",(d,i)->back.run()).create();
+        var dialog=new AlertDialog.Builder(this).setTitle("Secuencia y reproducción musical")
+                .setView(container).setNegativeButton("Volver",(d,i)->back.run())
+                .setPositiveButton("Añadir al borrador",null).create();
         dialog.setOnCancelListener(d->back.run());
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
+            if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
+            try{
+                draft.replaceMusic(line,modes[selector.getSelectedItemPosition()],value.getText().toString());
+                dialog.dismiss();back.run();
+            }catch(IOException denied){value.setError(denied.getMessage());}
+        });
     }
 
     private void chooseStudioFlagMode(StudioRomTerrain terrain,StudioRomDialogue source,
@@ -1296,7 +1308,8 @@ public final class EditorActivity extends Activity {
         if(line.scriptOperand!=null&&line.scriptOperand.flagState()){chooseStudioScriptFlag(terrain,source,draft,line);return;}
         if(line.scriptMode()!=null){editStudioScriptMode(terrain,source,draft,line);return;}
         if(line.variableMode()!=null){editStudioVariable(terrain,source,draft,line);return;}
-        if(line.musicPlayback()!=null){chooseStudioMusicPlayback(terrain,source,draft,line);return;}
+        var musicPartner=draft.musicPartner(line);
+        if(musicPartner!=null){editStudioMusic(terrain,source,draft,line,musicPartner);return;}
         if(line.flagMode!=null){chooseStudioFlagMode(terrain,source,draft,line);return;}
         var movementPartner=draft.movementPartner(line);
         if(movementPartner!=null){editStudioScriptMovement(terrain,source,draft,line,movementPartner);return;}
@@ -2428,14 +2441,28 @@ public final class EditorActivity extends Activity {
                         "Otros mapas · 0x%08X",address)).setPositiveButton("Volver al mapa",null);
                 if(matches==null){panel.setMessage("No se pudo buscar. "+(reason==null?"":reason)).show();return;}
                 String note=matches.unreadableDirectories()==0?"":("\nTablas no reconocidas: "+matches.unreadableDirectories()+".");
-                if(matches.maps().isEmpty()){
-                    panel.setMessage("Ninguna referencia en las tablas reconocidas."+note).show();return;
+                if(matches.maps().isEmpty()&&matches.eventMaps().isEmpty()){
+                    panel.setMessage("Ninguna referencia en tablas ni eventos reconocidos."+note).show();return;
                 }
-                String[] rows=matches.maps().stream().map(caller->caller.map().label()+" · "
-                        +caller.destination().references().size()+" ref.").toArray(String[]::new);
+                var rows=new ArrayList<String>();
+                for(var caller:matches.maps())rows.add(caller.map().label()+" · Tabla · "
+                        +caller.destination().references().size()+" ref.");
+                for(var caller:matches.eventMaps())rows.add(caller.map().label()+" · Eventos · "
+                        +caller.references().size()+" ref.");
                 if(!note.isEmpty())panel.setTitle("Otros mapas · "+matches.unreadableDirectories()+" tablas no reconocidas");
-                panel.setItems(rows,(dialog,i)->{
+                panel.setItems(rows.toArray(new String[0]),(dialog,i)->{
                     if(closed||base!=original||!origin.isShowing())return;
+                    if(i>=matches.maps().size()){
+                        var caller=matches.eventMaps().get(i-matches.maps().size());
+                        var detail=new StringBuilder(String.format(Locale.ROOT,"Dirección declarada: 0x%08X%n",address));
+                        for(var ref:caller.references())detail.append(String.format(Locale.ROOT,
+                                "%n%s · Fila %d%nRegistro 0x%08X · Puntero 0x%08X%n",
+                                ref.kind(),ref.row(),ref.recordAddress(),ref.pointerAddress()));
+                        detail.append("\nNo demuestra que el juego ejecute el script.");
+                        new AlertDialog.Builder(this).setTitle(caller.map().label()).setMessage(detail)
+                            .setPositiveButton("Volver al mapa",null).show();
+                        return;
+                    }
                     var caller=matches.maps().get(i);
                     StringBuilder evidence=new StringBuilder(String.format(Locale.ROOT,
                             "Dirección declarada: 0x%08X%n",address));

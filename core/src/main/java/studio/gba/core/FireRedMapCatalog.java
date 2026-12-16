@@ -215,8 +215,12 @@ public final class FireRedMapCatalog {
     }
 
     public record MapScriptCaller(Entry map,FireRedMapScripts.ScriptDestination destination) {}
-    public record MapScriptCallers(List<MapScriptCaller> maps,int unreadableDirectories) {
-        public MapScriptCallers { maps = List.copyOf(maps); }
+    public record EventScriptReference(String kind,int row,long recordAddress,long pointerAddress) {}
+    public record EventScriptCaller(Entry map,List<EventScriptReference> references) {
+        public EventScriptCaller { references = List.copyOf(references); }
+    }
+    public record MapScriptCallers(List<MapScriptCaller> maps,List<EventScriptCaller> eventMaps,int unreadableDirectories) {
+        public MapScriptCallers { maps = List.copyOf(maps); eventMaps = List.copyOf(eventMaps); }
     }
 
     public static MapScriptCallers inspectScriptCallers(File rom,int group,int map,long address)throws IOException {
@@ -240,9 +244,23 @@ public final class FireRedMapCatalog {
         var refused=new java.util.HashSet<Long>();
         known.put(selected.scriptRoot,directory);
         var callers=new ArrayList<MapScriptCaller>();
+        var eventCallers=new ArrayList<EventScriptCaller>();
+        var scannedEvents=new java.util.HashMap<EventSpanKey,List<EventScriptReference>>();
         for(var map:maps){
             long root=map.scriptRoot;
-            if(map==selected||root==0||refused.contains(root))continue;
+            if(map==selected)continue;
+            var eventMatches=new ArrayList<EventScriptReference>();
+            for(var event:map.eventSpans){
+                var key=new EventSpanKey(event.kind,event.start,event.end);
+                var matches=scannedEvents.get(key);
+                if(matches==null){
+                    matches=eventScriptReferences(file,event,address);
+                    scannedEvents.put(key,matches);
+                }
+                eventMatches.addAll(matches);
+            }
+            if(!eventMatches.isEmpty())eventCallers.add(new EventScriptCaller(map,eventMatches));
+            if(root==0||refused.contains(root))continue;
             var other=known.get(root);
             if(other==null){
                 try{other=readDirectory(file,map,maps,owners);}
@@ -252,7 +270,24 @@ public final class FireRedMapCatalog {
             for(var destination:other.destinations())
                 if(destination.address()==address)callers.add(new MapScriptCaller(map,destination));
         }
-        return new MapScriptCallers(callers,refused.size());
+        return new MapScriptCallers(callers,eventCallers,refused.size());
+    }
+
+    private record EventSpanKey(int kind,long start,long end) {}
+
+    private static List<EventScriptReference> eventScriptReferences(RandomAccessFile file,EventSpan event,
+            long address)throws IOException {
+        if(event.kind==1)return List.of(); // A warp is not a script pointer.
+        var rows=read(file,event.start,(int)(event.end-event.start),4);
+        var out=new ArrayList<EventScriptReference>();
+        for(int p=0;p<rows.length;p+=event.stride){
+            int type=event.kind==0?u8(rows,p+2):event.kind==3?u8(rows,p+5):-1;
+            int field=FireRedMapReader.eventScriptOffset(event.kind,type);
+            if(field>=0&&u32(rows,p+field)==address)
+                out.add(new EventScriptReference(EventSpan.NAMES[event.kind],p/event.stride,
+                        event.start+p,event.start+p+field));
+        }
+        return List.copyOf(out);
     }
 
     private static List<FireRedMapScripts.Span> scriptOwners(RandomAccessFile file,List<Entry> maps,

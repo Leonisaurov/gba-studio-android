@@ -51,6 +51,14 @@ public final class FireRedMapReader {
         }
     }
 
+    // The event record contains a script only in these known union arms.
+    static int eventScriptOffset(int kind,int type) {
+        if(kind==2)return 12;
+        if(kind==0&&type==0)return 16;
+        if(kind==3&&type>=0&&type<=4)return 8;
+        return -1;
+    }
+
     /** Static local background data only; never captures the running game or modifies a ROM. */
     public static FireRedRasterReader.Inspection inspectRaster(File rom) throws IOException {
         try (RandomAccessFile file = open(rom)) {
@@ -312,9 +320,10 @@ public final class FireRedMapReader {
                         }
                     }
                 }
-                if (i == 2 || (i == 0 && type == 0) || (i == 3 && type <= 4)) {
+                int scriptOffset = eventScriptOffset(i, type == null ? -1 : type);
+                if (scriptOffset >= 0) {
                     // Classify the recorded address without opening or validating the script.
-                    scriptAddress = u32(rows, p + (i == 0 ? 16 : (i == 2 ? 12 : 8)));
+                    scriptAddress = u32(rows, p + scriptOffset);
                     scriptReference = scriptAddress == 0 ? RomMapView.ScriptReference.ABSENT
                         : scriptAddress >= BASE && scriptAddress - BASE < length
                             ? RomMapView.ScriptReference.IN_ROM : RomMapView.ScriptReference.OUTSIDE_ROM;

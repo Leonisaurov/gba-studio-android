@@ -1244,6 +1244,34 @@ public final class StudioRomDialogue {
                     +" · Menú de "+(fields.size()-1)+" opciones"+(edited==0?"":" · "+edited+" cambios")
                     +"\n"+current;
         }
+        public Line musicPartner(Line line){
+            if(line==null||!lines.contains(line)||line.musicLimit==0&&line.musicPlayback()==null)return null;
+            return lines.stream().filter(other->other.scene==line.scene&&other.event==line.event
+                    &&(line.musicLimit>0?other.musicPlayback()!=null:other.musicLimit>0)).findFirst().orElse(null);
+        }
+
+        /** Update the score and playback flags together, after validating both. */
+        public void replaceMusic(Line line,MusicPlayback mode,String entered)throws IOException{
+            var partner=musicPartner(line);
+            if(partner==null||mode==null)throw new IOException("Elige una secuencia con reproducción editable.");
+            Line score=line.musicLimit>0?line:partner, playback=score==line?partner:line;
+            String value=entered==null?"":entered.trim();
+            var music=value.length()>200?null:GbaRomExporter.musicParameters(value);
+            if(music==null||music.notes.length>score.musicLimit)
+                throw new IOException("Usa BPM|NOTA:PULSOS (60–240 BPM, 1–4 pulsos, hasta "+score.musicLimit+" notas).");
+            value=StudioMusicSequence.canonical(music.bpm,music.notes);
+            if(value==null)throw new IOException("La secuencia no se puede representar.");
+            if(value.equals(text(score))&&mode.label.equals(text(playback)))return;
+            Edit previousScore=changes.get(score), previousPlayback=changes.get(playback);
+            Edit nextScore=value.equals(score.original)?null:new Edit(score,value);
+            Edit nextPlayback=mode==playback.musicPlayback()?null:new Edit(playback,mode.label);
+            if(changes.size()-(previousScore==null?0:1)-(previousPlayback==null?0:1)
+                    +(nextScore==null?0:1)+(nextPlayback==null?0:1)>MAX_LINES)
+                throw new IOException("Exporta este borrador antes de añadir más diálogos.");
+            remember(List.of(new Change(score,previousScore),new Change(playback,previousPlayback)));
+            put(score,nextScore);put(playback,nextPlayback);
+        }
+
         public List<Line> menuFields(Line line){
             if(!lines.contains(line)||line.choice==null)return List.of();
             return lines.stream().filter(field->field.choice==line.choice).toList();

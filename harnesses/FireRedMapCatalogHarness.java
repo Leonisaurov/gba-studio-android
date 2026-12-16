@@ -91,6 +91,16 @@ public final class FireRedMapCatalogHarness {
     private static void mapScriptCallers(File file)throws IOException{
         var b=scriptFixture().putInt(ONE+8,pointer(0x730)).putInt(TWO+8,pointer(0x730));
         b.put(0x730,(byte)1).putInt(0x731,pointer(0x705)).put(0x735,(byte)0);
+        // Both peers share event header storage; exclude the selected map even if its own event matches.
+        b.putInt(ONE+4,pointer(0x460)).putInt(TWO+4,pointer(0x460));
+        b.put(0x460,(byte)2).put(0x462,(byte)1).put(0x463,(byte)2);
+        b.putInt(0x464,pointer(0x480)).putInt(0x46c,pointer(0x4b0)).putInt(0x470,pointer(0x4c0));
+        b.putInt(0x390,pointer(0x705)); // Selected normal object, excluded from other maps.
+        b.putInt(0x490,pointer(0x705)); // Peer normal object.
+        b.put(0x49a,(byte)255).putInt(0x4a8,pointer(0x705)); // Clone union arm, not a pointer field.
+        b.putInt(0x4bc,pointer(0x705)); // Coordinate trigger.
+        b.put(0x4c5,(byte)7).putInt(0x4c8,pointer(0x705)); // Hidden-item data numerically matches, not an address.
+        b.put(0x4d1,(byte)4).putInt(0x4d4,pointer(0x705)); // Known background script.
         var maps=read(file,b);
         try(var rom=new RandomAccessFile(file,"r")){
             var refs=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
@@ -99,6 +109,13 @@ public final class FireRedMapCatalogHarness {
                     &&refs.maps().get(0).map()==maps.get(1)&&refs.maps().get(1).map()==maps.get(2)
                     &&refs.maps().get(0).destination().references().get(0).recordAddress()==pointer(0x730),
                     "peer maps share a validated target without counting selected or assuming same root");
+            check(refs.eventMaps().size()==2&&refs.eventMaps().get(0).map()==maps.get(1)
+                    &&refs.eventMaps().get(1).map()==maps.get(2)
+                    &&refs.eventMaps().get(0).references().equals(List.of(
+                        new FireRedMapCatalog.EventScriptReference("Objetos",0,pointer(0x480),pointer(0x490)),
+                        new FireRedMapCatalog.EventScriptReference("Disparadores",0,pointer(0x4b0),pointer(0x4bc)),
+                        new FireRedMapCatalog.EventScriptReference("Eventos de fondo",1,pointer(0x4cc),pointer(0x4d4)))),
+                    "event arm validation and exact stored field addresses; shared header still lists both maps");
             try{FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
                     new int[]{2,1},pointer(0x706));throw new AssertionError("unconfirmed destination");}
             catch(IOException expected){}
@@ -107,11 +124,19 @@ public final class FireRedMapCatalogHarness {
         try(var rom=new RandomAccessFile(file,"r")){
             var refs=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
                     new int[]{2,1},pointer(0x705));
-            check(refs.maps().isEmpty()&&refs.unreadableDirectories()==1,
+            check(refs.maps().isEmpty()&&refs.eventMaps().size()==2&&refs.unreadableDirectories()==1,
                     "malformed shared directory skipped and counted once");
+        }
+        maps=read(file,b.putInt(TWO+8,0));
+        try(var rom=new RandomAccessFile(file,"r")){
+            var refs=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
+                    new int[]{2,1},pointer(0x705));
+            check(refs.maps().isEmpty()&&refs.eventMaps().size()==2&&refs.unreadableDirectories()==1,
+                    "event references remain visible even when a map has no script directory");
         }
         check(java.util.Arrays.equals(b.array(),Files.readAllBytes(file.toPath())),"read only");
         System.out.println("STUDIO_SCRIPT_CALLERS_CROSS_MAP_SHARED_BAD_ROOT_OK");
+        System.out.println("STUDIO_SCRIPT_CALLERS_EVENT_ARMS_EXACT_FIELD_AND_DIRECTORY_INDEPENDENCE_OK");
     }
 
     private static void mapScriptDirectories(File path) throws IOException {
