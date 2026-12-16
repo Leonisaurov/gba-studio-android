@@ -917,6 +917,14 @@ public final class StudioRomDialogueHarness {
         draft.add(draft.plan(line,"DOWN"));
         draft.add(draft.plan(operand,"10"));
         var both=draft.snapshot();
+        require(draft.restoreEvent(line)&&draft.count()==0
+                &&draft.text(line).equals("A")&&draft.text(operand).equals("8"),
+                "restoring the event removes both header and script edits");
+        refuse(draft::snapshot,"restored draft contains no BPS edits");
+        require(!draft.restoreEvent(line),"restoring a clean event is a no-op");
+        draft.undo();
+        require(draft.count()==2&&draft.text(line).equals("DOWN")&&draft.text(operand).equals("10"),
+                "one undo restores both edits");
         draft.undo();
         require(draft.text(line).equals("DOWN")&&draft.text(operand).equals("8"),"undo preserves new button");
         var patch=work.resolve("script-button.bps");

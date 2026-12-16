@@ -1190,6 +1190,18 @@ public final class StudioRomDialogue {
             if(!lines.contains(line))throw new IOException("Diálogo de otra ROM.");
             set(line,null);
         }
+        /** Restore all edited fields of the selected event as one undo step. */
+        public boolean restoreEvent(Line row)throws IOException{
+            if(row==null||!lines.contains(row))throw new IOException("Evento de otra ROM.");
+            var prior=new ArrayList<Change>();
+            for(var edit:changes.values())
+                if(edit.line.scene==row.scene&&edit.line.event==row.event)
+                    prior.add(new Change(edit.line,edit));
+            if(prior.isEmpty())return false;
+            remember(prior);
+            for(var change:prior)put(change.line,null);
+            return true;
+        }
         private void set(Line line,Edit next)throws IOException{
             Edit old=changes.get(line);
             if(old==next||old!=null&&next!=null&&old.replacement.equals(next.replacement)

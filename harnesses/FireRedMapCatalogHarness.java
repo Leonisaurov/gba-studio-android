@@ -635,6 +635,46 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_METADATA_GRID_INTERSECTIONS_READ_ONLY_OK");
     }
 
+    private static void metadataEventOverlaps(File path)throws IOException{
+        var bytes=fixture().putInt(TWO+4,pointer(0x2e0))
+                .put(0x2e0,(byte)1).put(0x2e2,(byte)1)
+                .putInt(0x2e4,pointer(ZERO+24)).putInt(0x2ec,pointer(0x234));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(0));
+        var rows=nav.metadataEventOverlaps();
+        check(rows.size()==2,"separate header and layout aliases");
+        var header=rows.get(0); var layout=rows.get(1);
+        check(header.other==maps.get(2)&&!header.layout&&header.sourceMetadata
+                &&header.start==BASE+ZERO+24&&header.end==BASE+ZERO+28
+                &&header.firstRow==0&&header.lastRow==0&&header.label().contains("Objetos · Fila 0"),
+                "exact header-tail overlap with object row");
+        check(layout.other==maps.get(2)&&layout.layout&&layout.sourceMetadata
+                &&layout.start==BASE+0x234&&layout.end==BASE+0x23c
+                &&layout.label().contains("Disparadores · Fila 0 · 8 bytes desde 0x08000234"),
+                "exact layout-tail overlap with trigger row");
+        var peer=nav.inspectMetadataEventOverlap(layout);
+        var reverse=peer.metadataEventOverlaps().stream()
+                .filter(r->r.other==maps.get(0)&&!r.sourceMetadata).toList();
+        check(peer.current==maps.get(2)&&peer.back().current==maps.get(0)
+                &&reverse.size()==2&&reverse.get(0).start==header.start&&reverse.get(1).end==layout.end,
+                "reciprocal rows preserve bounds and history");
+        try{peer.inspectMetadataEventOverlap(layout);throw new AssertionError("stale row");}
+        catch(IllegalArgumentException expected){}
+        try{rows.clear();throw new AssertionError("mutable rows");}catch(UnsupportedOperationException expected){}
+        var foreign=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),foreign.get(2)),maps.get(0))
+                .metadataEventOverlaps().isEmpty(),"identical bytes in another catalog are not shared storage");
+        bytes.putInt(0x2e4,pointer(ZERO+28)).putInt(0x2ec,pointer(0x23c));
+        var adjacent=read(path,bytes);
+        check(RomMapNavigation.start(adjacent,adjacent.get(0)).metadataEventOverlaps().isEmpty(),"adjacent spans");
+        bytes=fixture().putInt(0x304,pointer(ZERO+24));
+        var own=read(path,bytes); var ownNav=RomMapNavigation.start(own,own.get(0));
+        var ownRows=ownNav.metadataEventOverlaps();
+        check(ownRows.size()==1&&ownNav.inspectMetadataEventOverlap(ownRows.get(0))==ownNav,"self once, no navigation");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        System.out.println("STUDIO_MAP_METADATA_EVENT_INTERSECTIONS_READ_ONLY_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -1537,6 +1577,7 @@ public final class FireRedMapCatalogHarness {
             connectionEventOverlaps(p);
             connectionGridOverlaps(p);
             mapMetadataOverlaps(p);
+            metadataEventOverlaps(p);
             navigation(p);
             incomingConnections(p);
             connectionReferences(p);

@@ -1033,6 +1033,62 @@ public final class RomMapNavigation {
         return moveTo(row.other, null);
     }
 
+    /** Exact intersection of a fixed map record and a validated event row table. */
+    public static final class MetadataEventOverlap {
+        public final FireRedMapCatalog.Entry other;
+        public final boolean layout, sourceMetadata;
+        public final long start, end;
+        public final int firstRow, lastRow;
+        private final String eventLabel;
+        private final Object origin;
+
+        private MetadataEventOverlap(FireRedMapCatalog.Entry other, boolean layout,
+                                     boolean sourceMetadata, FireRedMapCatalog.EventSpan event,
+                                     long start, long end, Object origin) {
+            this.other = other; this.layout = layout; this.sourceMetadata = sourceMetadata;
+            this.start = start; this.end = end; this.origin = origin;
+            firstRow = (int)((start - event.start) / event.stride);
+            lastRow = (int)((end - 1 - event.start) / event.stride);
+            eventLabel = event.label(start, end);
+        }
+
+        public String label() {
+            String metadata = layout ? "Disposición" : "Cabecera de mapa";
+            return other.label() + "\n" + (sourceMetadata ? metadata + " · " + eventLabel : eventLabel + " · " + metadata)
+                    + String.format(java.util.Locale.ROOT, " · %d bytes desde 0x%08X", end - start, start);
+        }
+    }
+
+    private void metadataEventRows(List<MetadataEventOverlap> rows, FireRedMapCatalog.Entry other,
+                                   FireRedMapCatalog.Entry metadata, FireRedMapCatalog.Entry events,
+                                   boolean sourceMetadata) {
+        for (boolean layout : new boolean[]{false, true}) {
+            long from = layout ? metadata.layoutRecord : metadata.mapHeaderAddress();
+            for (var event : events.eventSpans) {
+                long lo = Math.max(from, event.start), hi = Math.min(from + 28L, event.end);
+                if (lo < hi) rows.add(new MetadataEventOverlap(other, layout, sourceMetadata, event, lo, hi, stamp));
+            }
+        }
+    }
+
+    public List<MetadataEventOverlap> metadataEventOverlaps() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var rows = new ArrayList<MetadataEventOverlap>();
+        for (var other : maps) {
+            if (other.catalogIdentity != current.catalogIdentity) continue;
+            metadataEventRows(rows, other, current, other, true);
+            if (other != current) metadataEventRows(rows, other, other, current, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectMetadataEventOverlap(MetadataEventOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.other.group, row.other.map)) != row.other)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return row.other == current ? this : moveTo(row.other, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {

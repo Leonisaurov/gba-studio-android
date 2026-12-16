@@ -259,3 +259,7 @@ validado apunta a la misma dirección de directorio. Al elegir uno, se
 vuelve a validar la ROM y se abre su ficha de scripts en modo de solo
 lectura. Compartir dirección no implica rutas de juego compartidas ni
 permite editar esos datos.
+
+El inspector también cruza las cabeceras de mapa y las disposiciones con tablas
+de eventos validadas. Muestra la dirección y longitud exacta del solapamiento
+y los números de fila afectados, sin interpretar scripts ni editar la ROM.

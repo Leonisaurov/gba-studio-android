@@ -938,7 +938,8 @@ public final class EditorActivity extends Activity {
         if(!terrainCurrent(terrain))return;
         var rows=source.editorRows();
         String[] labels=rows.stream().map(draft::editorLabel).toArray(String[]::new);
-        var panel=new AlertDialog.Builder(this).setTitle("Eventos de Studio · "+draft.count()+" cambios")
+        var panel=new AlertDialog.Builder(this).setTitle("Eventos de Studio · "+draft.count()+" cambios"+
+                        (draft.count()>0?"\nMantén pulsado un evento para restaurarlo.":""))
                 .setItems(labels,(d,i)->editStudioDialogue(terrain,source,draft,rows.get(i)))
                 .setNegativeButton("Cerrar",null)
                 .setNeutralButton("Deshacer",(d,n)->{draft.undo();showStudioDialogues(terrain,source,draft);})
@@ -949,6 +950,23 @@ public final class EditorActivity extends Activity {
         panel.show();
         panel.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(draft.canUndo());
         panel.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.count()>0);
+        panel.getListView().setOnItemLongClickListener((parent,view,position,id)->{
+            if(!terrainCurrent(terrain)||draft!=dialogueDraft)return true;
+            var row=rows.get(position);
+            new AlertDialog.Builder(this).setTitle("Restaurar este evento")
+                    .setMessage("Se quitarán todos los cambios de este evento del borrador. Puedes deshacerlo.")
+                    .setNegativeButton("Cancelar",null)
+                    .setPositiveButton("Restaurar",(confirm,which)->{
+                        if(!terrainCurrent(terrain)||!panel.isShowing()||draft!=dialogueDraft)return;
+                        try{
+                            if(draft.restoreEvent(row)){
+                                panel.dismiss();
+                                showStudioDialogues(terrain,source,draft);
+                            }
+                        }catch(IOException denied){status.setText(denied.getMessage());}
+                    }).show();
+            return true;
+        });
     }
     private void chooseStudioDialogueButton(StudioRomTerrain terrain,StudioRomDialogue source,
             StudioRomDialogue.Draft draft,StudioRomDialogue.Line line){
@@ -1760,6 +1778,22 @@ public final class EditorActivity extends Activity {
                                 .setItems(labels,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     var next=navigation.inspectMapMetadataOverlap(mapMetadata.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
+                    var metadataEvents=navigation.metadataEventOverlaps();
+                    if(!metadataEvents.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Cabeceras de mapa o disposición y eventos solapados ("+metadataEvents.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=metadataEvents.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectMetadataEventOverlap(metadataEvents.get(i));
                                     if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });
