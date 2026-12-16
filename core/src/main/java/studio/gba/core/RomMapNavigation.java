@@ -671,6 +671,62 @@ public final class RomMapNavigation {
         return moveTo(peer.map, null);
     }
 
+    /** Intersection of validated connection and event record bytes; no travel or script inference. */
+    public static final class ConnectionEventOverlap {
+        public final FireRedMapCatalog.Entry other;
+        public final boolean sourceConnections;
+        public final long start, end;
+        public final int firstConnection, lastConnection;
+        private final String events;
+        private final Object origin;
+
+        private ConnectionEventOverlap(FireRedMapCatalog.Entry other, boolean sourceConnections,
+                                       long connectionStart, FireRedMapCatalog.EventSpan event,
+                                       long start, long end, Object origin) {
+            this.other = other; this.sourceConnections = sourceConnections;
+            this.start = start; this.end = end; this.origin = origin;
+            firstConnection = (int)((start - connectionStart) / 12) + 1;
+            lastConnection = (int)((end - 1 - connectionStart) / 12) + 1;
+            events = event.label(start, end);
+        }
+
+        public String label() {
+            String links = "Conexión #" + firstConnection;
+            if (lastConnection != firstConnection) links += "–" + lastConnection;
+            return other.label() + "\n" + (sourceConnections ? links + " · " + events : events + " · " + links)
+                    + " · " + (end - start) + " bytes";
+        }
+    }
+
+    private void connectionEventRows(List<ConnectionEventOverlap> rows, FireRedMapCatalog.Entry other,
+                                     FireRedMapCatalog.Entry connections, FireRedMapCatalog.Entry events,
+                                     boolean sourceConnections) {
+        if (connections.connectionRows == 0) return;
+        long from = connections.connectionRows, end = from + 12L * connections.links.size();
+        for (var event : events.eventSpans) {
+            long lo = Math.max(from, event.start), hi = Math.min(end, event.end);
+            if (lo < hi) rows.add(new ConnectionEventOverlap(other, sourceConnections, from, event, lo, hi, stamp));
+        }
+    }
+
+    public List<ConnectionEventOverlap> connectionEventOverlaps() {
+        var rows = new ArrayList<ConnectionEventOverlap>();
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        for (var other : maps) {
+            if (other.catalogIdentity != current.catalogIdentity) continue;
+            connectionEventRows(rows, other, current, other, true);
+            if (other != current) connectionEventRows(rows, other, other, current, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectConnectionEventOverlap(ConnectionEventOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.other.group, row.other.map)) != row.other)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return row.other == current ? this : moveTo(row.other, null);
+    }
+
     public List<Connection> connections() {
         List<Connection> results = new ArrayList<>();
         for (var edge : current.links) {

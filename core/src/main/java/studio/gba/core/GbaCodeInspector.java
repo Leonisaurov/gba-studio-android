@@ -86,6 +86,58 @@ public final class GbaCodeInspector {
         }
     }
 
+    /** One linear row and, where supported, its statically addressed literal word. */
+    public static final class PreviewRow {
+        public final Row instruction;
+        public final Integer literalAddress, literalWord;
+
+        private PreviewRow(Row instruction, Integer literalAddress, Integer literalWord) {
+            this.instruction = instruction;
+            this.literalAddress = literalAddress;
+            this.literalWord = literalWord;
+        }
+    }
+
+    /** Read only the preview window and aligned, in-file literal words. Nothing is executed. */
+    public static List<PreviewRow> previewWithLiterals(File rom, int pc, Mode mode, int maxRows)
+            throws IOException {
+        if (rom == null) throw new IllegalArgumentException("ROM is required");
+        try (RandomAccessFile file = new RandomAccessFile(rom, "r")) {
+            int length = (int) Math.min(file.length(), ROM_WINDOW_BYTES);
+            int start = checkStart(pc, mode, maxRows, length);
+            byte[] window = new byte[Math.min(maxRows * 4, length - start)];
+            file.seek(start);
+            file.readFully(window);
+            List<PreviewRow> out = new ArrayList<>();
+            for (Row row : decodeWindow(window, 0, pc, mode, maxRows, length, window.length)) {
+                Integer address = literalAddress(row, mode);
+                Integer word = null;
+                if (address != null && (address & 3) == 0 &&
+                        address >= ROM_BASE && address <= ROM_BASE + length - 4) {
+                    file.seek(address - ROM_BASE);
+                    word = Integer.reverseBytes(file.readInt());
+                }
+                out.add(new PreviewRow(row, address, word));
+            }
+            return Collections.unmodifiableList(out);
+        }
+    }
+
+    private static Integer literalAddress(Row row, Mode mode) {
+        if (row.kind != Kind.INSTRUCTION) return null;
+        int w = row.raw;
+        if (mode == Mode.THUMB && row.width == 2 && (w & 0xf800) == 0x4800) {
+            return ((row.address + 4) & ~3) + ((w & 255) << 2);
+        }
+        // ARM: immediate unsigned word, pre-indexed without writeback, Rn=PC, Rd!=PC.
+        if (mode == Mode.ARM && (w & 0x0f7f0000) == 0x051f0000 &&
+                (w & 0xf000) != 0xf000) {
+            int offset = w & 0xfff;
+            return row.address + 8 + ((w & 0x00800000) != 0 ? offset : -offset);
+        }
+        return null;
+    }
+
     /** Exports a selected linear window as exact GNU assembler data, not recovered source. */
     public static void exportAssembly(File rom, int pc, Mode mode, int maxRows, OutputStream target)
             throws IOException {

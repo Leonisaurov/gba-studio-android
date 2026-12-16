@@ -1223,7 +1223,9 @@ public final class EditorActivity extends Activity {
         if(line.buttonBinding()){chooseStudioDialogueButton(terrain,source,draft,line);return;}
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
-        if(line.musicLimit>0)
+        if(line.sampleWaveform())
+            body.addView(text("32 muestras hexadecimales de 4 bits (0–9, A–F), en orden de reproducción. Se conservan la frecuencia, la duración y el activador.",14));
+        else if(line.musicLimit>0)
             body.addView(text("Ejemplo: 120|C4:1,R:1,G4:2. R es silencio. Hasta "+line.musicLimit+" notas; el canal y la repetición no cambian.",14));
         else if(line.scriptOperand!=null&&line.scriptOperand.absolutePosition())
             body.addView(text(line.scriptOperand.label()+" · Escribe X, Y en píxeles: X 0–"+line.movement.maxX()
@@ -1260,13 +1262,13 @@ public final class EditorActivity extends Activity {
         else body.addView(text("Hasta "+draft.limit(line)+" letras, números o espacios. El juego los muestra en mayúsculas y sin acentos.",14));
         EditText input=new EditText(this);
         input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(
-                line.scriptItemName()?Math.max(1,draft.limit(line)):200)});
+                line.sampleWaveform()?32:line.scriptItemName()?Math.max(1,draft.limit(line)):200)});
         if(line.scriptOperand!=null&&line.scriptOperand.item()!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         else if(line.signedNumber())input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         else if(line.tone!=null||line.item!=null)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         boolean absolutePosition=line.scriptOperand!=null&&line.scriptOperand.absolutePosition();
-        input.setText(draft.text(line));input.setContentDescription(line.scriptItemName()?"Objeto que se entrega":line.musicLimit>0?"Secuencia musical":line.movement!=null?(absolutePosition?"Posición X, Y":"Desplazamiento X, Y"):line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.scriptOperand!=null&&line.scriptOperand.item()!=null?"Cantidad de "+draft.scriptGrantItem(line):line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
-        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.scriptItemName()?"Objeto que se entrega":line.musicLimit>0?"Editar secuencia musical":line.movement!=null?(absolutePosition?(line.scriptOperand.spawnPosition()?"Posición de la copia":"Posición del objeto"):"Desplazamiento del objeto"):line.tone!=null?line.tone.label:line.scriptOperand!=null?"Operando de script":line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
+        input.setText(draft.text(line));input.setContentDescription(line.sampleWaveform()?"Forma de onda PCM":line.scriptItemName()?"Objeto que se entrega":line.musicLimit>0?"Secuencia musical":line.movement!=null?(absolutePosition?"Posición X, Y":"Desplazamiento X, Y"):line.classicBattle?"Vida rival, ataque propio y ataque rival":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.scriptOperand!=null&&line.scriptOperand.item()!=null?"Cantidad de "+draft.scriptGrantItem(line):line.numeric()?"Nuevo valor numérico":"Nuevo texto del diálogo");body.addView(input);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(line.sampleWaveform()?"Editar forma de onda PCM":line.scriptItemName()?"Objeto que se entrega":line.musicLimit>0?"Editar secuencia musical":line.movement!=null?(absolutePosition?(line.scriptOperand.spawnPosition()?"Posición de la copia":"Posición del objeto"):"Desplazamiento del objeto"):line.tone!=null?line.tone.label:line.scriptOperand!=null?"Operando de script":line.classicBattle?"Valores del combate":line.itemEffect?"Efecto de "+line.item:line.item!=null?"Cantidad de "+line.item:line.variableAction!=null?line.variableAction:line.conditionOperator!=null?"Editar condición":"Editar diálogo").setView(body)
                 .setNegativeButton("Volver",(d,n)->showStudioDialogues(terrain,source,draft))
                 .setPositiveButton("Vista previa",null).create();
         editor.setOnCancelListener(d->showStudioDialogues(terrain,source,draft));
@@ -1280,7 +1282,7 @@ public final class EditorActivity extends Activity {
             if(!terrainCurrent(terrain)||!editor.isShowing())return;
             try{
                 StudioRomDialogue.Edit edit=draft.plan(line,input.getText().toString());
-                new AlertDialog.Builder(this).setTitle(line.musicLimit>0?"Secuencia propuesta":line.movement!=null?(absolutePosition?"Posición propuesta":"Desplazamiento propuesto"):(line.numeric()||line.classicBattle)?"Valor propuesto":"Así se verá el texto")
+                new AlertDialog.Builder(this).setTitle(line.sampleWaveform()?"Forma de onda propuesta":line.musicLimit>0?"Secuencia propuesta":line.movement!=null?(absolutePosition?"Posición propuesta":"Desplazamiento propuesto"):(line.numeric()||line.classicBattle)?"Valor propuesto":"Así se verá el texto")
                         .setMessage(line.movement!=null?edit.replacement+" px":line.tone!=null?edit.replacement+" "+line.tone.unit:line.itemEffect?line.item+" · cambio de variable: "+edit.replacement:line.item!=null?line.item+" × "+edit.replacement:line.variableAction!=null?line.variableAction+": "+edit.replacement
                                 :line.conditionOperator==null?edit.replacement:"Variable "+line.conditionOperator+" "+edit.replacement)
                         .setNegativeButton("Volver",null)
@@ -1947,6 +1949,22 @@ public final class EditorActivity extends Activity {
                         });
                         body.addView(travel);
                     }
+                    var connectionEvents=navigation.connectionEventOverlaps();
+                    if(!connectionEvents.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Conexiones y eventos solapados ("+connectionEvents.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=connectionEvents.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectConnectionEventOverlap(connectionEvents.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
                     if(!connectionListPeers.isEmpty()){
                         Button lists=new Button(this);
                         lists.setText("Listas de conexión compartidas ("+connectionListPeers.size()+")");
@@ -2413,15 +2431,25 @@ public final class EditorActivity extends Activity {
                 String output;
                 try{
                     StringBuilder rows=new StringBuilder();
-                    for(GbaCodeInspector.Row line:GbaCodeInspector.inspect(base,pc,selected,24)){
-                        rows.append(String.format(Locale.ROOT,"%08X  %s %s",line.address,line.mnemonic,line.operands));
+                    for(GbaCodeInspector.PreviewRow entry:GbaCodeInspector.previewWithLiterals(base,pc,selected,24)){
+                        GbaCodeInspector.Row line=entry.instruction;
+                        rows.append(String.format(Locale.ROOT,"%08X  ",line.address));
+                        if(line.mnemonic.isEmpty()){
+                            rows.append(String.format(Locale.ROOT,"0x%0"+(line.width*2)+"X  [%s]",line.raw,
+                                    line.kind==GbaCodeInspector.Kind.TRUNCATED?"truncado":"sin decodificar"));
+                        }else rows.append(line.mnemonic).append(' ').append(line.operands);
                         if(line.targetAddress!=null&&!line.targetInRom)rows.append("  [fuera de ROM]");
+                        if(entry.literalAddress!=null){
+                            rows.append(String.format(Locale.ROOT,"%n          dato @%08X",entry.literalAddress));
+                            if(entry.literalWord!=null) rows.append(String.format(Locale.ROOT," = %08X",entry.literalWord));
+                            else rows.append(" [no leído]");
+                        }
                         rows.append((char)10);
                     }
                     output=rows.toString();
                 } catch(IOException|IllegalArgumentException problem){output=error("No se leyó esa dirección",problem);}
                 final String result=output;
-                runOnUiThread(()->{if(!closed&&dialog.isShowing()){listing.setText(result);go.setEnabled(true);}});
+                runOnUiThread(()->{if(!closed&&original==base&&dialog.isShowing()){listing.setText(result);scroll.scrollTo(0,0);go.setEnabled(true);}});
             });
         };
         dialog.setOnShowListener(unused->{

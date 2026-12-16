@@ -1040,11 +1040,38 @@ public final class StudioRomDialogueHarness {
             Files.write(base,bad);
             var limited=StudioRomTerrain.open(base.toFile()).inspectDialogues().lines();
             require(limited.stream().noneMatch(line->line.event==0&&
-                            (line.buttonBinding()||line.tone!=null&&line.tone.sample()))
+                            (line.buttonBinding()||line.sampleWaveform()||line.tone!=null&&line.tone.sample()))
                     &&limited.stream().anyMatch(line->line.event==1&&line.tone!=null&&line.tone.sample()),
                     "bad button, condition payload or padding is not edited");
         }
         Files.write(base,original);
+        var shapes=source.editorRows().stream().filter(StudioRomDialogue.Line::sampleWaveform).toList();
+        require(shapes.size()==2&&shapes.stream().allMatch(l->l.original.equals(wave)),
+                "both PCM layouts recover samples in exporter order");
+        var shapeDraft=source.draft();
+        for(String bad:new String[]{null,"a".repeat(31),"a".repeat(33),"g".repeat(32),
+                "０".repeat(32),wave.toLowerCase(java.util.Locale.ROOT)})
+            refuse(()->shapeDraft.plan(shapes.get(0),bad),"invalid or unchanged waveform");
+        String first="1a".repeat(16),second="c3".repeat(16);
+        shapeDraft.add(shapeDraft.plan(shapes.get(0),first));
+        shapeDraft.add(shapeDraft.plan(shapes.get(1),second));
+        shapeDraft.undo();
+        require(shapeDraft.text(shapes.get(1)).equals(wave)&&shapeDraft.text(shapes.get(0)).equals(first.toUpperCase(java.util.Locale.ROOT)),
+                "waveform undo does not change another event");
+        shapeDraft.add(shapeDraft.plan(shapes.get(1),second));
+        shapeDraft.snapshot().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),output.toFile());
+        expected=original.clone();
+        int gatedWave=at+22, unconditionalWave=at+GbaRomExporter.EVENT_DATA_SIZE+16;
+        Arrays.fill(expected,gatedWave,gatedWave+16,(byte)0xA1);
+        Arrays.fill(expected,unconditionalWave,unconditionalWave+16,(byte)0x3C);
+        require(Arrays.equals(expected,Files.readAllBytes(output))&&Arrays.equals(original,Files.readAllBytes(base)),
+                "only the two 16-byte waveform spans change");
+        var replayShapes=StudioRomTerrain.open(output.toFile()).inspectDialogues().editorRows().stream()
+                .filter(StudioRomDialogue.Line::sampleWaveform).toList();
+        require(replayShapes.size()==2&&replayShapes.get(0).original.equals("1A".repeat(16))
+                &&replayShapes.get(1).original.equals("C3".repeat(16)),"patched waveforms round-trip in Studio sample order");
+        System.out.println("STUDIO_AUTHORED_SAMPLE_WAVEFORM_EXACT_BPS_GUARDS_OK");
         var remap=source.draft();
         refuse(()->remap.plan(binding,"B"),"must not displace second PCM event");
         refuse(()->remap.plan(binding,"A"),"same button is not an edit");

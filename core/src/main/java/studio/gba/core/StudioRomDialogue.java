@@ -20,7 +20,8 @@ public final class StudioRomDialogue {
     private StudioRomDialogue(StudioRomTerrain terrain,File base,CompiledBpsExport.Reference ref,List<Line> lines){
         this.terrain=terrain;this.base=base;reference=ref;this.lines=List.copyOf(lines);
     }
-    private static final int MUSIC_PLAYBACK=-1;
+    private static final int MUSIC_PLAYBACK=-1, SAMPLE_WAVEFORM=-2;
+    private static final String HEX_NIBBLES="0123456789ABCDEF";
 
     public enum MusicPlayback {
         TRACK_ONE_ONCE("Canal 1 · una vez",0), TRACK_ONE_LOOP("Canal 1 · repetir",1),
@@ -189,6 +190,7 @@ public final class StudioRomDialogue {
         public MusicPlayback musicPlayback(){
             return field==MUSIC_PLAYBACK?MusicPlayback.fromLabel(original):null;
         }
+        public boolean sampleWaveform(){return field==SAMPLE_WAVEFORM;}
         public boolean movementTarget(){return !moveObjects.isEmpty();}
         public boolean scriptMoveTarget(){return movementTarget()&&scriptOperand!=null
                 &&(scriptOperand.relativeMovement()||scriptOperand.absolutePosition());}
@@ -201,7 +203,7 @@ public final class StudioRomDialogue {
         public boolean choicePrompt(){return choice!=null&&field==0;}
         public int optionNumber(){return choice!=null?field:0;}
         public String label(){return "Escena "+(scene+1)+" · Evento "+(event+1)+" · "+trigger
-                +(scriptOperand!=null?" · "+scriptOperand.label():classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:musicPlayback()!=null?" · Reproducción musical":musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
+                +(scriptOperand!=null?" · "+scriptOperand.label():classicBattle?" · Valores del combate":flagMode!=null?" · Bandera del evento":item!=null?(itemEffect?" · Efecto al usar ":" · Entregar ")+item:sampleWaveform()?" · Forma de onda PCM":musicPlayback()!=null?" · Reproducción musical":musicLimit>0?" · Secuencia musical":sceneJump()?" · Destino de escena":movementTarget()?" · Objeto del movimiento":movement!=null?" · Desplazamiento del objeto":tone!=null?" · "+tone.label+" ("+tone.unit+")":variableAction!=null?" · "+variableAction:buttonBinding()?" · Botón del evento":conditionOperator!=null?" · Condición: variable "+conditionOperator:choicePrompt()?" · Encabezado de opciones":field>0?" · Opción "+field:"")+"\n"+original;}
     }
 
     private record ScriptNames(int start,int end) {}
@@ -633,11 +635,18 @@ public final class StudioRomDialogue {
                             &&hz>=ToneField.SAMPLE_FREQUENCY.min&&GbaRomExporter.toneRegister(hz)==reg
                             &&duration>=ToneField.SAMPLE_DURATION.min&&duration<=ToneField.SAMPLE_DURATION.max
                             &&(unconditional?key==EMPTY_KEY:key!=0&&key!=EMPTY_KEY&&u32(rom,parameters)==EMPTY_KEY)
-                            &&allZero(rom,wave+16,tail)){
+                            &&wave+16<=tail&&allZero(rom,wave+16,tail)){
                         bindings.add(new Line(s,e,at+8,Integer.toString(hz),triggers[trigger],
                                 4,null,0,null,-1,null,ToneField.SAMPLE_FREQUENCY));
                         bindings.add(new Line(s,e,at+10,Integer.toString(duration),triggers[trigger],
                                 2,null,0,null,-1,null,ToneField.SAMPLE_DURATION));
+                        var samples=new StringBuilder(32);
+                        for(int i=0;i<16;i++){
+                            int packed=rom[wave+i]&255;
+                            samples.append(HEX_NIBBLES.charAt(packed&15)).append(HEX_NIBBLES.charAt(packed>>>4));
+                        }
+                        bindings.add(new Line(s,e,wave,samples.toString(),triggers[trigger],
+                                32,null,SAMPLE_WAVEFORM,null,-1,null,null));
                         addButtonBinding(bindings,rom,scene,count,s,e,at,trigger,"Tocar muestra PCM");
                     }
                     continue;
@@ -808,6 +817,13 @@ public final class StudioRomDialogue {
     }
 
     private Edit plan(Line line,String entered,int limit)throws IOException{
+        if(line.sampleWaveform()){
+            if(entered==null||entered.length()!=32||!entered.matches("[0-9A-Fa-f]{32}"))
+                throw new IOException("Escribe exactamente 32 muestras hexadecimales (0–9, A–F).");
+            String wave=entered.toUpperCase(java.util.Locale.ROOT);
+            if(wave.equals(line.original))throw new IOException("La forma de onda no cambió.");
+            return new Edit(line,wave);
+        }
         if(line.musicPlayback()!=null){
             var mode=MusicPlayback.fromLabel(entered);
             if(mode==null||mode==line.musicPlayback())
@@ -1309,6 +1325,14 @@ public final class StudioRomDialogue {
                     rom[at]=(byte)(target<32?GameScriptCompiler.Op.JUMP_IF.id:WIDE_SCRIPT_COMPARISONS.get(selector).id);
                     rom[at+1]=(byte)(target<32?(target<<3)|selector:target);
                 }else rom[line.start]=(byte)target;
+                return;
+            }
+            if(line.sampleWaveform()){
+                for(int i=0;i<16;i++){
+                    int low=HEX_NIBBLES.indexOf(replacement.charAt(i*2));
+                    int high=HEX_NIBBLES.indexOf(replacement.charAt(i*2+1));
+                    rom[line.start+i]=(byte)(low|(high<<4));
+                }
                 return;
             }
             if(line.musicPlayback()!=null){

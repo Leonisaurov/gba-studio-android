@@ -205,3 +205,9 @@ para verificar los bytes. Si falla alguna ventana, no se genera un parche
 parcial. Se conservan la ROM y todos los archivos ASM. Que una instrucción
 se pueda leer no prueba que sea válida para ese juego, ni que ese tramo se
 ejecute; el parche no es una traducción ni recupera el código fuente.
+
+La vista **Código de la ROM** muestra también la dirección y el valor de
+las cargas literales de palabra relativas a PC que reconoce en ARM y Thumb.
+Solo lee palabras alineadas, completas y dentro de la ROM. Un dato mostrado
+no se interpreta como puntero, instrucción ni código fuente. Esta anotación
+no modifica el formato de las ventanas ASM ni los permisos de edición.

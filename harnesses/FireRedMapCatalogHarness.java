@@ -330,6 +330,40 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_CONNECTION_LIST_SPANS_EXACT_PARTIAL_AND_SNAPSHOT_OK");
     }
 
+    private static void connectionEventOverlaps(File path)throws IOException{
+        var bytes=fixture();
+        bytes.putInt(LINKS,2).put(ROW+12,(byte)4);
+        bytes.putInt(0x304,pointer(ROW+4)); // One object row intersects both connection records.
+        bytes.putInt(ONE+4,pointer(0x2e0)).put(0x2e3,(byte)1).putInt(0x2f0,pointer(ROW+12));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(1));
+        var rows=nav.connectionEventOverlaps();
+        var cross=rows.get(0);
+        check(rows.size()==2 && cross.other==maps.get(0) && cross.sourceConnections
+                && cross.start==BASE+ROW+4 && cross.end==BASE+ROW+24
+                && cross.firstConnection==1 && cross.lastConnection==2
+                && cross.label().contains("Objetos"),"partial overlap across maps and two row boundaries");
+        var self=rows.get(1);
+        check(self.other==maps.get(1) && self.firstConnection==2 && self.lastConnection==2
+                && self.end-self.start==12 && nav.inspectConnectionEventOverlap(self)==nav,"self overlap shown once");
+        var peer=nav.inspectConnectionEventOverlap(cross);
+        var reciprocal=peer.connectionEventOverlaps();
+        check(peer.back().current==maps.get(1) && reciprocal.size()==1 && !reciprocal.get(0).sourceConnections
+                && reciprocal.get(0).start==cross.start && reciprocal.get(0).end==cross.end,"reciprocal read-only inspection");
+        try{peer.inspectConnectionEventOverlap(cross);throw new AssertionError("stale row");}
+        catch(IllegalArgumentException expected){}
+        try{rows.clear();throw new AssertionError("mutable rows");}catch(UnsupportedOperationException expected){}
+        var other=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),other.get(1)),maps.get(0))
+                .connectionEventOverlaps().isEmpty(),"foreign snapshot rejected despite identical bytes");
+        bytes.putInt(0x304,pointer(ROW+24)).put(0x2e3,(byte)0);
+        var adjacent=read(path,bytes);
+        check(RomMapNavigation.start(adjacent,adjacent.get(1)).connectionEventOverlaps().isEmpty(),
+                "touching ranges and zero rows do not overlap");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        System.out.println("STUDIO_CONNECTION_EVENT_INTERSECTIONS_READ_ONLY_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -1114,6 +1148,7 @@ public final class FireRedMapCatalogHarness {
             eventStorage(p);
             sharedHeaders(p);
             sharedConnectionLists(p);
+            connectionEventOverlaps(p);
             navigation(p);
             incomingConnections(p);
             connectionReferences(p);

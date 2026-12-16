@@ -181,10 +181,62 @@ public final class GbaCodeInspectorHarness {
         }
     }
 
+    private static void literal(GbaCodeInspector.PreviewRow row, Integer address, Integer value) {
+        expect(java.util.Objects.equals(row.literalAddress, address) &&
+               java.util.Objects.equals(row.literalWord, value), "unexpected literal at " +
+               Integer.toHexString(row.instruction.address));
+    }
+
+    private static void literalPreview() throws Exception {
+        byte[] b = new byte[75];
+        word(b, 0, 0xe59f0038); // ARM PC+8 + 56 = 64, outside the preview.
+        word(b, 4, 0x151f100c); // LDRNE R1, [PC, #-12] -> 0
+        word(b, 8, 0xe59f2034); // -> 68
+        word(b, 12, 0xe59f3034); // -> 72, only three bytes available
+        word(b, 16, 0xe59f4029); // -> 65, not an aligned literal
+        word(b, 20, 0xe51f5020); // -> outside the cart
+        word(b, 24, 0xe5bf6020); // preindexed writeback
+        word(b, 28, 0xe49f7010); // postindexed
+        word(b, 32, 0xe5df8018); // byte load
+        word(b, 36, 0xe79f9003); // register offset
+        word(b, 40, 0xe58fa010); // store
+        word(b, 44, 0xe59ff00c); // PC destination not inferred
+        half(b, 48, 0x4803); // Thumb PC+4 = 52; +12 -> 64
+        half(b, 50, 0x4903); // Thumb PC+4 aligns back to 52; +12 -> 64
+        half(b, 52, 0x4a04); // -> 72, truncated data
+        half(b, 54, 0x9803); // SP-relative (not PC)
+        half(b, 56, 0x4770); // BX LR, no inferred data or target
+        word(b, 64, 0x891234fe);
+        word(b, 68, 0); // zero is a read, not missing data
+        File file=File.createTempFile("gba-literal-preview", ".gba");
+        try {
+            Files.write(file.toPath(), b);
+            var arm = GbaCodeInspector.previewWithLiterals(file, BASE, Mode.ARM, 12);
+            literal(arm.get(0), BASE+64, 0x891234fe);
+            literal(arm.get(1), BASE, 0xe59f0038);
+            literal(arm.get(2), BASE+68, 0);
+            literal(arm.get(3), BASE+72, null);
+            literal(arm.get(4), BASE+65, null);
+            literal(arm.get(5), BASE-4, null);
+            for (int i=6;i<arm.size();i++) literal(arm.get(i), null, null);
+            var thumb = GbaCodeInspector.previewWithLiterals(file, BASE+48, Mode.THUMB, 5);
+            literal(thumb.get(0), BASE+64, 0x891234fe);
+            literal(thumb.get(1), BASE+64, 0x891234fe);
+            literal(thumb.get(2), BASE+72, null);
+            literal(thumb.get(3), null, null);
+            literal(thumb.get(4), null, null);
+            expect(arm.size()==12 && thumb.size()==5 && Arrays.equals(b,Files.readAllBytes(file.toPath())),
+                   "read-only annotated window changed geometry or bytes");
+        } finally {
+            Files.deleteIfExists(file.toPath());
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         arm();
         thumb();
         limitsAndFiles();
+        literalPreview();
         System.out.println("PASS GBA ARM/Thumb preview: " + checks + " syntax, branch, ownership, and window checks");
     }
 }
