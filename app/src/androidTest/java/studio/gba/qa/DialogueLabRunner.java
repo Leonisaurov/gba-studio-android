@@ -178,7 +178,7 @@ public final class DialogueLabRunner extends Instrumentation {
             }else if(waits<2 && active!=null && "android".contentEquals(value(active.getPackageName()))){
                 var wait=first(active,n->n.isVisibleToUser() && n.isEnabled()
                     && "android:id/aerr_wait".equals(n.getViewIdResourceName()));
-                if(wait!=null && focusedWindow().contains("Application Not Responding: com.android.systemui}")){
+                if(wait!=null && focusedWindow().matches("mCurrentFocus=Window\\{[0-9a-fA-F]+ u[0-9]+ Application Not Responding: com\\.android\\.systemui\\}")){
                     click(wait,"Wait for disposable guest SystemUI");
                     waits++;
                     Bundle status=new Bundle();
@@ -194,10 +194,25 @@ public final class DialogueLabRunner extends Instrumentation {
     }
 
     private String focusedWindow() throws Exception {
+        // UiAutomation does not interpret shell pipelines. Bound dumpsys by time
+        // and bytes, and accept only a complete, short focus line.
         try(var in=new ParcelFileDescriptor.AutoCloseInputStream(
-                ui.executeShellCommand("dumpsys -t 4 window | grep -m 1 mCurrentFocus"))){
-            return new String(in.readNBytes(512),StandardCharsets.UTF_8).trim();
+                ui.executeShellCommand("dumpsys -t 4 window"))){
+            return parseFocus(new String(in.readNBytes(256*1024),StandardCharsets.UTF_8));
         }
+    }
+
+    static String parseFocus(String dump){
+        for(int from=0;from<dump.length();){
+            int end=dump.indexOf('\n',from);
+            if(end<0)break; // A bounded capture may stop partway through a line.
+            if(end-from<=512){
+                String line=dump.substring(from,end).trim();
+                if(line.startsWith("mCurrentFocus="))return line;
+            }
+            from=end+1;
+        }
+        return "window focus unavailable";
     }
 
     private String foreground(){
