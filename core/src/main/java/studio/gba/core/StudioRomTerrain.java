@@ -297,6 +297,43 @@ public final class StudioRomTerrain {
         }
     }
 
+    /** Palette-index operations on one editable 8×8 tile, never on the atlas or surrounding maps. */
+    public enum AtlasFill {
+        PIXEL, CONNECTED, SAME_INDEX;
+
+        public int[] apply(int[] source,int pixel,int ink){
+            if(source==null||source.length!=64||pixel<0||pixel>=64||ink<0||ink>15)
+                throw new IllegalArgumentException("Píxel o índice fuera del tile.");
+            for(int index:source)if(index<0||index>15)
+                throw new IllegalArgumentException("Índice fuera de la paleta del tile.");
+            int[] result=source.clone();
+            int from=result[pixel];
+            if(from==ink)return result;
+            result[pixel]=ink;
+            if(this==SAME_INDEX){
+                for(int p=0;p<64;p++)if(result[p]==from)result[p]=ink;
+            }else if(this==CONNECTED){
+                int[] pending=new int[64];
+                pending[0]=pixel;
+                for(int read=0,written=1;read<written;read++){
+                    int p=pending[read];
+                    if((p&7)>0)written=fillNeighbor(result,p-1,from,ink,pending,written);
+                    if((p&7)<7)written=fillNeighbor(result,p+1,from,ink,pending,written);
+                    if(p>=8)written=fillNeighbor(result,p-8,from,ink,pending,written);
+                    if(p<56)written=fillNeighbor(result,p+8,from,ink,pending,written);
+                }
+            }
+            return result;
+        }
+
+        private static int fillNeighbor(int[] result,int pixel,int from,int ink,int[] pending,int written){
+            if(result[pixel]!=from)return written;
+            result[pixel]=ink;
+            pending[written]=pixel; // Mark on enqueue, so no pixel is admitted twice.
+            return written+1;
+        }
+    }
+
     public enum Mirror { HORIZONTAL, VERTICAL }
 
     public final class Draft {

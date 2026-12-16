@@ -12,6 +12,7 @@ public final class StudioRomTerrainHarness {
     private static final int DATA=GbaRomExporter.GAME_DATA_OFFSET;
     public static void main(String[] args)throws Exception{
         boolean swapOnly=args.length==2&&args[1].equals("swap");
+        boolean fillOnly=args.length==2&&args[1].equals("fill");
         boolean mirrorOnly=args.length==2&&args[1].equals("mirror");
         GameProject project=GameProject.blank("Terreno propio");
         GameScene a=project.getStartScene(), b=new GameScene("second","Destino","#123456");
@@ -20,7 +21,7 @@ public final class StudioRomTerrainHarness {
         grass.setSolid(false);road.setSolid(false);rock.setSolid(true);
         grass.setFriction(0);road.setFriction(0);rock.setFriction(0);
         grass.setColor("#FF0000");road.setColor("#00FF00");rock.setColor("#0000FF");
-        rock.setSpritePixels("0C1F"+"0".repeat(60));
+        rock.setSpritePixels(fillOnly?"C1C0C0CCCCC00000000C0000"+"0".repeat(40):"0C1F"+"0".repeat(60));
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
         a.setTileAt(2,4,1);a.setTileAt(3,4,1);a.setTileAt(17,12,3);
         b.setTileAt(31,37,1);b.setTileAt(32,37,swapOnly?2:1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
@@ -44,6 +45,10 @@ public final class StudioRomTerrainHarness {
         var scene=terrain.scenes().get(1);
         require(scene.width==65&&scene.height==41&&scene.tile(32,38)==3,"second scene");
         require(terrain.preview(scene).cell(32,38).collision==1,"solid preview");
+        if(fillOnly){
+            verifyAtlasFill(root,base,raw,terrain,scene);
+            return;
+        }
         if(swapOnly){
             verifySwap(root,base,raw,terrain,scene);
             return;
@@ -333,6 +338,53 @@ public final class StudioRomTerrainHarness {
         System.out.println("STUDIO_IMPORTED_DRAFT_TWO_SCENES_EXACT_BPS_ATOMIC_UNDO_OK");
         System.out.println("STUDIO_AUTHORED_ROM_IMPORT_RECTANGLE_EXPORT_NO_PROJECT_NEEDED_OK");
     }
+    private static void verifyAtlasFill(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                        StudioRomTerrain.Scene scene)throws Exception{
+        var draft=terrain.newDraft();
+        int[] original=draft.atlasIndices(3);
+        var connected=StudioRomTerrain.AtlasFill.CONNECTED;
+        var replace=StudioRomTerrain.AtlasFill.SAME_INDEX;
+        var single=StudioRomTerrain.AtlasFill.PIXEL;
+        int[] expected=original.clone();
+        for(int pixel:new int[]{0,2,8,9,10})expected[pixel]=5;
+        int[] staged=connected.apply(original,0,5);
+        require(Arrays.equals(expected,staged)&&original[0]==12&&staged[19]==12
+                &&staged[4]==12&&staged[7]==12,"component skips diagonal, wall and opposite edge");
+        int[] fullTest=new int[64];
+        require(Arrays.stream(connected.apply(fullTest,63,15)).allMatch(index->index==15),"queue fits whole tile");
+        int[] one=single.apply(original,0,5);
+        require(one[0]==5&&one[8]==12&&one[7]==12,"single-pixel mode unchanged");
+        int[] noop=replace.apply(staged,0,5);
+        require(noop!=staged&&Arrays.equals(noop,staged),"same color returns independent unchanged snapshot");
+        int[] invalid=staged.clone();invalid[63]=16;
+        try{connected.apply(invalid,0,5);throw new AssertionError("invalid source");}
+        catch(IllegalArgumentException accepted){}
+        try{connected.apply(staged,-1,5);throw new AssertionError("invalid seed");}
+        catch(IllegalArgumentException accepted){}
+        require(draft.count()==0&&!draft.canUndo(),"staged operations never mutate draft");
+
+        for(int pixel:new int[]{4,6,7,19})expected[pixel]=0;
+        int[] erased=replace.apply(staged,7,0);
+        require(Arrays.equals(erased,expected),"replace uses current staged palette, including transparent target");
+        draft.addAtlasArt(3,erased);
+        var frozen=terrain.preparePatch(draft,null,null);
+        require(frozen.atlasArtTiles==1&&frozen.cells==0&&frozen.atlasColors==0
+                &&terrain.preview(scene).cell(32,38).collision==1,"one drawing with no map or physics edits");
+        require(draft.undo()&&draft.count()==0&&!draft.canUndo()&&Arrays.equals(original,draft.atlasIndices(3)),
+                "undo restores the complete pre-edit tile");
+        Path patch=root.resolve("fill.bps"), replay=root.resolve("fill.gba");
+        frozen.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        byte[] exact=raw.clone();
+        int offset=DATA+8+2*36+4;
+        exact[offset]=0x15;exact[offset+1]=0x05;exact[offset+2]=0;
+        exact[offset+3]=0;exact[offset+4]=0x55;exact[offset+5]=0x05;
+        exact[offset+9]=0;
+        require(Arrays.equals(exact,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "exact replay touches only expected packed nibbles; base is immutable");
+        System.out.println("STUDIO_ATLAS_FILL_CONNECTED_REPLACE_EXACT_PACKED_ART_AND_UNDO_OK");
+    }
+
     private interface Step{void run()throws IOException;}
     private static void verifyMirror(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
                                      StudioRomTerrain.Scene scene)throws Exception{

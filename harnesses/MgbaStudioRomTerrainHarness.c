@@ -662,6 +662,28 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_ART_STOCK_MGBA_EXACT_BRUSH_AND_TRANSPARENT_ERASER_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"fill")){
+        const color_t blue=mColorFrom555(31u<<10)&0xffffff;
+        const color_t ink=mColorFrom555(0x2165u)&0xffffff;
+        const color_t bg=mColorFrom555(2u|6u<<5|10u<<10)&0xffffff;
+        int anchor=-1,filled=0,erased=0;
+        const int connected[]={0,2,8,9,10};
+        const int removed[]={4,6,7,19};
+        for(int i=0;i<W*H;i++)if((one[i]&0xffffff)==blue){anchor=i;break;}
+        if(anchor<0||anchor%W+7>=W||anchor/W+2>=H)return 65;
+        for(int i=0;i<W*H;i++){
+            color_t old=one[i]&0xffffff, next=two[i]&0xffffff;
+            int classification=0;
+            for(int k=0;k<5;k++)if(i==anchor+connected[k]/8*W+connected[k]%8)classification=1;
+            for(int k=0;k<4;k++)if(i==anchor+removed[k]/8*W+removed[k]%8)classification=2;
+            if(classification==1){if(old!=blue||next!=ink)return 65;filled++;}
+            else if(classification==2){if(old!=blue||next!=bg)return 65;erased++;}
+            else if(old!=next)return 65;
+        }
+        if(filled!=5||erased!=4)return 65;
+        puts("STUDIO_ATLAS_FILL_STOCK_MGBA_FIVE_FILLED_AND_FOUR_ERASED_PIXELS_OK");
+        return 0;
+    }
     if(argc==4&&!strcmp(argv[3],"turn")){
         const color_t blue=mColorFrom555(31u<<10)&0xffffff;
         int anchor=-1;

@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:---all}
-if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms ]]; then
-  echo "Usage: $0 [--all | --assembly | --terrain-transforms]" >&2
+if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill ]]; then
+  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill]" >&2
   exit 2
 fi
 : "${MGBA_SRC:?stock mGBA source path}" "${MGBA_BUILD:?matching stock mGBA build path}"
@@ -47,13 +47,27 @@ replay_terrain_transforms() {
   rm -r "$w/artifacts"
 }
 
+replay_atlas_fill() {
+  mkdir "$w/fill"
+  java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/fill" fill
+  "$w/mgba" "$w/fill/origin.gba" "$w/fill/fill.gba" fill
+  negative=0
+  "$w/mgba" "$w/fill/origin.gba" "$w/fill/origin.gba" fill || negative=$?
+  test "$negative" -eq 65
+  rm -r "$w/fill"
+}
+
 if [[ "$suite" == --assembly ]]; then
   replay_assembly
   exit 0
 elif [[ "$suite" == --terrain-transforms ]]; then
   replay_terrain_transforms
   exit 0
+elif [[ "$suite" == --atlas-fill ]]; then
+  replay_atlas_fill
+  exit 0
 fi
+replay_atlas_fill
 replay_assembly
 rm -r "$w/assembly"
 mkdir "$w/artifacts"

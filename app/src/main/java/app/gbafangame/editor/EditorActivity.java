@@ -763,7 +763,14 @@ public final class EditorActivity extends Activity {
             int[] pixels=draft.atlasIndices(id), ink={12};
             LinearLayout editor=new LinearLayout(this);editor.setOrientation(LinearLayout.VERTICAL);
             editor.setPadding(dp(8),dp(6),dp(8),dp(6));
-            editor.addView(text("Toca un píxel para pintarlo. El dibujo se comparte entre todas las escenas.",14));
+            editor.addView(text("Toca un píxel para pintar o rellenar. El dibujo se comparte entre todas las escenas.",14));
+            var paintMode=new android.widget.Spinner(this);
+            paintMode.setContentDescription("Modo del pincel");
+            var modes=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
+                    new String[]{"Píxel","Rellenar zona conectada","Reemplazar ese color en todo el tile"});
+            modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            paintMode.setAdapter(modes);
+            editor.addView(paintMode);
             Button brush=new Button(this);
             editor.addView(brush);
             String[] palette=new String[16];
@@ -817,7 +824,19 @@ public final class EditorActivity extends Activity {
                     repaintCells[pixel]=repaint;
                     repaint.run();
                     cell.setFocusable(true);
-                    cell.setOnClickListener(c->{pixels[pixel]=ink[0];repaint.run();});
+                    cell.setOnClickListener(c->{
+                        if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
+                        var mode=switch(paintMode.getSelectedItemPosition()){
+                            case 1->StudioRomTerrain.AtlasFill.CONNECTED;
+                            case 2->StudioRomTerrain.AtlasFill.SAME_INDEX;
+                            default->StudioRomTerrain.AtlasFill.PIXEL;
+                        };
+                        int[] next=mode.apply(pixels,pixel,ink[0]);
+                        for(int i=0;i<64;i++)if(pixels[i]!=next[i]){
+                            pixels[i]=next[i];
+                            repaintCells[i].run();
+                        }
+                    });
                 }
             }
             ScrollView artwork=new ScrollView(this);artwork.addView(editor);
