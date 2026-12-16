@@ -133,6 +133,16 @@ public final class FireRedMapCatalogHarness {
                     new int[]{2,1},pointer(0x705));
             check(refs.maps().isEmpty()&&refs.eventMaps().size()==2&&refs.unreadableDirectories()==1,
                     "event references remain visible even when a map has no script directory");
+            var reverse=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(2),maps,BASE+ROOT,BASE+LAYOUTS,
+                    new int[]{2,1},pointer(0x705),true);
+            check(reverse.maps().size()==1&&reverse.maps().get(0).map()==maps.get(0)
+                    &&reverse.eventMaps().size()==2&&reverse.eventMaps().get(0).map()==maps.get(0)&&reverse.eventMaps().get(1).map()==maps.get(1)
+                    &&reverse.unreadableDirectories()==1,"event-only map can open exact other-map references");
+            for(long rejected:new long[]{pointer(0x706),BASE-1,pointer(b.capacity())}){
+                try{FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(2),maps,BASE+ROOT,BASE+LAYOUTS,
+                        new int[]{2,1},rejected,true);throw new AssertionError("unconfirmed event destination");}
+                catch(IOException expected){}
+            }
         }
         check(java.util.Arrays.equals(b.array(),Files.readAllBytes(file.toPath())),"read only");
         System.out.println("STUDIO_SCRIPT_CALLERS_CROSS_MAP_SHARED_BAD_ROOT_OK");

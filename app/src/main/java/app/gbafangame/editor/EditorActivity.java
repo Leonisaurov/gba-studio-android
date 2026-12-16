@@ -1852,6 +1852,9 @@ public final class EditorActivity extends Activity {
                                             detail.setText(address.label()+"\n"+row.label());
                                             area.smoothScrollTo(0,0);
                                         }
+                                    }).setNeutralButton("Buscar en otros mapas",(list,pos)->{
+                                        if(isCurrent.getAsBoolean())
+                                            showImportedScriptCallers(base,e.group,e.map,address.value,mapDialog,scriptReferences,true);
                                     }).setNegativeButton("Volver al mapa",null).show();
                             });
                             report.show();
@@ -2426,12 +2429,18 @@ public final class EditorActivity extends Activity {
     }
 
     private void showImportedScriptCallers(File base,int group,int map,long address,AlertDialog origin,Button button){
+        showImportedScriptCallers(base,group,map,address,origin,button,false);
+    }
+
+    private void showImportedScriptCallers(File base,int group,int map,long address,AlertDialog origin,Button button,
+            boolean fromEvent){
         if(closed||busy||base!=original||!origin.isShowing()||!button.isEnabled())return;
         button.setEnabled(false);
         worker.execute(()->{
             FireRedMapCatalog.MapScriptCallers result=null;
             String failure=null;
-            try{result=FireRedMapCatalog.inspectScriptCallers(base,group,map,address);}
+            try{result=fromEvent?FireRedMapCatalog.inspectEventScriptCallers(base,group,map,address)
+                    :FireRedMapCatalog.inspectScriptCallers(base,group,map,address);}
             catch(IOException problem){failure=problem.getMessage();}
             final var matches=result;final String reason=failure;
             runOnUiThread(()->{

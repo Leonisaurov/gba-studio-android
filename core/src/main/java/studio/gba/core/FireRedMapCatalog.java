@@ -224,25 +224,45 @@ public final class FireRedMapCatalog {
     }
 
     public static MapScriptCallers inspectScriptCallers(File rom,int group,int map,long address)throws IOException {
+        return inspectScriptCallers(rom,group,map,address,false);
+    }
+    public static MapScriptCallers inspectEventScriptCallers(File rom,int group,int map,long address)throws IOException {
+        return inspectScriptCallers(rom,group,map,address,true);
+    }
+    private static MapScriptCallers inspectScriptCallers(File rom,int group,int map,long address,boolean fromEvent)throws IOException {
         if(!validId(group,map,COUNTS))throw invalid("identificador de mapa");
         try(var file=openExact(rom)){
             var maps=indexSchema(file,GROUP_ROOT,LAYOUT_ROOT,COUNTS,512);
             var selected=maps.stream().filter(row->row.group==group&&row.map==map).findFirst().orElseThrow();
-            return inspectScriptCallersSchema(file,selected,maps,GROUP_ROOT,LAYOUT_ROOT,COUNTS,address);
+            return inspectScriptCallersSchema(file,selected,maps,GROUP_ROOT,LAYOUT_ROOT,COUNTS,address,fromEvent);
         }
     }
 
     static MapScriptCallers inspectScriptCallersSchema(RandomAccessFile file,Entry selected,List<Entry> maps,
             long groupRoot,long layoutRoot,int[] counts,long address)throws IOException{
+        return inspectScriptCallersSchema(file,selected,maps,groupRoot,layoutRoot,counts,address,false);
+    }
+    static MapScriptCallers inspectScriptCallersSchema(RandomAccessFile file,Entry selected,List<Entry> maps,
+            long groupRoot,long layoutRoot,int[] counts,long address,boolean fromEvent)throws IOException{
         if(maps.size()>512||!maps.contains(selected)||maps.stream().anyMatch(row->row.catalogIdentity!=selected.catalogIdentity))
             throw invalid("catálogo no coincide");
         var owners=scriptOwners(file,maps,groupRoot,layoutRoot,counts);
-        var directory=readDirectory(file,selected,maps,owners);
-        if(directory.destinations().stream().noneMatch(row->row.address()==address))
-            throw invalid("destino no confirmado para el mapa");
         var known=new java.util.HashMap<Long,FireRedMapScripts>();
         var refused=new java.util.HashSet<Long>();
-        known.put(selected.scriptRoot,directory);
+        if(fromEvent){
+            if(address<0x08000000L||address-0x08000000L>=file.length())
+                throw invalid("destino de evento fuera de ROM");
+            boolean confirmed=false;
+            for(var event:selected.eventSpans) {
+                if(!eventScriptReferences(file,event,address).isEmpty()){confirmed=true;break;}
+            }
+            if(!confirmed)throw invalid("destino no confirmado para los eventos del mapa");
+        }else{
+            var directory=readDirectory(file,selected,maps,owners);
+            if(directory.destinations().stream().noneMatch(row->row.address()==address))
+                throw invalid("destino no confirmado para el mapa");
+            known.put(selected.scriptRoot,directory);
+        }
         var callers=new ArrayList<MapScriptCaller>();
         var eventCallers=new ArrayList<EventScriptCaller>();
         var scannedEvents=new java.util.HashMap<EventSpanKey,List<EventScriptReference>>();
