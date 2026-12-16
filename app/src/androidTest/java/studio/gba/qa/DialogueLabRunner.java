@@ -8,12 +8,14 @@ import android.content.Intent;
 import android.os.UserManager;
 import android.provider.MediaStore;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,14 +53,18 @@ public final class DialogueLabRunner extends Instrumentation {
 
     private void test()throws Exception{
         ui=getUiAutomation();
+        var accessibility=ui.getServiceInfo();
+        accessibility.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        ui.setServiceInfo(accessibility);
         target=getTargetContext().getPackageName();
         require(target.equals("studio.gba.app.dialogueqa"),"private debug QA package required");
         var context=getTargetContext();
         Intent launch=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(target,"studio.gba.app.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if(portals) stagePortalFixture();
-        step="dashboard";
+        step="launch Studio dashboard";
         context.startActivity(launch);
+        awaitDashboard(launch,portals?"Abrir ROM (.gba)":"Laboratorio · Diálogos de muestra");
         if(portals){testPortals();return;}
         tap("Laboratorio · Diálogos de muestra");
         await(PANEL,true);
@@ -154,9 +160,11 @@ public final class DialogueLabRunner extends Instrumentation {
     }
 
     private void testPortals(){
-        step="open synthetic GBAS via DocumentsUI";
+        step="tap Studio dashboard ROM button";
         tap("Abrir ROM (.gba)");
+        step="await real DocumentsUI after ROM button";
         awaitPicker();
+        step="select generated ROM in DocumentsUI";
         pickerTap(node->"Show roots".contentEquals(value(node.getContentDescription())));
         pickerTap(node->"Downloads".contentEquals(value(node.getText())));
         pickerTap(node->PORTAL_FIXTURE.contentEquals(value(node.getText())));
@@ -204,6 +212,51 @@ public final class DialogueLabRunner extends Instrumentation {
             value(n.getText()).toString().contains(text)),scroll);
     }
 
+    private void awaitDashboard(Intent launch,String entry) throws Exception {
+        long deadline=SystemClock.uptimeMillis()+65_000;
+        int polls=0,waits=0;
+        while(SystemClock.uptimeMillis()<deadline){
+            var active=ui.getRootInActiveWindow();
+            if(active!=null && target.contentEquals(value(active.getPackageName()))){
+                var action=first(active,n->n.isVisibleToUser() && entry.contentEquals(value(n.getText())));
+                if(action!=null)return;
+                if(++polls%4==0){
+                    var container=first(active,AccessibilityNodeInfo::isScrollable);
+                    if(container!=null)container.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                }
+            }else if(waits<2 && active!=null && "android".contentEquals(value(active.getPackageName()))){
+                var wait=first(active,n->n.isVisibleToUser() && n.isEnabled()
+                    && "android:id/aerr_wait".equals(n.getViewIdResourceName()));
+                if(wait!=null && focusedWindow().contains("Application Not Responding: com.android.systemui}")){
+                    click(wait,"Wait for disposable guest SystemUI");
+                    waits++;
+                    Bundle status=new Bundle();
+                    status.putInt("studio_systemui_wait",waits);
+                    sendStatus(1,status);
+                    SystemClock.sleep(2_000);
+                    getTargetContext().startActivity(launch);
+                }
+            }
+            SystemClock.sleep(300);
+        }
+        throw new AssertionError("dashboard control missing: "+entry+"; "+foreground());
+    }
+
+    private String focusedWindow() throws Exception {
+        try(var in=new ParcelFileDescriptor.AutoCloseInputStream(
+                ui.executeShellCommand("dumpsys -t 4 window | grep -m 1 mCurrentFocus"))){
+            return new String(in.readNBytes(512),StandardCharsets.UTF_8).trim();
+        }
+    }
+
+    private String foreground(){
+        var active=ui.getRootInActiveWindow();
+        String focus;
+        try{focus=focusedWindow();}catch(Exception unavailable){focus="window focus unavailable";}
+        return "root="+(active==null?"absent":value(active.getPackageName())+"/"+value(active.getClassName()))
+            +"; "+focus;
+    }
+
     private void pickerTap(Match matcher){
         long deadline=SystemClock.uptimeMillis()+15_000;
         while(SystemClock.uptimeMillis()<deadline){
@@ -217,7 +270,7 @@ public final class DialogueLabRunner extends Instrumentation {
             }
             SystemClock.sleep(180);
         }
-        throw new AssertionError("DocumentsUI control missing for "+step);
+        throw new AssertionError("DocumentsUI control missing for "+step+"; "+foreground());
     }
 
     private void enter(String text){
@@ -268,7 +321,7 @@ public final class DialogueLabRunner extends Instrumentation {
             }
             SystemClock.sleep(180);
         }
-        throw new AssertionError("expected visible Studio node");
+        throw new AssertionError("expected visible Studio node; "+foreground());
     }
 
     private void awaitPicker(){
@@ -279,7 +332,7 @@ public final class DialogueLabRunner extends Instrumentation {
             if(pkg.equals("com.android.documentsui")||pkg.equals("com.google.android.documentsui"))return;
             SystemClock.sleep(200);
         }
-        throw new AssertionError("real DocumentsUI never took focus");
+        throw new AssertionError("real DocumentsUI never took focus; "+foreground());
     }
 
     private static CharSequence value(CharSequence text){return text==null?"":text;}
