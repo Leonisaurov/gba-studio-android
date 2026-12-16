@@ -50,7 +50,8 @@ public final class EditorActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private File original, pendingPatch;
     private String pendingPatchName;
-    private Uri selectedRom, pendingAsmInput;
+    private Uri selectedRom;
+    private List<Uri> pendingAsmInputs=List.of();
     private List<FangameEditor.Species> species=Collections.emptyList();
     private TextView status;
     private Spinner chooser;
@@ -150,6 +151,7 @@ public final class EditorActivity extends Activity {
     }
     private void select(String action,int request){
         Intent intent=new Intent(action).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);
+        if(request==OPEN_ASM)intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
         if(request==OPEN||request==OPEN_ASM) intent.setType("*/*");
         else {
             if(request==SAVE_CODE)intent.setType("text/plain");
@@ -157,7 +159,7 @@ public final class EditorActivity extends Activity {
         }
         try{startActivityForResult(intent,request);}
         catch(android.content.ActivityNotFoundException unavailable){
-            drop(pendingPatch); pendingPatch=null; pendingAsmInput=null; controls(false); status.setText("No hay un selector de archivos disponible.");
+            drop(pendingPatch); pendingPatch=null; pendingAsmInputs=List.of(); controls(false); status.setText("No hay un selector de archivos disponible.");
         }
     }
     private void showTerrainSample(){
@@ -244,17 +246,31 @@ public final class EditorActivity extends Activity {
         if(request==SAVE_LAB_SAMPLE){finishLabSample(outcome,uri);return;}
         if(request==OPEN && outcome==RESULT_OK && uri!=null && !busy){openRom(uri);return;}
         if(request==OPEN_ASM){
-            if(outcome==RESULT_OK&&uri!=null&&!busy&&original!=null)reviewAssembly(uri);
+            if(outcome==RESULT_OK&&data!=null&&!busy&&original!=null){
+                var inputs=new ArrayList<Uri>();
+                android.content.ClipData clips=data.getClipData();
+                if(clips!=null){
+                    if(clips.getItemCount()>AssemblyWindowPatch.MAX_WINDOWS){
+                        status.setText("Selecciona hasta 8 ventanas ASM.");return;
+                    }
+                    for(int i=0;i<clips.getItemCount();i++){
+                        Uri input=clips.getItemAt(i).getUri();
+                        if(input==null){status.setText("La selección contiene un archivo no válido.");return;}
+                        inputs.add(input);
+                    }
+                }else if(uri!=null)inputs.add(uri);
+                if(!inputs.isEmpty())reviewAssembly(List.copyOf(inputs));
+            }
             return;
         }
         if((request!=SAVE&&request!=SAVE_CODE&&request!=SAVE_ASM_PATCH)||pendingPatch==null)return;
         boolean assembly=request==SAVE_CODE;
         File file=pendingPatch; pendingPatch=null;
-        Uri asmInput=request==SAVE_ASM_PATCH?pendingAsmInput:null;
-        pendingAsmInput=null;
+        List<Uri> asmInputs=request==SAVE_ASM_PATCH?pendingAsmInputs:List.of();
+        pendingAsmInputs=List.of();
         if(outcome!=RESULT_OK || uri==null){drop(file);controls(false);return;}
-        if(sameDocument(selectedRom,uri)||(asmInput!=null&&sameDocument(asmInput,uri))){
-            drop(file);controls(false);status.setText("El destino no puede sobrescribir la ROM ni el ASM original.");return;
+        if(sameDocument(selectedRom,uri)||asmInputs.stream().anyMatch(input->sameDocument(input,uri))){
+            drop(file);controls(false);status.setText("El destino no puede sobrescribir la ROM ni los archivos ASM originales.");return;
         }
         status.setText(assembly?"Guardando la ventana ASM…":"Guardando el parche…");
         worker.execute(()->{
@@ -2277,26 +2293,32 @@ public final class EditorActivity extends Activity {
         });
     }
 
-    private void reviewAssembly(Uri input){
+    private void reviewAssembly(List<Uri> inputs){
         File base=original;
-        controls(true);status.setText("Comprobando la ventana contra tu ROM…");
+        controls(true);status.setText("Comprobando las ventanas contra tu ROM…");
         worker.execute(()->{
-            try(InputStream stream=getContentResolver().openInputStream(input)){
-                if(stream==null)throw new IOException("No se abrió el archivo ASM");
-                var draft=AssemblyWindowPatch.inspect(base,stream);
+            try{
+                var drafts=new ArrayList<AssemblyWindowPatch.Draft>();
+                for(Uri input:inputs)try(InputStream stream=getContentResolver().openInputStream(input)){
+                    if(stream==null)throw new IOException("No se abrió un archivo ASM");
+                    drafts.add(AssemblyWindowPatch.inspect(base,stream));
+                }
+                var batch=AssemblyWindowPatch.combine(drafts);
                 runOnUiThread(()->{
                     if(closed||original!=base)return;
-                    controls(false);status.setText("Ventana ASM verificada.");
-                    new AlertDialog.Builder(this).setTitle("Revisar cambios de bytes")
-                        .setMessage(draft.review()+"La edición puede cambiar el comportamiento del juego. El BPS no sobrescribe la ROM.")
-                        .setNegativeButton("Cancelar",null).setPositiveButton("Exportar BPS",(dialog,index)->{
+                    controls(false);status.setText(inputs.size()+" ventanas ASM verificadas.");
+                    var preview=text(batch.review()+"La edición puede cambiar el comportamiento del juego. El BPS no sobrescribe la ROM.",14);
+                    preview.setTextIsSelectable(true);preview.setPadding(dp(18),dp(10),dp(18),dp(10));
+                    var scroll=new ScrollView(this);scroll.addView(preview);
+                    new AlertDialog.Builder(this).setTitle("Revisar cambios de bytes").setView(scroll)
+                        .setNegativeButton("Cancelar",null).setPositiveButton("Exportar un BPS",(dialog,index)->{
                             if(closed||busy||original!=base)return;
-                            pendingAsmInput=input;
-                            stageDocument("ventana-asm.bps",SAVE_ASM_PATCH,target->draft.export(base,target));
+                            pendingAsmInputs=inputs;
+                            stageDocument("ventanas-asm.bps",SAVE_ASM_PATCH,target->batch.export(base,target));
                         }).show();
                 });
             }catch(IOException|IllegalArgumentException|SecurityException problem){
-                String message=error("No se pudo importar la ventana ASM",problem);
+                String message=error("No se pudieron importar las ventanas ASM",problem);
                 runOnUiThread(()->{if(!closed){controls(false);status.setText(message);}});
             }
         });
@@ -2320,7 +2342,7 @@ public final class EditorActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         TextView listing=text("",13); listing.setTypeface(Typeface.MONOSPACE); listing.setTextIsSelectable(true);
         scroll.addView(listing); section.addView(scroll,new LinearLayout.LayoutParams(-1,dp(236)));
-        Button importAsm=new Button(this);importAsm.setText("Importar ASM editado");
+        Button importAsm=new Button(this);importAsm.setText("Importar hasta 8 ventanas ASM");
         section.addView(importAsm);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Código de la ROM")
                 .setView(section).setNegativeButton("Cerrar",null)
@@ -2417,7 +2439,7 @@ public final class EditorActivity extends Activity {
                 });
             }catch(IOException|IllegalArgumentException problem){
                 String message=error(assembly?"No se pudo preparar la ventana ASM":"No se pudo crear el parche",problem);
-                runOnUiThread(()->{if(!closed){pendingAsmInput=null;status.setText(message);controls(false);}});
+                runOnUiThread(()->{if(!closed){pendingAsmInputs=List.of();status.setText(message);controls(false);}});
             }finally{drop(staged);}
         });
     }

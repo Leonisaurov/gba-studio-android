@@ -17,6 +17,11 @@ java -cp "$w/classes" AssemblyWindowPatchHarness "$w/assembly" --native
 negative=0
 "$w/mgba" "$w/assembly/asm-origin.gba" "$w/assembly/asm-origin.gba" imported-asm || negative=$?
 test "$negative" -eq 59
+java -cp "$w/classes" AssemblyWindowPatchHarness "$w/assembly" --native-batch
+"$w/mgba" "$w/assembly/asm-batch-origin.gba" "$w/assembly/asm-batch-patched.gba" imported-asm-batch
+negative=0
+"$w/mgba" "$w/assembly/asm-batch-origin.gba" "$w/assembly/asm-batch-origin.gba" imported-asm-batch || negative=$?
+test "$negative" -eq 59
 # Keep only the current fixture family: authored BPS cases contain full ROMs.
 java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts"
 "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/replay.gba"

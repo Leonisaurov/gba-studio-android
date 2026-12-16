@@ -49,9 +49,73 @@ public final class AssemblyWindowPatchHarness {
         if(!Arrays.equals(source,Files.readAllBytes(rom))||!Arrays.equals(expected,Files.readAllBytes(replay)))
             throw new AssertionError("native fixture replay changed bytes beyond MOVS immediate");
     }
+    static void nativeBatch(Path dir)throws Exception{
+        byte[] source=new byte[1024];
+        var bytes=java.nio.ByteBuffer.wrap(source).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        bytes.putInt(0,0xEA00002E);
+        source[0xb2]=(byte)0x96;source[0xbd]=(byte)-(0x19+0x96);
+        bytes.position(0xc0);
+        bytes.putInt(0xE59F0000).putInt(0xE12FFF10).putInt(0x080000D1).putInt(0);
+        // Combine red and green immediates, write palette then turn on BG mode.
+        for(int op:new int[]{0x201F,0x2200,0x0152,0x4310,0x4903,0x8008,
+                              0x2200,0x4903,0x800A,0xE7FE,0,0})bytes.putShort((short)op);
+        bytes.putInt(0x05000000).putInt(0x04000000);
+        Path rom=dir.resolve("asm-batch-origin.gba"),patch=dir.resolve("asm-batch.bps"),
+                replay=dir.resolve("asm-batch-patched.gba");
+        Files.write(rom,source);
+        var red=AssemblyWindowPatch.inspect(rom.toFile(),input(export(rom,0x080000D0,1).replace("0x1F, 0x20","0x00, 0x20")));
+        var green=AssemblyWindowPatch.inspect(rom.toFile(),input(export(rom,0x080000D2,1).replace("0x00, 0x22","0x1F, 0x22")));
+        AssemblyWindowPatch.combine(java.util.List.of(green,red)).export(rom.toFile(),patch.toFile());
+        BpsPatch.apply(rom.toFile(),patch.toFile(),replay.toFile());
+        byte[] expected=source.clone();expected[0xd0]=0;expected[0xd2]=31;
+        if(!Arrays.equals(source,Files.readAllBytes(rom))||!Arrays.equals(expected,Files.readAllBytes(replay)))
+            throw new AssertionError("batch fixture changed bytes beyond both MOVS immediates");
+    }
+    interface Attempt { void run()throws IOException; }
+    static void refuse(Attempt attempt,String snippet)throws Exception{
+        try{attempt.run();}
+        catch(IOException failure){
+            if(!failure.getMessage().contains(snippet))throw new AssertionError(failure);
+            return;
+        }
+        throw new AssertionError("admitted "+snippet);
+    }
+    static void batchControls(Path dir,Path rom,byte[] source,Path patch,Path replay)throws Exception{
+        String windowA=export(rom,PC,1).replace("0x01, 0x20","0x02, 0x20");
+        String windowB=export(rom,PC+6,1).replace("0x01, 0x20","0x03, 0x20");
+        var a=AssemblyWindowPatch.inspect(rom.toFile(),input(windowA));
+        var b=AssemblyWindowPatch.inspect(rom.toFile(),input(windowB));
+        var overlapping=AssemblyWindowPatch.inspect(rom.toFile(),input(
+            export(rom,PC,4).replaceFirst("0x01, 0x20","0x08, 0x20")));
+        refuse(()->AssemblyWindowPatch.combine(java.util.List.of(overlapping,b)),"se solapan");
+        refuse(()->AssemblyWindowPatch.combine(java.util.Collections.nCopies(9,a)),"1 y 8");
+        Path another=dir.resolve("another.gba");
+        byte[] foreign=source.clone();foreign[230]^=1; Files.write(another,foreign);
+        var other=AssemblyWindowPatch.inspect(another.toFile(),input(
+            export(another,PC+6,1).replace("0x01, 0x20","0x03, 0x20")));
+        refuse(()->AssemblyWindowPatch.combine(java.util.List.of(a,other)),"misma ROM");
+        var batch=AssemblyWindowPatch.combine(java.util.List.of(b,a));
+        if(batch.review().indexOf("0x080000C0:")>=batch.review().indexOf("0x080000C6:"))
+            throw new AssertionError("not ordered by ROM address");
+        batch.export(rom.toFile(),patch.toFile());
+        BpsPatch.apply(rom.toFile(),patch.toFile(),replay.toFile());
+        byte[] expected=source.clone();expected[192]=2;expected[198]=3;
+        if(!Arrays.equals(expected,Files.readAllBytes(replay)))throw new AssertionError("wrong merged bytes");
+        byte[] prior=Files.readAllBytes(patch);
+        var invalid=AssemblyWindowPatch.inspect(rom.toFile(),input(windowB.replace("0x03, 0x20","0x00, 0xDE")));
+        refuse(()->AssemblyWindowPatch.combine(java.util.List.of(a,invalid)).export(rom.toFile(),patch.toFile()),
+                "instrucción no reconocida");
+        refuse(()->batch.export(another.toFile(),patch.toFile()),"No coincide");
+        if(!Arrays.equals(prior,Files.readAllBytes(patch))||!Arrays.equals(source,Files.readAllBytes(rom)))
+            throw new AssertionError("failed batch touched existing files");
+        System.out.println("STUDIO_IMPORTED_ASM_BATCH_MIXED_OVERLAP_ATOMIC_OK");
+    }
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[1].equals("--native")){
             nativeSample(Path.of(args[0]));return;
+        }
+        if(args.length==2&&args[1].equals("--native-batch")){
+            nativeBatch(Path.of(args[0]));return;
         }
         Path dir=Path.of(args[0]),rom=dir.resolve("original.gba");
         byte[] source=new byte[249];
@@ -98,6 +162,7 @@ public final class AssemblyWindowPatchHarness {
             if(!expectedRefusal.getMessage().contains("instrucción no reconocida"))throw expectedRefusal;
         }
         if(!Arrays.equals(intactPatch,Files.readAllBytes(patch)))throw new AssertionError("unknown edit touched patch");
+        batchControls(dir,rom,source,patch,replay);
         byte[] different=source.clone();different[230]=4;Files.write(rom,different);
         reject(rom,wanted,"otra ROM");
         byte[] oldPatch=Files.readAllBytes(patch);

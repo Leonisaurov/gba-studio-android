@@ -491,11 +491,14 @@ static int verifyMoveTarget(const char* origin,const char* patched){
     return 0;
 }
 int main(int argc,char**argv){
-    if(argc==4&&!strcmp(argv[3],"imported-asm")){
+    if(argc==4&&(!strcmp(argv[3],"imported-asm")||!strcmp(argv[3],"imported-asm-batch"))){
+        const int batch=!strcmp(argv[3],"imported-asm-batch");
         if(!render(argv[1],one,0,NULL)||!render(argv[2],two,0,NULL))return 58;
         const color_t red=mColorFrom555(31u)&0xffffff;
-        for(int i=0;i<W*H;i++)if((one[i]&0xffffff)!=red||(two[i]&0xffffff)!=0)return 59;
-        puts("STUDIO_IMPORTED_ASM_NATIVE_BACKDROP_CHANGED_BY_REAPPLIED_BPS_OK");
+        const color_t target=batch?(mColorFrom555(31u<<5)&0xffffff):0;
+        for(int i=0;i<W*H;i++)if((one[i]&0xffffff)!=red||(two[i]&0xffffff)!=target)return 59;
+        puts(batch?"STUDIO_IMPORTED_ASM_BATCH_NATIVE_RED_TO_GREEN_OK":
+                   "STUDIO_IMPORTED_ASM_NATIVE_BACKDROP_CHANGED_BY_REAPPLIED_BPS_OK");
         return 0;
     }
     if(argc==4&&!strcmp(argv[3],"classic-battle"))return verifyClassicBattle(argv[1],argv[2]);

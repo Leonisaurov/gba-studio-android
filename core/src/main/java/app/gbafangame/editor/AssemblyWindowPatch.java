@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -17,7 +18,7 @@ import studio.gba.core.GbaCodeInspector;
 
 /** Reimports only Studio's fixed-width byte literals; never invokes an assembler. */
 public final class AssemblyWindowPatch {
-    public static final int MAX_TEXT=64*1024, MAX_CHANGES=16;
+    public static final int MAX_TEXT=64*1024, MAX_CHANGES=16, MAX_WINDOWS=8;
     private static final int HEADER=192;
     private static final Pattern META=Pattern.compile(
         " \\* ROM bytes: [0-9]+; inicio CPU: 0x([0-9A-F]{8}); offset ROM: 0x[0-9A-F]{8}; modo: (ARM|THUMB)");
@@ -47,6 +48,58 @@ public final class AssemblyWindowPatch {
             return out.toString();
         }
         public void export(File original,File patch)throws IOException{
+            combine(List.of(this)).export(original,patch);
+        }
+        private int start(){return rows.get(0).address;}
+        private int end(){
+            var last=rows.get(rows.size()-1);
+            return last.address+last.width;
+        }
+        private void verifyEdited(File copy)throws IOException{
+            var edited=GbaCodeInspector.inspect(copy,start(),mode,rows.size());
+            if(edited.size()!=rows.size())throw new IOException("La edición cambió los límites de instrucciones");
+            for(int i=0;i<rows.size();i++){
+                var before=rows.get(i);var after=edited.get(i);
+                if(before.width!=after.width||before.address!=after.address)
+                    throw new IOException("La edición cambió los límites de instrucciones");
+                if(before.raw!=after.raw&&(after.kind==GbaCodeInspector.Kind.UNKNOWN||
+                                          after.kind==GbaCodeInspector.Kind.TRUNCATED))
+                    throw new IOException("La edición creó una instrucción no reconocida");
+            }
+        }
+    }
+
+    public static Batch combine(List<Draft> drafts)throws IOException{
+        if(drafts==null||drafts.isEmpty()||drafts.size()>MAX_WINDOWS||drafts.stream().anyMatch(java.util.Objects::isNull))
+            throw new IOException("Elige entre 1 y 8 ventanas ASM válidas");
+        var sorted=new ArrayList<>(drafts);
+        sorted.sort(Comparator.comparingInt(Draft::start));
+        var base=sorted.get(0).base;
+        int end=0;
+        for(var draft:sorted){
+            if(draft.base.size!=base.size||!draft.base.sha256.equals(base.sha256))
+                throw new IOException("Las ventanas no pertenecen a la misma ROM base");
+            if(draft.start()<end)throw new IOException("Las ventanas ASM se solapan");
+            end=draft.end();
+        }
+        return new Batch(base,sorted);
+    }
+
+    public static final class Batch {
+        private final CompiledBpsExport.Reference base;
+        private final List<Draft> drafts;
+        private Batch(CompiledBpsExport.Reference base,List<Draft> drafts){
+            this.base=base;this.drafts=List.copyOf(drafts);
+        }
+        public String review(){
+            StringBuilder out=new StringBuilder();
+            for(Draft draft:drafts){
+                if(drafts.size()>1)out.append(String.format(Locale.ROOT,"%s · 0x%08X\n",draft.mode,draft.start()));
+                out.append(draft.review());
+            }
+            return out.toString();
+        }
+        public void export(File original,File patch)throws IOException{
             if(Files.exists(patch.toPath())&&Files.isSameFile(original.toPath(),patch.toPath()))
                 throw new IOException("El destino no puede ser la ROM original");
             Path copy=Files.createTempFile(patch.getAbsoluteFile().toPath().getParent(),".gba-asm-edit-",".part");
@@ -54,22 +107,13 @@ public final class AssemblyWindowPatch {
                 Files.copy(original.toPath(),copy,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 CompiledBpsExport.inspectReference(copy.toFile(),base.identity());
                 try(RandomAccessFile target=new RandomAccessFile(copy.toFile(),"rw")){
-                    for(Change c:changes){
+                    for(Draft draft:drafts)for(Change c:draft.changes){
                         target.seek(c.offset);
                         if(target.readUnsignedByte()!=c.before)throw new IOException("Cambió la ventana original");
                         target.seek(c.offset);target.write(c.after);
                     }
                 }
-                var edited=GbaCodeInspector.inspect(copy.toFile(),rows.get(0).address,mode,rows.size());
-                if(edited.size()!=rows.size())throw new IOException("La edición cambió los límites de instrucciones");
-                for(int i=0;i<rows.size();i++){
-                    var before=rows.get(i);var after=edited.get(i);
-                    if(before.width!=after.width||before.address!=after.address)
-                        throw new IOException("La edición cambió los límites de instrucciones");
-                    if(before.raw!=after.raw&&(after.kind==GbaCodeInspector.Kind.UNKNOWN||
-                                              after.kind==GbaCodeInspector.Kind.TRUNCATED))
-                        throw new IOException("La edición creó una instrucción no reconocida");
-                }
+                for(Draft draft:drafts)draft.verifyEdited(copy.toFile());
                 if(CompiledBpsExport.export(original,base,copy.toFile(),patch).noOp)
                     throw new IOException("Sin cambios para exportar");
             }finally{Files.deleteIfExists(copy);}
