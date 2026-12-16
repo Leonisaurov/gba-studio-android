@@ -54,6 +54,13 @@ replay_terrain_transforms() {
   "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" mirror || negative=$?
   test "$negative" -eq 60
   rm -r "$w/artifacts"
+  mkdir "$w/artifacts"
+  java -cp "$w/classes" studio.gba.core.StudioRomTerrainHarness "$w/artifacts" rotate
+  "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/rotate.gba" rotate
+  negative=0
+  "$w/mgba" "$w/artifacts/origin.gba" "$w/artifacts/origin.gba" rotate || negative=$?
+  test "$negative" -eq 60
+  rm -r "$w/artifacts"
 }
 
 replay_atlas_fill() {

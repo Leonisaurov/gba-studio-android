@@ -334,7 +334,7 @@ public final class StudioRomTerrain {
         }
     }
 
-    public enum Mirror { HORIZONTAL, VERTICAL }
+    public enum Transform { HORIZONTAL, VERTICAL, CLOCKWISE, COUNTERCLOCKWISE, HALF_TURN }
 
     public final class Draft {
         private static final int MAX_CELLS=32_768,MAX_STEPS=24,MAX_HISTORY_CELLS=65_536;
@@ -553,35 +553,48 @@ public final class StudioRomTerrain {
         public void addSwap(Scene scene,TileRectangle area,int first,int second)throws IOException{
             applySelection(swapSelection(scene,area,first,second));
         }
-        private Map<Integer,Byte> mirrorSelection(Scene scene,TileRectangle area,Mirror axis)throws IOException{
+        private Map<Integer,Byte> transformSelection(Scene scene,TileRectangle area,Transform axis)throws IOException{
             requireArea(scene,area,0);
-            if(axis==null)throw new IOException("Elige el eje del reflejo.");
+            if(axis==null)throw new IOException("Elige cómo transformar la zona.");
+            if((axis==Transform.CLOCKWISE||axis==Transform.COUNTERCLOCKWISE)&&area.columns()!=area.rows())
+                throw new IOException("Selecciona una zona cuadrada para girarla 90°.");
             Map<Integer,Byte> selected=new HashMap<>();
             int total=changes.size();
             for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
-                int sx=axis==Mirror.HORIZONTAL?area.right-(x-area.left):x;
-                int sy=axis==Mirror.VERTICAL?area.bottom-(y-area.top):y;
+                int dx=x-area.left,dy=y-area.top;
+                int sx=switch(axis){
+                    case HORIZONTAL,HALF_TURN->area.right-dx;
+                    case CLOCKWISE->area.left+dy;
+                    case COUNTERCLOCKWISE->area.right-dy;
+                    default->x;
+                };
+                int sy=switch(axis){
+                    case VERTICAL,HALF_TURN->area.bottom-dy;
+                    case CLOCKWISE->area.bottom-dx;
+                    case COUNTERCLOCKWISE->area.top+dx;
+                    default->y;
+                };
                 int current=tile(scene,x,y),next=tile(scene,sx,sy);
                 if(current==next)continue;
                 if(flags[current]!=flags[next])
-                    throw new IOException("El reflejo cambiaría la colisión, fricción o rebote.");
+                    throw new IOException("La transformación cambiaría la colisión, fricción o rebote.");
                 int key=scene.start+y*scene.width+x,original=scene.tile(x,y);
                 selected.put(key,next==original?null:(byte)next);
                 if(!changes.containsKey(key))total++;
                 else if(next==original)total--;
             }
-            if(selected.isEmpty())throw new IOException("La zona ya es simétrica en ese eje.");
+            if(selected.isEmpty())throw new IOException("La transformación no cambia ninguna casilla.");
             requireBudget(selected.size(),total);
             return selected;
         }
-        public int previewMirror(Scene scene,TileRectangle area,Mirror axis)throws IOException{
-            return mirrorSelection(scene,area,axis).size();
+        public int previewTransform(Scene scene,TileRectangle area,Transform axis)throws IOException{
+            return transformSelection(scene,area,axis).size();
         }
-        public RasterPlan rasterMirror(Scene scene,TileRectangle area,Mirror axis)throws IOException{
-            return rasterWith(scene,mirrorSelection(scene,area,axis));
+        public RasterPlan rasterTransform(Scene scene,TileRectangle area,Transform axis)throws IOException{
+            return rasterWith(scene,transformSelection(scene,area,axis));
         }
-        public void addMirror(Scene scene,TileRectangle area,Mirror axis)throws IOException{
-            applySelection(mirrorSelection(scene,area,axis));
+        public void addTransform(Scene scene,TileRectangle area,Transform axis)throws IOException{
+            applySelection(transformSelection(scene,area,axis));
         }
         private static void replace(Map<Integer,Byte> target,Integer key,Byte value){
             if(value==null)target.remove(key);

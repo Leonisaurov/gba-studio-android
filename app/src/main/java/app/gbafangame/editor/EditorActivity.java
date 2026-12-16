@@ -610,12 +610,16 @@ public final class EditorActivity extends Activity {
         operation.setContentDescription("Operación sobre la zona");
         var regionOperations=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
               new String[]{"Reemplazar por el tile elegido","Intercambiar tile inicial ↔ elegido",
-                           "Reflejar izquierda ↔ derecha","Reflejar arriba ↔ abajo","Pintar solo el borde"});
+                           "Reflejar izquierda ↔ derecha","Reflejar arriba ↔ abajo","Pintar solo el borde",
+                           "Girar 90° a la derecha","Girar 90° a la izquierda","Girar 180°"});
         regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         operation.setAdapter(regionOperations);body.addView(operation);
-        java.util.function.Supplier<StudioRomTerrain.Mirror> mirror=()->switch(operation.getSelectedItemPosition()){
-            case 2->StudioRomTerrain.Mirror.HORIZONTAL;
-            case 3->StudioRomTerrain.Mirror.VERTICAL;
+        java.util.function.Supplier<StudioRomTerrain.Transform> regionTransform=()->switch(operation.getSelectedItemPosition()){
+            case 2->StudioRomTerrain.Transform.HORIZONTAL;
+            case 3->StudioRomTerrain.Transform.VERTICAL;
+            case 5->StudioRomTerrain.Transform.CLOCKWISE;
+            case 6->StudioRomTerrain.Transform.COUNTERCLOCKWISE;
+            case 7->StudioRomTerrain.Transform.HALF_TURN;
             default->null;
         };
         Button save=new Button(this);save.setText("Añadir al borrador");save.setEnabled(false);body.addView(save);
@@ -661,13 +665,13 @@ public final class EditorActivity extends Activity {
                 Integer filter=source.get();
                 boolean connected=matching.isChecked()&&contiguous.isChecked();
                 int sampled=draft.tile(scene,corner[0],corner[1]);
-                var axis=mirror.get();
-                int edits=axis!=null?draft.previewMirror(scene,area[0],axis)
+                var axis=regionTransform.get();
+                int edits=axis!=null?draft.previewTransform(scene,area[0],axis)
                         :mode==1?draft.previewSwap(scene,area[0],sampled,tile[0])
                         :mode==4?draft.previewOutline(scene,area[0],tile[0])
                         :connected?draft.previewConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.preview(scene,area[0],tile[0],filter);
-                updateBackground.accept(axis!=null?draft.rasterMirror(scene,area[0],axis)
+                updateBackground.accept(axis!=null?draft.rasterTransform(scene,area[0],axis)
                         :mode==1?draft.rasterSwap(scene,area[0],sampled,tile[0])
                         :mode==4?draft.rasterOutline(scene,area[0],tile[0])
                         :connected?draft.rasterConnected(scene,area[0],tile[0],corner[0],corner[1])
@@ -866,8 +870,8 @@ public final class EditorActivity extends Activity {
         save.setOnClickListener(v->{
             if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
             try{
-                var axis=mirror.get();
-                if(axis!=null)draft.addMirror(scene,area[0],axis);
+                var axis=regionTransform.get();
+                if(axis!=null)draft.addTransform(scene,area[0],axis);
                 else if(operation.getSelectedItemPosition()==1)
                     draft.addSwap(scene,area[0],draft.tile(scene,corner[0],corner[1]),tile[0]);
                 else if(operation.getSelectedItemPosition()==4)draft.addOutline(scene,area[0],tile[0]);
@@ -1626,6 +1630,22 @@ public final class EditorActivity extends Activity {
                                 .setItems(rows,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     showMapStructure(base,navigation.inspectTilesetHeaderOverlap(overlappingHeaders.get(i)),mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
+                    var headerTerrain=navigation.tilesetTerrainOverlaps();
+                    if(!headerTerrain.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Cabeceras gráficas, terreno y borde ("+headerTerrain.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=headerTerrain.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectTilesetTerrainOverlap(headerTerrain.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });
                         body.addView(overlap);

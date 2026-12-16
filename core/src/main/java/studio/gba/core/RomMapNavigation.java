@@ -529,6 +529,69 @@ public final class RomMapNavigation {
         return moveTo(row.map, null);
     }
 
+    /** Validated header bytes interpreted as terrain or border words, not graphics payloads. */
+    public static final class TilesetTerrainOverlap {
+        public final FireRedMapCatalog.Entry map;
+        public final boolean sourceHeader, border;
+        public final int roles, firstX, firstY, lastX, lastY;
+        public final long start, bytes;
+        private final Object origin;
+
+        private TilesetTerrainOverlap(FireRedMapCatalog.Entry map, Object origin, boolean sourceHeader,
+                                      boolean border, int roles, long start, long end, long grid, int width) {
+            this.map = map; this.origin = origin; this.sourceHeader = sourceHeader;
+            this.border = border; this.roles = roles; this.start = start; this.bytes = end - start;
+            int first = (int)((start - grid) / 2), last = (int)((end - 1 - grid) / 2);
+            firstX = first % width; firstY = first / width;
+            lastX = last % width; lastY = last / width;
+        }
+
+        public String label() {
+            String header = "Cabecera gráfica · " + tilesetRoles(roles);
+            String cells = (border ? "Borde" : "Terreno") + " (" + firstX + ", " + firstY + ")";
+            if (firstX != lastX || firstY != lastY) cells += " → (" + lastX + ", " + lastY + ")";
+            return map.label() + "\n" + (sourceHeader ? header + " → " + cells : cells + " → " + header)
+                    + String.format(java.util.Locale.ROOT, " · %d bytes desde 0x%08X", bytes, start);
+        }
+    }
+
+    public List<TilesetTerrainOverlap> tilesetTerrainOverlaps() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var rows = new ArrayList<TilesetTerrainOverlap>();
+        for (var map : maps) {
+            if (map.catalogIdentity != current.catalogIdentity) continue;
+            tilesetTerrainRows(rows, map, current, map, true);
+            if (map != current) tilesetTerrainRows(rows, map, map, current, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    private void tilesetTerrainRows(List<TilesetTerrainOverlap> rows, FireRedMapCatalog.Entry map,
+                                    FireRedMapCatalog.Entry headers, FireRedMapCatalog.Entry terrain,
+                                    boolean sourceHeader) {
+        boolean shared = headers.primaryTileset == headers.secondaryTileset;
+        tilesetTerrainRow(rows, map, terrain, sourceHeader, headers.primaryTileset, shared ? 3 : 1);
+        if (!shared) tilesetTerrainRow(rows, map, terrain, sourceHeader, headers.secondaryTileset, 2);
+    }
+
+    private void tilesetTerrainRow(List<TilesetTerrainOverlap> rows, FireRedMapCatalog.Entry map,
+                                   FireRedMapCatalog.Entry terrain, boolean sourceHeader, long header, int roles) {
+        long end = header + FireRedMapCatalog.TILESET_HEADER_BYTES;
+        long lo = Math.max(header, terrain.gridStart), hi = Math.min(end, terrain.gridEnd);
+        if (lo < hi) rows.add(new TilesetTerrainOverlap(map, stamp, sourceHeader, false, roles,
+                lo, hi, terrain.gridStart, terrain.width));
+        lo = Math.max(header, terrain.border.start); hi = Math.min(end, terrain.border.end);
+        if (lo < hi) rows.add(new TilesetTerrainOverlap(map, stamp, sourceHeader, true, roles,
+                lo, hi, terrain.border.start, terrain.border.width));
+    }
+
+    public RomMapNavigation inspectTilesetTerrainOverlap(TilesetTerrainOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.map.group, row.map.map)) != row.map)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return row.map == current ? this : moveTo(row.map, null);
+    }
+
     public static final class EventOverlap {
         public final FireRedMapCatalog.Entry map;
         public final long bytes;

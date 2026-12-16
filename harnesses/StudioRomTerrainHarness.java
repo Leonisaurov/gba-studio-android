@@ -14,6 +14,7 @@ public final class StudioRomTerrainHarness {
         boolean swapOnly=args.length==2&&args[1].equals("swap");
         boolean outlineOnly=args.length==2&&args[1].equals("outline");
         boolean fillOnly=args.length==2&&args[1].equals("fill");
+        boolean rotateOnly=args.length==2&&args[1].equals("rotate");
         boolean mirrorOnly=args.length==2&&args[1].equals("mirror");
         GameProject project=GameProject.blank("Terreno propio");
         GameScene a=project.getStartScene(), b=new GameScene("second","Destino","#123456");
@@ -26,7 +27,7 @@ public final class StudioRomTerrainHarness {
         project.getTiles().add(grass);project.getTiles().add(road);project.getTiles().add(rock);
         a.setTileAt(2,4,1);a.setTileAt(3,4,1);a.setTileAt(17,12,3);
         b.setTileAt(31,37,1);b.setTileAt(32,37,swapOnly?2:1);b.setTileAt(31,38,1);b.setTileAt(32,38,3);
-        if(mirrorOnly){
+        if(mirrorOnly||rotateOnly){
             b.setTileAt(31,36,1);b.setTileAt(32,36,2);
             b.setTileAt(31,37,2);b.setTileAt(32,37,2);
         }
@@ -61,6 +62,10 @@ public final class StudioRomTerrainHarness {
         }
         if(mirrorOnly){
             verifyMirror(root,base,raw,terrain,scene);
+            return;
+        }
+        if(rotateOnly){
+            verifyRotate(root,base,raw,terrain,scene);
             return;
         }
         if(outlineOnly){
@@ -398,34 +403,34 @@ public final class StudioRomTerrainHarness {
     private interface Step{void run()throws IOException;}
     private static void verifyMirror(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
                                      StudioRomTerrain.Scene scene)throws Exception{
-        var h=StudioRomTerrain.Mirror.HORIZONTAL;
-        var v=StudioRomTerrain.Mirror.VERTICAL;
+        var h=StudioRomTerrain.Transform.HORIZONTAL;
+        var v=StudioRomTerrain.Transform.VERTICAL;
         var area=TileRectangle.inside(65,41,32,37,31,36);
         var draft=terrain.newDraft();
-        reject(()->draft.addMirror(scene,area,null),"missing axis");
-        reject(()->draft.addMirror(scene,null,h),"missing rectangle");
-        reject(()->draft.addMirror(scene,TileRectangle.inside(65,41,31,38,32,38),h),"different physics");
-        reject(()->draft.addMirror(scene,TileRectangle.inside(65,41,31,36,31,37),h),"symmetric");
-        reject(()->draft.addMirror(terrain.scenes().get(0),area,h),"area outside scene");
+        reject(()->draft.addTransform(scene,area,null),"missing axis");
+        reject(()->draft.addTransform(scene,null,h),"missing rectangle");
+        reject(()->draft.addTransform(scene,TileRectangle.inside(65,41,31,38,32,38),h),"different physics");
+        reject(()->draft.addTransform(scene,TileRectangle.inside(65,41,31,36,31,37),h),"symmetric");
+        reject(()->draft.addTransform(terrain.scenes().get(0),area,h),"area outside scene");
         require(draft.count()==0&&!draft.canUndo(),"refusal is atomic");
 
-        require(draft.previewMirror(scene,area,h)==2&&draft.previewMirror(scene,area,v)==2,"mapped pairs");
-        var rendered=draft.rasterMirror(scene,area,h);
+        require(draft.previewTransform(scene,area,h)==2&&draft.previewTransform(scene,area,v)==2,"mapped pairs");
+        var rendered=draft.rasterTransform(scene,area,h);
         int sample=(36*8)*rendered.width()+31*8;
         int[] pixels=rendered.render();
         require(pixels[sample]==0xff00ff00&&pixels[sample+8]==0xffff0000&&draft.count()==0,
                 "preview shows exact uncommitted source pair");
-        draft.addMirror(scene,area,h);
+        draft.addTransform(scene,area,h);
         require(draft.tile(scene,32,36)==1&&draft.tile(scene,31,36)==2&&draft.tile(scene,31,37)==2,
                 "horizontal moves only the top row");
-        draft.addMirror(scene,area,v);
+        draft.addTransform(scene,area,v);
         require(draft.count()==2&&draft.tile(scene,32,37)==1&&draft.tile(scene,32,36)==2,
                 "vertical uses draft snapshot; no cascading changes");
         var frozen=draft.prepare();
         require(draft.undo()&&draft.tile(scene,32,36)==1&&draft.undo()&&draft.count()==0,
                 "one undo for each axis");
-        draft.addMirror(scene,area,v);
-        draft.addMirror(scene,area,v);
+        draft.addTransform(scene,area,v);
+        draft.addTransform(scene,area,v);
         require(draft.count()==0,"twice returns exact original bytes");
 
         Path patch=root.resolve("mirror.bps"),replay=root.resolve("mirror.gba");
@@ -439,6 +444,53 @@ public final class StudioRomTerrainHarness {
         require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "only two map bytes changed; original and all object/script/runtime bytes intact");
         System.out.println("STUDIO_TERRAIN_MIRROR_BOTH_AXES_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
+    private static void verifyRotate(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                      StudioRomTerrain.Scene scene)throws Exception{
+        var cw=StudioRomTerrain.Transform.CLOCKWISE;
+        var ccw=StudioRomTerrain.Transform.COUNTERCLOCKWISE;
+        var half=StudioRomTerrain.Transform.HALF_TURN;
+        var area=TileRectangle.inside(65,41,31,36,32,37);
+        var draft=terrain.newDraft();
+        var rectangle=TileRectangle.inside(65,41,31,36,33,37);
+        reject(()->draft.addTransform(scene,rectangle,cw),"quarter turn requires square");
+        reject(()->draft.addTransform(scene,rectangle,ccw),"inverse turn requires square");
+        reject(()->draft.addTransform(scene,TileRectangle.inside(65,41,31,38,32,38),half),
+                "physics change rejects whole operation");
+        require(!draft.canUndo()&&draft.count()==0,"no partial writes or undo on rejection");
+        require(draft.previewTransform(scene,area,cw)==2,"exact two preview cells");
+        var shown=draft.rasterTransform(scene,area,cw);
+        int anchor=(36*8)*shown.width()+31*8;
+        int[] pixels=shown.render();
+        require(pixels[anchor]==0xff00ff00&&pixels[anchor+8]==0xffff0000&&draft.count()==0,
+                "clockwise red tile moves right in preview");
+        draft.addTransform(scene,area,cw);
+        var frozen=draft.prepare();
+        require(draft.count()==2&&draft.tile(scene,32,36)==1,"clockwise red tile moves right in draft");
+        draft.addTransform(scene,area,ccw);
+        require(draft.count()==0,"inverse uses snapshot of draft");
+        require(draft.undo()&&draft.tile(scene,32,36)==1&&draft.undo()&&draft.count()==0,
+                "one undo for each whole rotation");
+        draft.addTransform(scene,area,ccw);
+        require(draft.tile(scene,31,37)==1&&draft.tile(scene,32,36)==2,"counterclockwise red tile moves down");
+        require(draft.undo(),"undo counterclockwise");
+        draft.addTransform(scene,area,half);
+        require(draft.tile(scene,32,37)==1&&draft.tile(scene,31,36)==2,"half turn moves red tile diagonally");
+        require(draft.undo(),"undo half turn");
+        draft.addTransform(scene,TileRectangle.inside(65,41,31,36,32,36),half);
+        require(draft.tile(scene,32,36)==1&&draft.count()==2&&draft.undo(),"180° accepts non-square rectangle");
+        Path patch=root.resolve("rotate.bps"),replay=root.resolve("rotate.gba");
+        frozen.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        byte[] expected=raw.clone();
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        expected[map+36*65+31]=2;expected[map+36*65+32]=1;
+        require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "only two map bytes changed; original and all object/script/runtime bytes intact");
+        System.out.println("STUDIO_TERRAIN_ROTATE_THREE_DIRECTIONS_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
     }
 
     private static void verifyOutline(Path root,Path base,byte[] raw,StudioRomTerrain terrain,

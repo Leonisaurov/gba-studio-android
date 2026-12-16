@@ -634,6 +634,43 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_TILESET_PARTIAL_HEADER_PROVENANCE_READ_ONLY_OK");
     }
 
+    private static void tilesetTerrainAliases(File path)throws IOException{
+        var bytes=fixture().putInt(0x220+20,pointer(0x420))
+                .putInt(0x240+8,pointer(0x434)).putInt(0x240+12,pointer(0x428));
+        var maps=read(path,bytes);
+        var start=RomMapNavigation.start(List.of(maps.get(2),maps.get(0)),maps.get(0));
+        var rows=start.tilesetTerrainOverlaps();
+        check(rows.size()==2,"two kinds of overlap, not double-counted for shared roles");
+        var grid=rows.get(0); var border=rows.get(1);
+        check(grid.map==maps.get(2)&&grid.sourceHeader&&!grid.border&&grid.roles==3
+                &&grid.start==BASE+0x428&&grid.bytes==16&&grid.firstX==0&&grid.firstY==0
+                &&grid.lastX==3&&grid.lastY==1,"exact grid intersection and its row crossing");
+        check(border.map==grid.map&&border.sourceHeader&&border.border&&border.roles==3
+                &&border.start==BASE+0x434&&border.bytes==4&&border.lastX==1&&border.lastY==0
+                &&border.label().contains("Principal y secundario"),"exact border intersection");
+        var next=start.inspectTilesetTerrainOverlap(grid);
+        check(next.current==maps.get(2)&&next.back().current==maps.get(0),"inspect then back");
+        check(next.tilesetTerrainOverlaps().stream().anyMatch(row->row.map==maps.get(0)
+                &&!row.sourceHeader&&row.start==grid.start&&row.bytes==grid.bytes),"reverse provenance");
+        try{next.inspectTilesetTerrainOverlap(grid);throw new AssertionError("stale overlap");}
+        catch(IllegalArgumentException expected){}
+        try{rows.clear();throw new AssertionError("mutable overlaps");}
+        catch(UnsupportedOperationException expected){}
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read-only import");
+        var other=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),other.get(2)),maps.get(0))
+                .tilesetTerrainOverlaps().isEmpty(),"foreign snapshot cannot alias");
+        var self=read(path,bytes.putInt(0x220+8,pointer(0x434)));
+        var local=RomMapNavigation.start(List.of(self.get(0)),self.get(0));
+        check(local.tilesetTerrainOverlaps().size()==1
+                &&local.inspectTilesetTerrainOverlap(local.tilesetTerrainOverlaps().get(0))==local,
+                "self intersection displayed once without navigating");
+        var adjacent=read(path,bytes.putInt(0x220+8,pointer(0x438)));
+        check(RomMapNavigation.start(List.of(adjacent.get(0)),adjacent.get(0))
+                .tilesetTerrainOverlaps().isEmpty(),"adjacent ranges do not overlap");
+        System.out.println("STUDIO_MAP_TILESET_TERRAIN_AND_BORDER_BYTE_ALIASES_READ_ONLY_OK");
+    }
+
     private static void directMapLookup(File path) throws IOException {
         var maps=read(path,fixture());
         check(RomMapId.parse(" 001 ")==1&&RomMapId.parse("0")==0&&RomMapId.parse("255")==255,
@@ -1384,6 +1421,7 @@ public final class FireRedMapCatalogHarness {
             gridEventOverlaps(p);
             tilesetReferences(p);
             partialTilesetHeaders(p);
+            tilesetTerrainAliases(p);
             eventStorage(p);
             sharedHeaders(p);
             sharedConnectionLists(p);
