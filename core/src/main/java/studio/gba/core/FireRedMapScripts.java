@@ -21,6 +21,7 @@ public final class FireRedMapScripts {
         Trigger(String label) { this.label = label; }
     }
 
+    public record MapReference(int group, int map) {}
     public record Condition(long recordAddress, int leftOperand, int rightOperand, long scriptAddress) {}
     public record Row(Trigger trigger, long recordAddress, long targetAddress, List<Condition> conditions) {
         public Row { conditions = List.copyOf(conditions); }
@@ -34,17 +35,19 @@ public final class FireRedMapScripts {
     public final long rootAddress;
     public final int directoryBytes;
     public final List<Row> rows;
+    public final List<MapReference> sharedBy;
 
-    private FireRedMapScripts(long root, int bytes, List<Row> rows) {
+    private FireRedMapScripts(long root, int bytes, List<Row> rows, List<MapReference> peers) {
         rootAddress = root;
         directoryBytes = bytes;
         this.rows = List.copyOf(rows);
+        sharedBy = List.copyOf(peers);
     }
 
     // Source format: pret/pokefirered src/script.c MapHeaderGetScriptTable and
     // MapHeaderCheckScriptTable; include/constants/map_scripts.h.
-    static FireRedMapScripts read(RandomAccessFile file, long root, List<Span> known) throws IOException {
-        if (root == 0) return new FireRedMapScripts(0, 0, List.of());
+    static FireRedMapScripts read(RandomAccessFile file, long root, List<Span> known, List<MapReference> peers) throws IOException {
+        if (root == 0) return new FireRedMapScripts(0, 0, List.of(), List.of());
         if (file.length() > 0x02000000L) throw malformed("tamaño de ROM");
         var owners = new ArrayList<>(known);
         var raw = new ArrayList<Raw>();
@@ -93,7 +96,7 @@ public final class FireRedMapScripts {
             if (!row.isConditionalTable()) check(file, row.targetAddress, 1, owners);
             for (var condition : row.conditions) check(file, condition.scriptAddress, 1, owners);
         }
-        return new FireRedMapScripts(root, width, rows);
+        return new FireRedMapScripts(root, width, rows, peers);
     }
 
     private static byte[] bytes(RandomAccessFile file, long address, int width, List<Span> owners)

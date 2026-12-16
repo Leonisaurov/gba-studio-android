@@ -1084,7 +1084,9 @@ public final class EditorActivity extends Activity {
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(6),dp(14),dp(6));
         boolean script=line.scriptOperand!=null;
-        body.addView(text(script?"Cambia el operador y el umbral sin cambiar la variable ni el destino del salto."
+        var branch=draft.branchDestination(line);
+        body.addView(text(branch!=null?"Cambia operador, umbral y paso de destino en una sola edición. La variable no cambia."
+                :script?"Cambia el operador y el umbral sin cambiar la variable ni el destino del salto."
                 :"Cambia la comparación y su valor sin cambiar la variable ni el evento.",14));
         var modes=StudioRomDialogue.Comparison.values();
         var options=new android.widget.Spinner(this);
@@ -1098,14 +1100,27 @@ public final class EditorActivity extends Activity {
         value.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         value.setText(draft.text(line));value.setContentDescription("Valor de la condición");
         body.addView(value);
+        EditText destination=new EditText(this);
+        if(branch!=null){
+            var operand=branch.scriptOperand;
+            body.addView(text("Paso de destino: "+operand.firstDestination()+"–"+operand.destinationLimit(),14));
+            destination.setSingleLine(true);
+            destination.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            destination.setText(draft.text(branch));destination.setContentDescription("Paso de destino");
+            body.addView(destination);
+        }
         Runnable back=()->showStudioDialogues(terrain,source,draft);
         var builder=new AlertDialog.Builder(this).setTitle(script?"Condición de script":"Editar condición").setView(body)
                 .setNegativeButton("Volver",(d,n)->back.run()).setPositiveButton("Vista previa",null);
-        if(draft.comparison(line)!=line.comparison()||!draft.text(line).equals(line.original))
+        if(draft.comparison(line)!=line.comparison()||!draft.text(line).equals(line.original)
+                ||branch!=null&&!draft.text(branch).equals(branch.original))
             builder.setNeutralButton("Restaurar original",(d,n)->{
                 if(!terrainCurrent(terrain)||draft!=dialogueDraft)return;
-                try{draft.restore(line);back.run();}
-                catch(IOException denied){status.setText(denied.getMessage());}
+                try{
+                    if(branch!=null)draft.applyBranch(draft.planBranch(line,line.comparison(),line.original,branch.original));
+                    else draft.restore(line);
+                    back.run();
+                }catch(IOException denied){status.setText(denied.getMessage());}
             });
         var dialog=builder.create();
         dialog.setOnCancelListener(d->back.run());dialog.show();
@@ -1113,6 +1128,17 @@ public final class EditorActivity extends Activity {
             if(!terrainCurrent(terrain)||draft!=dialogueDraft||!dialog.isShowing())return;
             try{
                 var mode=modes[options.getSelectedItemPosition()];
+                if(branch!=null){
+                    var edit=draft.planBranch(line,mode,value.getText().toString(),destination.getText().toString());
+                    new AlertDialog.Builder(this).setTitle("Salto propuesto")
+                            .setMessage("Variable "+mode.symbol+" "+edit.threshold+" → paso "+edit.target)
+                            .setNegativeButton("Volver",null).setPositiveButton("Añadir al borrador",(d,n)->{
+                                if(!terrainCurrent(terrain)||draft!=dialogueDraft||!dialog.isShowing())return;
+                                try{draft.applyBranch(edit);dialog.dismiss();back.run();}
+                                catch(IOException denied){destination.setError(denied.getMessage());}
+                            }).show();
+                    return;
+                }
                 var edit=draft.planComparison(line,mode,value.getText().toString());
                 new AlertDialog.Builder(this).setTitle("Condición propuesta")
                         .setMessage("Variable "+mode.symbol+" "+edit.replacement)
@@ -1476,7 +1502,7 @@ public final class EditorActivity extends Activity {
                     if(e.mapScripts){
                         Button scripts=new Button(this);
                         scripts.setText("Cuándo se llaman los scripts");
-                        scripts.setOnClickListener(v->showImportedMapScripts(base,e,mapDialog,scripts));
+                        scripts.setOnClickListener(v->showImportedMapScripts(base,e.group,e.map,mapDialog,scripts));
                         body.addView(scripts);
                     }
 
@@ -2219,24 +2245,41 @@ public final class EditorActivity extends Activity {
         return true;
     }
 
-    private void showImportedMapScripts(File base,FireRedMapCatalog.Entry entry,AlertDialog origin,Button button){
+    private void showImportedMapScripts(File base,int group,int map,AlertDialog origin,Button button){
         if(closed||busy||base!=original||!origin.isShowing())return;
         button.setEnabled(false);
         worker.execute(()->{
             studio.gba.core.FireRedMapScripts result=null;
             String failure=null;
-            try{result=FireRedMapCatalog.inspectScripts(base,entry.group,entry.map);}
+            try{result=FireRedMapCatalog.inspectScripts(base,group,map);}
             catch(IOException problem){failure=problem.getMessage();}
             final var directory=result;
             final String reason=failure;
             runOnUiThread(()->{
                 button.setEnabled(true);
                 if(closed||base!=original||!origin.isShowing())return;
-                var panel=new AlertDialog.Builder(this).setTitle("Scripts de mapa · Solo lectura")
+                var panel=new AlertDialog.Builder(this).setTitle(String.format(Locale.ROOT,
+                    "Scripts · Grupo %d · mapa %d",group,map))
                     .setPositiveButton("Volver al mapa",null);
                 if(directory==null){
                     panel.setMessage("No se reconoció la estructura. "+(reason==null?"":reason)).show();
                     return;
+                }
+                if(!directory.sharedBy.isEmpty()){
+                    panel.setNeutralButton("Mapas que comparten la tabla",(dialog,index)->{
+                        if(closed||base!=original||!origin.isShowing())return;
+                        String[] maps=new String[directory.sharedBy.size()];
+                        for(int i=0;i<maps.length;i++){
+                            var peer=directory.sharedBy.get(i);
+                            maps[i]=String.format(Locale.ROOT,"Grupo %d · mapa %d",peer.group(),peer.map());
+                        }
+                        new AlertDialog.Builder(this).setTitle("Misma dirección de tabla · Solo lectura")
+                            .setItems(maps,(picker,i)->{
+                                if(closed||base!=original||!origin.isShowing())return;
+                                var peer=directory.sharedBy.get(i);
+                                showImportedMapScripts(base,peer.group(),peer.map(),origin,button);
+                            }).setNegativeButton("Volver",null).show();
+                    });
                 }
                 if(directory.rows.isEmpty()){
                     panel.setMessage(directory.rootAddress==0?"No hay tabla de scripts.":"La tabla está vacía.").show();
@@ -2462,7 +2505,13 @@ public final class EditorActivity extends Activity {
         TextView listing=text("",13); listing.setTypeface(Typeface.MONOSPACE); listing.setTextIsSelectable(true);
         scroll.addView(listing); section.addView(scroll,new LinearLayout.LayoutParams(-1,dp(236)));
         Button jump=new Button(this);jump.setText("Seguir salto directo");
-        jump.setEnabled(false);section.addView(jump);
+        jump.setEnabled(false);
+        Button back=new Button(this);back.setText("Volver");
+        back.setEnabled(false);
+        LinearLayout codeActions=new LinearLayout(this);
+        codeActions.addView(jump,new LinearLayout.LayoutParams(0,-2,2));
+        codeActions.addView(back,new LinearLayout.LayoutParams(0,-2,1));
+        section.addView(codeActions);
         Button importAsm=new Button(this);importAsm.setText("Importar hasta 8 ventanas ASM");
         section.addView(importAsm);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Código de la ROM")
@@ -2475,23 +2524,21 @@ public final class EditorActivity extends Activity {
         });
         final class CodeWindow {
             List<GbaCodeInspector.Row> targets=List.of();
+            final GbaCodeInspector.Navigation history=new GbaCodeInspector.Navigation();
+            boolean reading;
         }
         CodeWindow current=new CodeWindow();
-        Runnable load=()->{
-            if(closed||busy||original!=base||!dialog.isShowing())return;
-            final int pc;
-            try{
-                String given=address.getText().toString().trim().replaceFirst("^(0x|0X)","");
-                if(!given.matches("[0-9a-fA-F]{1,8}"))throw new IllegalArgumentException();
-                pc=Integer.parseUnsignedInt(given,16);
-            }catch(IllegalArgumentException invalid){address.setError("Usa una dirección como 08000000.");return;}
-            GbaCodeInspector.Mode selected=mode.getSelectedItemPosition()==0?GbaCodeInspector.Mode.ARM:GbaCodeInspector.Mode.THUMB;
+        java.util.function.BiConsumer<GbaCodeInspector.CodeLocation,Boolean> read=(location,returning)->{
+            if(closed||busy||original!=base||!dialog.isShowing()||current.reading)return;
+            int pc=location.address();
+            var selected=location.mode();
             final Button go=dialog.getButton(AlertDialog.BUTTON_POSITIVE);go.setEnabled(false);
-            current.targets=List.of();jump.setEnabled(false);
-            listing.setText("Leyendo…");
+            current.reading=true;jump.setEnabled(false);back.setEnabled(false);
+            address.setEnabled(false);mode.setEnabled(false);address.setError(null);
             worker.execute(()->{
                 String output;
                 List<GbaCodeInspector.Row> options=List.of();
+                boolean valid;
                 try{
                     StringBuilder rows=new StringBuilder();
                     var preview=GbaCodeInspector.previewWithLiterals(base,pc,selected,24);
@@ -2511,17 +2558,39 @@ public final class EditorActivity extends Activity {
                         rows.append((char)10);
                     }
                     options=GbaCodeInspector.directNavigationTargets(preview);
-                    output=rows.toString();
-                } catch(IOException|IllegalArgumentException problem){output=error("No se leyó esa dirección",problem);}
+                    output=rows.toString();valid=true;
+                } catch(IOException|IllegalArgumentException problem){
+                    output=error("No se leyó esa dirección",problem);valid=false;
+                }
                 final String result=output;
                 final var targets=options;
+                final boolean success=valid;
                 runOnUiThread(()->{
                     if(closed||original!=base||!dialog.isShowing())return;
-                    listing.setText(result);scroll.scrollTo(0,0);go.setEnabled(true);
-                    current.targets=targets;jump.setEnabled(!targets.isEmpty());
+                    current.reading=false;go.setEnabled(true);address.setEnabled(true);mode.setEnabled(true);
+                    if(success&&(!returning||current.history.returnTo(location))){
+                        if(!returning)current.history.visit(location);
+                        listing.setText(result);scroll.scrollTo(0,0);
+                        address.setText(String.format(Locale.ROOT,"%08X",pc));
+                        mode.setSelection(selected==GbaCodeInspector.Mode.ARM?0:1);
+                        current.targets=targets;
+                    }else address.setError(result);
+                    jump.setEnabled(!current.targets.isEmpty());back.setEnabled(current.history.previous()!=null);
                 });
             });
         };
+        Runnable load=()->{
+            try{
+                String given=address.getText().toString().trim().replaceFirst("^(0x|0X)","");
+                if(!given.matches("[0-9a-fA-F]{1,8}"))throw new IllegalArgumentException();
+                var selected=mode.getSelectedItemPosition()==0?GbaCodeInspector.Mode.ARM:GbaCodeInspector.Mode.THUMB;
+                read.accept(new GbaCodeInspector.CodeLocation(Integer.parseUnsignedInt(given,16),selected),false);
+            }catch(IllegalArgumentException invalid){address.setError("Usa una dirección alineada dentro de la ROM.");}
+        };
+        back.setOnClickListener(v->{
+            var previous=current.history.previous();
+            if(previous!=null)read.accept(previous,true);
+        });
         jump.setOnClickListener(v->{
             if(closed||busy||original!=base||!dialog.isShowing())return;
             var targets=current.targets;
@@ -2535,15 +2604,13 @@ public final class EditorActivity extends Activity {
                 .setNegativeButton("Cancelar",null).setItems(choices,(picker,index)->{
                     if(closed||busy||original!=base||!dialog.isShowing()||current.targets!=targets)return;
                     var row=targets.get(index);
-                    address.setText(String.format(Locale.ROOT,"%08X",row.targetAddress));
-                    mode.setSelection(row.targetMode==GbaCodeInspector.Mode.ARM?0:1);
-                    load.run();
+                    read.accept(new GbaCodeInspector.CodeLocation(row.targetAddress,row.targetMode),false);
                 }).show();
         });
         dialog.setOnShowListener(unused->{
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->load.run());
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-                if(busy||original!=base)return;
+                if(busy||original!=base||current.reading)return;
                 final int pc;
                 try{
                     String given=address.getText().toString().trim().replaceFirst("^(0x|0X)","");

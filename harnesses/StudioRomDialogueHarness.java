@@ -2060,12 +2060,46 @@ public final class StudioRomDialogueHarness {
                 draft.undo();
                 require(draft.comparison(threshold)==next&&draft.text(threshold).equals("-8"),"undo restores both operands");
                 draft.restore(threshold);
-                if(i%2==0){draft.add(edit);draft.add(targetEdit);}
+                if(i%3==0){
+                    require(draft.branchDestination(threshold)==line&&draft.branchDestination(line)==null,
+                            "only pair exact condition and destination row");
+                    int unchanged=draft.count();
+                    refuse(()->draft.planBranch(threshold,next,"-8","3"),"reject backwards without staging condition");
+                    refuse(()->draft.planBranch(threshold,next,"32768",Integer.toString(replacement)),
+                            "reject invalid condition without staging target");
+                    var group=draft.planBranch(threshold,next,"-8",Integer.toString(replacement));
+                    refuse(()->source.draft().applyBranch(group),"cannot apply another draft's branch review");
+                    require(draft.count()==unchanged,"invalid preview cannot change draft");
+                    draft.add(targetEdit);
+                    refuse(()->draft.applyBranch(group),"new draft changes invalidate older review");
+                    draft.undo();
+                    draft.applyBranch(group);
+                    require(draft.count()==unchanged+2&&draft.text(line).equals(Integer.toString(replacement))
+                            &&draft.comparison(threshold)==next,"both changes apply in one step");
+                    draft.undo();
+                    require(draft.count()==unchanged&&draft.text(line).equals(line.original)
+                            &&draft.comparison(threshold)==threshold.comparison(),"one undo restores both rows");
+                    draft.applyBranch(draft.planBranch(threshold,next,"-8",Integer.toString(replacement)));
+                    draft.applyBranch(draft.planBranch(threshold,threshold.comparison(),threshold.original,line.original));
+                    require(draft.count()==unchanged,"group can restore original as one step");
+                    draft.undo();
+                    require(draft.count()==unchanged+2,"undo restoration restores both prior rows");
+                }else if(i%2==0){draft.add(edit);draft.add(targetEdit);}
                 else{draft.add(targetEdit);draft.add(edit);}
                 if(!packed)expected[at+1]=(byte)((expected[at+1]&0xf8)|next.ordinal());
                 else expected[at]=(byte)(GameScriptCompiler.Op.JUMP_IF_EQ.id+next.ordinal());
                 expected[at+6]=(byte)-8;
-            }else draft.add(targetEdit);
+            }else{
+                var threshold=source.lines().stream().filter(r->r.event==line.event&&r.comparison()!=null
+                        &&r.scriptOperand!=null&&!r.scriptOperand.jumpDestination()).findFirst().orElseThrow();
+                // Zero satisfies both the original >= -7 and the new <= 0.
+                // Changing the paired destination makes the green SET run.
+                var mode=StudioRomDialogue.Comparison.AT_MOST;
+                draft.applyBranch(draft.planBranch(threshold,mode,"0",Integer.toString(replacement)));
+                expected[at+1]=(byte)(((replacement-1)<<3)|mode.ordinal());
+                expected[at+6]=0;
+                expected[at+7]=0;
+            }
         }
         var patch=work.resolve("conditional-destination.bps");
         var output=work.resolve("branch-patched.gba");
@@ -2167,6 +2201,7 @@ public final class StudioRomDialogueHarness {
         if(args.length>1&&args[1].equals("script-conditional-target-native")){scriptConditionalDestinations(Path.of(args[0]),true);return;}
         if(args.length==1)scriptConditionalDestinations(Path.of(args[0]).resolve("conditional-targets"),false);
         if(args.length>1&&args[1].equals("script-destination-native")){scriptDestination(Path.of(args[0]));return;}
+        if(args.length>1&&args[1].equals("script-conditional-branch-only")){scriptConditionalDestinations(Path.of(args[0]),false);return;}
         if(args.length==1)scriptDestination(Path.of(args[0]).resolve("direct-jump"));
         if(args.length>1&&args[1].equals("script-comparator-native")){scriptComparisons(Path.of(args[0]),true,true);return;}
         if(args.length==1||args[1].equals("script-comparison-native"))scriptComparisons(Path.of(args[0]),args.length>1,false);

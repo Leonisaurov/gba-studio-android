@@ -996,6 +996,59 @@ public final class StudioRomDialogue {
             if(line.comparison()!=null)return planComparison(line,comparison(line),entered);
             return StudioRomDialogue.this.plan(line,entered,limit(line));
         }
+        /** Companion row of a conditional branch in this exact editable script. */
+        public Line branchDestination(Line condition){
+            if(condition==null||!lines.contains(condition)||condition.scriptOperand==null
+                    ||condition.scriptOperand.jumpDestination()||condition.comparison()==null)return null;
+            return lines.stream().filter(row->row.scene==condition.scene&&row.event==condition.event
+                    &&row.start==condition.start-5&&row.scriptOperand!=null&&row.scriptOperand.jumpDestination()
+                    &&row.scriptOperand.instruction()==condition.scriptOperand.instruction()).findFirst().orElse(null);
+        }
+
+        public final class BranchEdit {
+            private final Line condition,destination;
+            private final Edit beforeCondition,beforeDestination,nextCondition,nextDestination;
+            public final String threshold,target;
+            private BranchEdit(Line condition,Line destination,Edit nextCondition,Edit nextDestination,
+                               String threshold,String target){
+                this.condition=condition;this.destination=destination;
+                this.beforeCondition=changes.get(condition);this.beforeDestination=changes.get(destination);
+                this.nextCondition=nextCondition;this.nextDestination=nextDestination;
+                this.threshold=threshold;this.target=target;
+            }
+            private Draft owner(){return Draft.this;}
+        }
+
+        /** Validate the complete branch before offering a single review/undo step. */
+        public BranchEdit planBranch(Line condition,Comparison mode,String entered,String targetStep)throws IOException{
+            var destination=branchDestination(condition);
+            if(destination==null||mode==null)throw new IOException("Selecciona un salto condicional reconocido.");
+            String threshold=signedValue(entered);
+            String target=targetStep!=null?targetStep.trim():"";
+            if(!target.matches("[0-9]{1,3}"))throw new IOException("Escribe un número de paso válido.");
+            target=Integer.toString(Integer.parseInt(target));
+            if(mode==comparison(condition)&&threshold.equals(text(condition))&&target.equals(text(destination)))
+                throw new IOException("El salto no cambió.");
+            Edit nextCondition=mode==condition.comparison()&&threshold.equals(condition.original)
+                    ?null:planComparison(condition,mode,threshold);
+            Edit nextDestination=target.equals(destination.original)?null:StudioRomDialogue.this.plan(destination,target);
+            return new BranchEdit(condition,destination,nextCondition,nextDestination,threshold,target);
+        }
+
+        public void applyBranch(BranchEdit edit)throws IOException{
+            if(edit==null||edit.owner()!=this||changes.get(edit.condition)!=edit.beforeCondition
+                    ||changes.get(edit.destination)!=edit.beforeDestination)
+                throw new IOException("El borrador cambió. Revisa el salto de nuevo.");
+            var prior=new ArrayList<Change>();
+            if(edit.beforeCondition!=null||edit.nextCondition!=null)prior.add(new Change(edit.condition,edit.beforeCondition));
+            if(edit.beforeDestination!=null||edit.nextDestination!=null)prior.add(new Change(edit.destination,edit.beforeDestination));
+            int count=changes.size()-prior.stream().mapToInt(change->change.before==null?0:1).sum()
+                    +(edit.nextCondition==null?0:1)+(edit.nextDestination==null?0:1);
+            if(count>MAX_LINES)throw new IOException("Exporta este borrador antes de añadir más diálogos.");
+            remember(prior);
+            put(edit.condition,edit.nextCondition);put(edit.destination,edit.nextDestination);
+        }
+
         public ScriptFlagMode scriptFlagMode(Line line){
             if(line==null||!lines.contains(line)||line.scriptOperand==null||!line.scriptOperand.flagState())
                 throw new IllegalArgumentException("No es una bandera de este script.");

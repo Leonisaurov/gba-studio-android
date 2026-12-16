@@ -219,6 +219,11 @@ una instrucción de varios bytes que ya aparece en esa ventana. Puedes leer
 el destino aunque esté fuera de la ventana actual; eso no implica que el
 juego llegue a ejecutarlo.
 
+**Volver** restaura la dirección y el modo de la última ventana leída,
+hasta 16 pasos dentro de la sesión. Una dirección incompleta o fuera del
+archivo no sustituye la vista anterior ni consume un paso. El historial
+se pierde al cerrar el visor y no afecta la ROM ni el parche.
+
 ## Cuándo se llaman los scripts del mapa
 
 Para el perfil original de Rojo Fuego USA Rev. 1, la ficha de un mapa
@@ -236,3 +241,9 @@ exclusiva sobre todos los datos de una ROM ni habilita cambios. El formato
 de las tablas se contrastó con [el lector de pret/pokefirered](https://github.com/pret/pokefirered/blob/master/src/script.c)
 y [sus constantes](https://github.com/pret/pokefirered/blob/master/include/constants/map_scripts.h);
 el arnés usa mapas sintéticos.
+
+**Mapas que comparten la tabla** enumera otros mapas cuyo encabezado
+validado apunta a la misma dirección de directorio. Al elegir uno, se
+vuelve a validar la ROM y se abre su ficha de scripts en modo de solo
+lectura. Compartir dirección no implica rutas de juego compartidas ni
+permite editar esos datos.

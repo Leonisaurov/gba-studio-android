@@ -105,8 +105,19 @@ public final class FireRedMapCatalogHarness {
                 new FireRedMapScripts.Condition(pointer(0x2bb),0x4050,7,pointer(0x709)))),
                 "two raw operands with exact ordered records and opaque script targets");
         check(scripts(path, b, 1).rootAddress==0 && scripts(path,b,1).rows.isEmpty(),"absent directory");
-        check(scripts(path, b.putInt(ONE+8,pointer(0x2a1)),1).rows.equals(directory.rows),
-                "exact shared directory root can be inspected");
+        check(directory.sharedBy.isEmpty(),"unrelated/absent roots are not peers");
+        var peerView=scripts(path, b.putInt(ONE+8,pointer(0x2a1)),1);
+        check(peerView.rows.equals(directory.rows)
+                && peerView.sharedBy.equals(List.of(new FireRedMapScripts.MapReference(0,0))),
+                "exact peer root can be inspected and excludes the current map");
+        check(scripts(path,b,0).sharedBy.equals(List.of(new FireRedMapScripts.MapReference(0,1))),
+                "root sharing is reciprocal across validated headers");
+        try { peerView.sharedBy.clear(); throw new AssertionError("peer list was mutable"); }
+        catch (UnsupportedOperationException expected) {}
+        b.putInt(TWO+8,pointer(0x2a1));
+        check(scripts(path,b,0).sharedBy.equals(List.of(new FireRedMapScripts.MapReference(0,1),
+                new FireRedMapScripts.MapReference(1,0))),"cross-group reference in catalog order");
+        check(peerView.sharedBy.size()==1,"old display keeps its exact snapshot");
         for (var bad : List.of(scriptFixture().put(0x2a6,(byte)1),scriptFixture().put(0x2a6,(byte)8),
                 scriptFixture().putInt(0x2a2,pointer(0x500)), // points to map grid
                 scriptFixture().putInt(0x2b7,pointer(0x2bc)), // points into own condition table

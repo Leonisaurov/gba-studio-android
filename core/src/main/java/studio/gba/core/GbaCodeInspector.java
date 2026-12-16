@@ -21,6 +21,39 @@ public final class GbaCodeInspector {
     public enum Mode { ARM, THUMB }
     public enum Kind { INSTRUCTION, DIRECT_BRANCH, UNKNOWN, TRUNCATED }
 
+    public record CodeLocation(int address, Mode mode) {
+        public CodeLocation {
+            checkStart(address, mode, 1, ROM_WINDOW_BYTES);
+        }
+    }
+
+    /** Back stack for a single open ROM inspection session. Call only after a successful read. */
+    public static final class Navigation {
+        private static final int BACK_LIMIT = 16;
+        private final java.util.ArrayDeque<CodeLocation> back = new java.util.ArrayDeque<>();
+        private CodeLocation current;
+
+        public CodeLocation current() { return current; }
+        public CodeLocation previous() { return back.peekLast(); }
+
+        public void visit(CodeLocation location) {
+            if (location == null) throw new IllegalArgumentException("Location required");
+            if (location.equals(current)) return;
+            if (current != null) {
+                if (back.size() == BACK_LIMIT) back.removeFirst();
+                back.addLast(current);
+            }
+            current = location;
+        }
+
+        /** Never mutate the stack for a stale navigation completion. */
+        public boolean returnTo(CodeLocation location) {
+            if (location == null || !location.equals(previous())) return false;
+            current = back.removeLast();
+            return true;
+        }
+    }
+
     public static final class Row {
         public final int address, raw, width;
         public final Kind kind;

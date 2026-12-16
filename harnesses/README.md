@@ -182,3 +182,9 @@ allowing the cyclic rotation of the playback cursor. An unchanged ROM and
 the wrong button are controls. This measures what the game put in the
 uploaded bank, not rendered PCM or physical hardware. The ordinary full
 runner adds this check without removing the separate PCM measurements.
+
+The Studio-authored conditional branch editor can review the operator,
+threshold and destination together. Its host checks cover one-step undo,
+restoring the original, stale reviews and exact BPS round trips across compact
+and wide targets. The `script-conditional-target` mGBA fixture uses the same
+grouped draft action to switch the scene revealed by the script.

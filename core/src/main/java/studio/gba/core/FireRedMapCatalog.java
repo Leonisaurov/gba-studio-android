@@ -216,6 +216,7 @@ public final class FireRedMapCatalog {
         for (int g = 0; g < counts.length; g++) addOwner(owners, u32(groups, g * 4), 4L * counts[g]);
         int maxLayout = maps.stream().mapToInt(row -> row.layoutId).max().orElse(0);
         addOwner(owners, layoutRoot, 4L * maxLayout);
+        var peers = new ArrayList<FireRedMapScripts.MapReference>();
         for (var row : maps) {
             // Check the directory pointer again against this very descriptor.
             if (u32(read(file, row.anchor + 8, 4, 4), 0) != row.scriptRoot) throw invalid("raíz de scripts cambió");
@@ -228,8 +229,10 @@ public final class FireRedMapCatalog {
             addOwner(owners, row.connectionRoot, 8);
             addOwner(owners, row.connectionRows, 12L * row.links.size());
             if (row.scriptRoot != selected.scriptRoot) addOwner(owners, row.scriptRoot, 1);
+            else if (row != selected && row.scriptRoot != 0)
+                peers.add(new FireRedMapScripts.MapReference(row.group, row.map));
         }
-        return FireRedMapScripts.read(file, selected.scriptRoot, owners);
+        return FireRedMapScripts.read(file, selected.scriptRoot, owners, peers);
     }
 
     private static void addOwner(List<FireRedMapScripts.Span> owners, long address, long length) {

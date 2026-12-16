@@ -270,12 +270,34 @@ public final class GbaCodeInspectorHarness {
         }
     }
 
+    private static void navigationHistory() {
+        var history=new GbaCodeInspector.Navigation();
+        var arm=new GbaCodeInspector.CodeLocation(BASE,Mode.ARM);
+        var thumb=new GbaCodeInspector.CodeLocation(BASE,Mode.THUMB);
+        expect(history.current()==null && !history.returnTo(arm),"empty history");
+        history.visit(arm);
+        history.visit(arm);
+        expect(history.previous()==null,"duplicate load should not add an entry");
+        history.visit(thumb);
+        expect(history.previous().equals(arm),"same address in different mode retains history");
+        expect(!history.returnTo(thumb) && history.current().equals(thumb),"stale return cannot mutate history");
+        expect(history.returnTo(arm) && history.previous()==null,"return restores mode without adding an entry");
+        for(int i=1;i<=20;i++) history.visit(new GbaCodeInspector.CodeLocation(BASE+4*i,Mode.ARM));
+        for(int i=19;i>=4;i--){
+            var expected=new GbaCodeInspector.CodeLocation(BASE+4*i,Mode.ARM);
+            expect(history.previous().equals(expected) && history.returnTo(expected),"bounded back order at "+i);
+        }
+        expect(history.previous()==null,"back-stack cap of sixteen");
+        rejected(()->new GbaCodeInspector.CodeLocation(BASE+2,Mode.ARM));
+    }
+
     public static void main(String[] args) throws Exception {
         arm();
         thumb();
         limitsAndFiles();
         literalPreview();
         navigation();
+        navigationHistory();
         System.out.println("PASS GBA ARM/Thumb preview: " + checks + " syntax, branch, ownership, and window checks");
     }
 }
