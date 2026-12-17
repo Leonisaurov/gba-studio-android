@@ -635,6 +635,47 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_METADATA_GRID_INTERSECTIONS_READ_ONLY_OK");
     }
 
+    private static void metadataConnectionOverlaps(File path)throws IOException{
+        var bytes=fixture().putInt(TWO+12,pointer(ZERO+24));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(0));
+        var rows=nav.metadataConnectionOverlaps();
+        check(rows.size()==1,"empty but validated connection descriptor, not phantom rows");
+        var descriptor=rows.get(0);
+        check(descriptor.other==maps.get(2)&&!descriptor.layout&&descriptor.descriptor&&descriptor.sourceMetadata
+                &&descriptor.start==BASE+ZERO+24&&descriptor.end==BASE+ZERO+28
+                &&descriptor.firstConnection==0&&descriptor.lastConnection==0
+                &&descriptor.label().contains("4 bytes desde 0x08000158"),"exact header/descriptor bytes");
+        var peer=nav.inspectMetadataConnectionOverlap(descriptor);
+        var reverse=peer.metadataConnectionOverlaps();
+        check(peer.current==maps.get(2)&&peer.back().current==maps.get(0)&&reverse.size()==1
+                &&!reverse.get(0).sourceMetadata&&reverse.get(0).start==descriptor.start
+                &&reverse.get(0).end==descriptor.end,"reciprocal and back");
+        try{peer.inspectMetadataConnectionOverlap(descriptor);throw new AssertionError("stale row");}
+        catch(IllegalArgumentException expected){}
+        try{rows.clear();throw new AssertionError("mutable rows");}catch(UnsupportedOperationException expected){}
+        var foreign=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),foreign.get(2)),maps.get(0))
+                .metadataConnectionOverlaps().isEmpty(),"exclude another snapshot");
+        bytes.putInt(TWO+12,pointer(ZERO+28));
+        var adjacent=read(path,bytes);
+        check(RomMapNavigation.start(adjacent,adjacent.get(0)).metadataConnectionOverlaps().isEmpty(),"touching only");
+        bytes=fixture().putInt(LINKS+4,pointer(0x258));
+        var actual=read(path,bytes);
+        var layoutNav=RomMapNavigation.start(actual,actual.get(2));
+        var connection=layoutNav.metadataConnectionOverlaps().get(0);
+        check(layoutNav.metadataConnectionOverlaps().size()==1&&connection.other==actual.get(1)
+                &&connection.layout&&!connection.descriptor&&connection.sourceMetadata
+                &&connection.start==BASE+0x258&&connection.end==BASE+0x25c
+                &&connection.firstConnection==1&&connection.lastConnection==1,"layout tail intersects connection row");
+        bytes=fixture().putInt(ZERO+12,pointer(ZERO+24));
+        var own=read(path,bytes); var ownNav=RomMapNavigation.start(own,own.get(0));
+        var ownRows=ownNav.metadataConnectionOverlaps();
+        check(ownRows.size()==1&&ownNav.inspectMetadataConnectionOverlap(ownRows.get(0))==ownNav,"self once");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        System.out.println("STUDIO_MAP_METADATA_CONNECTION_INTERSECTIONS_READ_ONLY_OK");
+    }
+
     private static void metadataEventOverlaps(File path)throws IOException{
         var bytes=fixture().putInt(TWO+4,pointer(0x2e0))
                 .put(0x2e0,(byte)1).put(0x2e2,(byte)1)
@@ -1295,6 +1336,46 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_OBJECT_CLONE_NAVIGATION_REQUIRES_UNIQUE_EXACT_RECORD_AND_TERRAIN_OK");
     }
 
+    private static void staticWarpReturnRecords(File p)throws IOException {
+        var bytes=fixture();
+        int from=0x640, to=0x680;
+        bytes.putInt(ONE+4,pointer(0x3c0)).put(0x3c1,(byte)2).putInt(0x3c8,pointer(from));
+        bytes.putInt(TWO+4,pointer(0x400)).put(0x401,(byte)2).putInt(0x408,pointer(to));
+        writeWarp(bytes,from,1,2,1,0,1);
+        writeWarp(bytes,from+8,1,2,1,0,0); // Coordinates alone cannot identify the returning record.
+        writeWarp(bytes,to,3,2,0,1,0);
+        writeWarp(bytes,to+8,3,2,0,1,0);
+        var catalog=read(p,bytes);
+        var nav=RomMapNavigation.start(catalog,catalog.get(1));
+        var rows=nav.outgoingWarps(catalog.get(1),decode(p,ONE));
+        var same=RomMapNavigation.WarpReturn.SAME_SLOT;
+        var different=RomMapNavigation.WarpReturn.DIFFERENT_SLOT;
+        check(rows.size()==2&&rows.get(0).returnRecord==same&&rows.get(1).returnRecord==different,
+                "only an exact return to the declaring slot is reciprocal, despite stacked cells");
+        check(rows.get(0).label().contains("mismo acceso")&&rows.get(1).label().contains("otro acceso")
+                &&rows.get(0).label().contains("no confirma tránsito"),"read-only UI wording");
+        var dest=RomMapNavigation.start(catalog,catalog.get(2));
+        var reverse=dest.outgoingWarps(catalog.get(2),decode(p,TWO));
+        check(reverse.get(0).returnRecord==different&&reverse.get(1).returnRecord==same,
+                "reciprocity agrees from the other side");
+        bytes.put(from+5,(byte)0);
+        Files.write(p.toPath(),bytes.array());
+        check(nav.outgoingWarps(catalog.get(1),decode(p,ONE)).get(0).returnRecord
+                ==RomMapNavigation.WarpReturn.SOURCE_CHANGED,"same coordinates, changed source slot destination");
+        bytes.put(from+5,(byte)1).put(to+8+5,(byte)255);
+        var dynamic=read(p,bytes);
+        check(RomMapNavigation.start(dynamic,dynamic.get(1)).outgoingWarps(dynamic.get(1),decode(p,ONE))
+                .get(0).returnRecord==RomMapNavigation.WarpReturn.NO_STATIC_RECORD,"dynamic target is not one-way proof");
+        bytes.put(from+5,(byte)255);
+        var unresolved=read(p,bytes);
+        var unresolvedRow=RomMapNavigation.start(unresolved,unresolved.get(1))
+                .outgoingWarps(unresolved.get(1),decode(p,ONE)).get(0);
+        check(unresolvedRow.returnRecord==RomMapNavigation.WarpReturn.NOT_APPLICABLE,
+                "unknown departure has no return classification");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(p.toPath())),"read-only");
+        System.out.println("STUDIO_STATIC_WARP_EXACT_RETURN_RECORDS_READ_ONLY_OK");
+    }
+
     private static void warpNavigation(File p)throws IOException {
         ByteBuffer b=fixture();
         final int sourceEvents=0x3c0, targetEvents=0x400, sourceRows=0x640, targetRows=0x680;
@@ -1578,6 +1659,7 @@ public final class FireRedMapCatalogHarness {
             connectionGridOverlaps(p);
             mapMetadataOverlaps(p);
             metadataEventOverlaps(p);
+            metadataConnectionOverlaps(p);
             navigation(p);
             incomingConnections(p);
             connectionReferences(p);
@@ -1585,6 +1667,7 @@ public final class FireRedMapCatalogHarness {
             connectionBorders(p);
             returnGeometry(p);
             layoutAliases(p);
+            staticWarpReturnRecords(p);
             warpNavigation(p);
             cloneNavigation(p);
             terrainProfiles(p);

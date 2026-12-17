@@ -2221,6 +2221,22 @@ public final class EditorActivity extends Activity {
                         });
                         body.addView(travel);
                     }
+                    var metadataConnections=navigation.metadataConnectionOverlaps();
+                    if(!metadataConnections.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Conexiones y cabeceras de mapa o disposición solapadas ("+metadataConnections.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=metadataConnections.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectMetadataConnectionOverlap(metadataConnections.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
                     var connectionEvents=navigation.connectionEventOverlaps();
                     if(!connectionEvents.isEmpty()){
                         Button overlap=new Button(this);

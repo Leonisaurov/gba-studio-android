@@ -1033,6 +1033,65 @@ public final class RomMapNavigation {
         return moveTo(row.other, null);
     }
 
+    /** Shared physical bytes, not an inferred route or permission to edit either record. */
+    public static final class MetadataConnectionOverlap {
+        public final FireRedMapCatalog.Entry other;
+        public final boolean layout, sourceMetadata, descriptor;
+        public final long start, end;
+        public final int firstConnection, lastConnection;
+        private final Object origin;
+
+        private MetadataConnectionOverlap(FireRedMapCatalog.Entry other, boolean layout,
+                boolean sourceMetadata, boolean descriptor, long connectionStart,
+                long start, long end, Object origin) {
+            this.other = other; this.layout = layout; this.sourceMetadata = sourceMetadata;
+            this.descriptor = descriptor; this.start = start; this.end = end; this.origin = origin;
+            firstConnection = descriptor ? 0 : (int)((start - connectionStart) / 12) + 1;
+            lastConnection = descriptor ? 0 : (int)((end - 1 - connectionStart) / 12) + 1;
+        }
+
+        public String label() {
+            String metadata = layout ? "Disposición" : "Cabecera de mapa";
+            String connection = descriptor ? "Cabecera de conexiones" : "Conexión #" + firstConnection;
+            if (lastConnection != firstConnection) connection += "–" + lastConnection;
+            return other.label() + "\n" + (sourceMetadata ? metadata + " · " + connection : connection + " · " + metadata)
+                    + String.format(java.util.Locale.ROOT, " · %d bytes desde 0x%08X", end - start, start);
+        }
+    }
+
+    private void metadataConnectionRows(List<MetadataConnectionOverlap> rows, FireRedMapCatalog.Entry other,
+            FireRedMapCatalog.Entry metadata, FireRedMapCatalog.Entry connections, boolean sourceMetadata) {
+        for (boolean layout : new boolean[]{false, true}) {
+            long from = layout ? metadata.layoutRecord : metadata.mapHeaderAddress();
+            for (boolean descriptor : new boolean[]{true, false}) {
+                long connectionStart = descriptor ? connections.connectionRoot : connections.connectionRows;
+                if (connectionStart == 0) continue;
+                long lo = Math.max(from, connectionStart);
+                long hi = Math.min(from + 28L, connectionStart + (descriptor ? 8L : 12L * connections.links.size()));
+                if (lo < hi) rows.add(new MetadataConnectionOverlap(other, layout, sourceMetadata,
+                        descriptor, connectionStart, lo, hi, stamp));
+            }
+        }
+    }
+
+    public List<MetadataConnectionOverlap> metadataConnectionOverlaps() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var rows = new ArrayList<MetadataConnectionOverlap>();
+        for (var other : maps) {
+            if (other.catalogIdentity != current.catalogIdentity) continue;
+            metadataConnectionRows(rows, other, current, other, true);
+            if (other != current) metadataConnectionRows(rows, other, other, current, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectMetadataConnectionOverlap(MetadataConnectionOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.other.group, row.other.map)) != row.other)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return row.other == current ? this : moveTo(row.other, null);
+    }
+
     /** Exact intersection of a fixed map record and a validated event row table. */
     public static final class MetadataEventOverlap {
         public final FireRedMapCatalog.Entry other;
@@ -1139,17 +1198,21 @@ public final class RomMapNavigation {
         LANDING_OUTSIDE, LANDING_UNDEFINED, INDEXED
     }
 
+    /** Comparison of literal catalog slots, not a guarantee of an in-game return. */
+    public enum WarpReturn { NOT_APPLICABLE, SOURCE_CHANGED, NO_STATIC_RECORD, SAME_SLOT, DIFFERENT_SLOT }
+
     public static final class OutgoingWarp {
         public final int sourceSlot, x, y;
         public final WarpStatus status;
+        public final WarpReturn returnRecord;
         private final RomMapView.Overlay overlay;
         private final Warp reference;
         private final FireRedMapCatalog.WarpCell landing;
 
         private OutgoingWarp(int sourceSlot, RomMapView.Overlay overlay, WarpStatus status, Warp reference,
-                             FireRedMapCatalog.WarpCell landing) {
+                             FireRedMapCatalog.WarpCell landing, WarpReturn returnRecord) {
             this.sourceSlot = sourceSlot; this.overlay = overlay; this.status = status;
-            this.reference = reference; this.landing = landing;
+            this.reference = reference; this.landing = landing; this.returnRecord = returnRecord;
             x = overlay.x; y = overlay.y;
         }
 
@@ -1174,10 +1237,34 @@ public final class RomMapNavigation {
                             + (status == WarpStatus.LANDING_OUTSIDE ? " · Fuera del trazado" : " · Terreno no definido");
                 case INDEXED: return source + " → " + reference.target.label() + " · Acceso #" + reference.slot
                         + " (" + landing.x + ", " + landing.y + ")"
-                        + "\nUbicación del catálogo; no confirma tránsito en el juego.";
+                        + "\n" + returnLabel() + " · Solo catálogo; no confirma tránsito en el juego.";
                 default: return source + " · Registro de destino incompleto o inválido";
             }
         }
+
+        private String returnLabel() {
+            switch (returnRecord) {
+                case SAME_SLOT: return "El destino referencia este mismo acceso";
+                case DIFFERENT_SLOT: return "El destino referencia otro acceso";
+                case NO_STATIC_RECORD: return "Sin retorno estático confirmado";
+                case SOURCE_CHANGED: return "El origen no coincide con el catálogo indexado";
+                default: throw new AssertionError(returnRecord);
+            }
+        }
+    }
+
+    private WarpReturn warpReturn(int slot, Warp reference) {
+        var indexed = current.staticWarps.stream().filter(w -> w.slot == slot).findFirst().orElse(null);
+        if (indexed == null || indexed.x != reference.x || indexed.y != reference.y
+                || indexed.group != reference.target.group || indexed.map != reference.target.map
+                || indexed.targetSlot != reference.slot
+                || current.warpCells.get(slot).location != RomMapEventIndex.Location.DEFINED_CELL)
+            return WarpReturn.SOURCE_CHANGED;
+        var regreso = reference.target.staticWarps.stream().filter(w -> w.slot == reference.slot)
+                .findFirst().orElse(null);
+        if (regreso == null) return WarpReturn.NO_STATIC_RECORD;
+        return regreso.group == current.group && regreso.map == current.map && regreso.targetSlot == slot
+                ? WarpReturn.SAME_SLOT : WarpReturn.DIFFERENT_SLOT;
     }
 
     public List<OutgoingWarp> outgoingWarps(FireRedMapCatalog.MapView source) {
@@ -1217,7 +1304,8 @@ public final class RomMapNavigation {
                     }
                 }
             }
-            results.add(new OutgoingWarp(results.size(), overlay, status, reference, landing));
+            var returnRecord = reference == null ? WarpReturn.NOT_APPLICABLE : warpReturn(results.size(), reference);
+            results.add(new OutgoingWarp(results.size(), overlay, status, reference, landing, returnRecord));
         }
         return Collections.unmodifiableList(results);
     }
