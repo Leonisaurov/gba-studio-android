@@ -1619,6 +1619,42 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_IMPORTED_OBJECT_GRAPHICS_IDS_AREA_STACKS_RAW_AND_READ_ONLY_OK");
     }
 
+    private static void wordOwnership(File p,ByteBuffer b,int group,int map,boolean conflict,int... offsets)throws IOException{
+        byte[] original=b.array().clone();
+        Files.write(p.toPath(),original);
+        var addresses=java.util.Arrays.stream(offsets).mapToObj(offset->BASE+offset).toList();
+        try(var file=new RandomAccessFile(p,"r")){
+            try{
+                FireRedMapCatalog.requireUnaliasedTerrainWordsSchema(file,BASE+ROOT,BASE+LAYOUTS,new int[]{2,1},
+                        2,group,map,addresses);
+                check(!conflict,"expected terrain ownership refusal");
+            }catch(IOException expected){
+                check(conflict && expected.getMessage().contains("palabra de terreno"),"wrong terrain ownership result: "+expected);
+            }
+        }
+        check(java.util.Arrays.equals(original,Files.readAllBytes(p.toPath())),"ownership check is read-only");
+    }
+
+    private static void terrainWordOwnership(File p)throws IOException{
+        wordOwnership(p,fixture(),1,0,false,0x600,0x616); // first and last aligned word
+        wordOwnership(p,fixture(),1,0,true,0x5fe);
+        wordOwnership(p,fixture(),1,0,true,0x618);
+        wordOwnership(p,fixture(),1,0,true,0x601);
+        wordOwnership(p,fixture(),1,0,true,0x600,0x600);
+        wordOwnership(p,fixture(),0,0,true,0x500); // Two map entries use the exact same grid.
+        var events=fixture().putInt(0x304,pointer(0x600));
+        wordOwnership(p,events,1,0,true,0x610); // A peer object row covers part of the selected grid.
+        var links=fixture().putInt(LINKS+4,pointer(0x600)).put(0x600,(byte)3)
+                .putInt(0x604,0).put(0x608,(byte)1).put(0x609,(byte)0);
+        wordOwnership(p,links,1,0,true,0x60c,0x60a);
+        wordOwnership(p,links,1,0,false,0x60c);
+        var border=fixture().putInt(0x220+8,pointer(0x608));
+        wordOwnership(p,border,1,0,true,0x608);
+        wordOwnership(p,border,1,0,false,0x606,0x610);
+        wordOwnership(p,fixture().putInt(ZERO+8,pointer(0x601)),1,0,true,0x600); // Opaque script root touches byte 2.
+        System.out.println("FIRERED_TERRAIN_WORD_CATALOG_OWNERSHIP_OK");
+    }
+
     private static void synthetic() throws IOException{
         File p=File.createTempFile("studio-map-catalog-test",".gba");
         try{
@@ -1641,6 +1677,7 @@ public final class FireRedMapCatalogHarness {
             catch(IOException expected){}
             directMapLookup(p);
             provenance(p);
+            terrainWordOwnership(p);
             mapScriptDirectories(p);
             mapScriptCallers(p);
             catalogFilters(p);

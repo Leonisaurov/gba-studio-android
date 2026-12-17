@@ -333,8 +333,37 @@ public final class FireRedMapCatalog {
         return List.copyOf(out);
     }
 
+    /**
+     * Read-only preflight against the complete known catalog of this file.
+     * Addresses are absolute GBA ROM addresses, not file offsets. A selected
+     * grid may share bytes with another structure, even at an equal pointer.
+     * Opaque scripts are only protected at their declared entry address here;
+     * success does not authorize an edit or prove that unknown data is absent.
+     */
+    static void requireUnaliasedTerrainWordsSchema(RandomAccessFile file,long groupRoot,long layoutRoot,
+            int[] counts,int layoutLimit,int group,int map,List<Long> addresses)throws IOException{
+        if(counts==null||!validId(group,map,counts)||addresses==null||addresses.isEmpty()
+                ||addresses.size()>1024)throw invalid("consulta de propiedad de terreno");
+        var maps=indexSchema(file,groupRoot,layoutRoot,counts,layoutLimit);
+        var selected=maps.stream().filter(row->row.group==group&&row.map==map).findFirst().orElseThrow();
+        var owners=structuralOwners(file,maps,groupRoot,layoutRoot,counts,selected);
+        for(var row:maps)addOwner(owners,row.scriptRoot,1);
+        var seen=new java.util.HashSet<Long>();
+        for(Long address:addresses){
+            if(address==null||address<selected.gridStart||address>selected.gridEnd-2
+                    ||(address&1)!=0||!seen.add(address))throw invalid("palabra de terreno fuera de selección");
+            for(var owner:owners)
+                if(owner.overlaps(address,address+2))throw invalid("palabra de terreno compartida");
+        }
+    }
+
     private static List<FireRedMapScripts.Span> scriptOwners(RandomAccessFile file,List<Entry> maps,
             long groupRoot,long layoutRoot,int[] counts)throws IOException{
+        return structuralOwners(file,maps,groupRoot,layoutRoot,counts,null);
+    }
+
+    private static List<FireRedMapScripts.Span> structuralOwners(RandomAccessFile file,List<Entry> maps,
+            long groupRoot,long layoutRoot,int[] counts,Entry skipOwnGrid)throws IOException{
         var owners = new ArrayList<FireRedMapScripts.Span>();
         addOwner(owners, groupRoot, 4L * counts.length);
         var groups = read(file, groupRoot, counts.length * 4, 4);
@@ -345,7 +374,7 @@ public final class FireRedMapCatalog {
             // Check the directory pointer again against this very descriptor.
             if (u32(read(file, row.anchor + 8, 4, 4), 0) != row.scriptRoot) throw invalid("raíz de scripts cambió");
             addOwner(owners, row.anchor, 28); addOwner(owners, row.layoutRecord, 28);
-            addOwner(owners, row.gridStart, row.gridEnd - row.gridStart);
+            if(row!=skipOwnGrid)addOwner(owners,row.gridStart,row.gridEnd-row.gridStart);
             addOwner(owners, row.border.start, row.border.end - row.border.start);
             addOwner(owners, row.primaryTileset, TILESET_HEADER_BYTES); addOwner(owners, row.secondaryTileset, TILESET_HEADER_BYTES);
             addOwner(owners, row.eventRoot, 20);
