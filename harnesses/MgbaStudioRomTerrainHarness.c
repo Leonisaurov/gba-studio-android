@@ -702,6 +702,25 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_FILL_STOCK_MGBA_FIVE_FILLED_AND_FOUR_ERASED_PIXELS_OK");
         return 0;
     }
+    if(argc==4&&strlen(argv[3])==17&&!strncmp(argv[3],"atlas-transform-",16)&&argv[3][16]>='0'&&argv[3][16]<='3'){
+        const int destination[4][3]={{48,40,32},{62,61,60},{8,16,24},{55,47,39}};
+        const int* positions=destination[argv[3][16]-'0'];
+        const color_t blue=mColorFrom555(31u<<10)&0xffffff;
+        int origin=-1;
+        for(int i=0;i<W*H;i++) if((one[i]&0xffffff)==blue) {
+            if(origin>=0||i==0)return 71;
+            origin=i-1;
+        }
+        if(origin<0||origin%W+7>=W||origin/W+7>=H)return 72;
+        for(int i=0;i<W*H;i++) {
+            color_t expect=one[i];
+            if(i>=origin+1&&i<=origin+3)expect=one[origin];
+            for(int k=0;k<3;k++) if(i==origin+positions[k]/8*W+positions[k]%8)expect=one[origin+k+1];
+            if((expect&0xffffff)!=(two[i]&0xffffff))return 73;
+        }
+        printf("STUDIO_ATLAS_TRANSFORM_STOCK_MGBA_FULL_FRAME_OK %s\n",argv[3]);
+        return 0;
+    }
     if(argc==4&&!strcmp(argv[3],"turn")){
         const color_t blue=mColorFrom555(31u<<10)&0xffffff;
         int anchor=-1;

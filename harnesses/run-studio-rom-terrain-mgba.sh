@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:---all}
-if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill && "$suite" != --portal-resize && "$suite" != --outline && "$suite" != --repeat && "$suite" != --shift ]]; then
-  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill | --portal-resize | --outline | --repeat | --shift]" >&2
+if [[ $# -gt 1 || "$suite" != --all && "$suite" != --assembly && "$suite" != --terrain-transforms && "$suite" != --atlas-fill && "$suite" != --atlas-transforms && "$suite" != --portal-resize && "$suite" != --outline && "$suite" != --repeat && "$suite" != --shift ]]; then
+  echo "Usage: $0 [--all | --assembly | --terrain-transforms | --atlas-fill | --atlas-transforms | --portal-resize | --outline | --repeat | --shift]" >&2
   exit 2
 fi
 : "${MGBA_SRC:?stock mGBA source path}" "${MGBA_BUILD:?matching stock mGBA build path}"
@@ -12,7 +12,7 @@ w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/classes" "$w/assembly" "$w/dialogue" "$w/portals" "$w/menus"
 find core/src/main/java -name '*.java' >"$w/sources"
-java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java harnesses/StudioRomMenuNativeFixture.java harnesses/AssemblyWindowPatchHarness.java
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$w/classes" @"$w/sources" harnesses/StudioRomTerrainHarness.java harnesses/StudioRomDialogueHarness.java harnesses/StudioRomPortalsHarness.java harnesses/StudioRomMenuNativeFixture.java harnesses/AssemblyWindowPatchHarness.java harnesses/AtlasTransformsNativeFixture.java
 cp -R core/src/main/resources/. "$w/classes/"
 cc -std=gnu11 -O2 -I"$MGBA_SRC/include" -I"$MGBA_BUILD/include" \
   harnesses/MgbaStudioRomTerrainHarness.c "$MGBA_LIB" -lm -lpthread -ldl -o "$w/mgba"
@@ -116,8 +116,22 @@ elif [[ "$suite" == --atlas-fill ]]; then
   replay_atlas_fill
   exit 0
 fi
+replay_atlas_transforms() {
+  mkdir "$w/atlas-transforms"
+  java -cp "$w/classes" studio.gba.core.AtlasTransformsNativeFixture "$w/atlas-transforms"
+  local i reject
+  for i in 0 1 2 3; do
+    "$w/mgba" "$w/atlas-transforms/origin.gba" "$w/atlas-transforms/atlas-$i.gba" "atlas-transform-$i"
+    reject=0
+    "$w/mgba" "$w/atlas-transforms/origin.gba" "$w/atlas-transforms/origin.gba" "atlas-transform-$i" || reject=$?
+    test "$reject" -eq 73
+  done
+  rm -r "$w/atlas-transforms"
+}
+if [[ "$suite" == --atlas-transforms ]]; then replay_atlas_transforms; exit 0; fi
 replay_outline
 replay_atlas_fill
+replay_atlas_transforms
 replay_assembly
 rm -r "$w/assembly"
 mkdir "$w/artifacts"
