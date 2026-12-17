@@ -155,16 +155,26 @@ public final class RomMapNavigation {
         }
     }
 
+    private static long connectionRecordStart(FireRedMapCatalog.Entry source, int slot) {
+        return source.connectionRows + 12L * slot;
+    }
+
+    private static String connectionRecordLabel(int slot, long start) {
+        return String.format(java.util.Locale.ROOT, "Fila %d · 12 bytes desde 0x%08X", slot + 1, start);
+    }
+
     public enum ConnectionGeometry { LATERAL_OVERLAP, NO_LATERAL_OVERLAP, NON_LATERAL, DESTINATION_UNVERIFIED }
 
     /** One literal, zero-based row in the opened map's connection table. Not a routing decision. */
     public static final class ConnectionReference {
         public final int slot, group, map, direction, displacement;
+        public final long recordStart;
         public final ConnectionGeometry geometry;
         private final Connection edge;
 
-        private ConnectionReference(int slot, FireRedMapCatalog.Link raw, Connection edge) {
+        private ConnectionReference(FireRedMapCatalog.Entry source, int slot, FireRedMapCatalog.Link raw, Connection edge) {
             this.slot = slot;
+            recordStart = connectionRecordStart(source, slot);
             group = raw.group;
             map = raw.map;
             direction = raw.direction;
@@ -193,7 +203,7 @@ public final class RomMapNavigation {
         }
 
         public String label() {
-            String recorded = "Fila " + slot + " → Mapa " + group + " · " + map + " · "
+            String recorded = connectionRecordLabel(slot, recordStart) + " → Mapa " + group + " · " + map + " · "
                     + directionName(direction) + " · Desplazamiento " + displacement;
             return recorded + "\n" + (edge == null ? "Destino no confirmado en este catálogo" : edge.edgeSummary());
         }
@@ -204,7 +214,7 @@ public final class RomMapNavigation {
         for (int slot = 0; slot < current.links.size(); slot++) {
             var raw = current.links.get(slot);
             var target = catalog.get(id(raw.group, raw.map));
-            rows.add(new ConnectionReference(slot, raw, target == null || target.catalogIdentity != current.catalogIdentity
+            rows.add(new ConnectionReference(current, slot, raw, target == null || target.catalogIdentity != current.catalogIdentity
                     ? null : new Connection(this, current, target, raw)));
         }
         return Collections.unmodifiableList(rows);
@@ -214,20 +224,26 @@ public final class RomMapNavigation {
         final FireRedMapCatalog.Entry source;
         final FireRedMapCatalog.Link link;
 
-        IndexedConnection(FireRedMapCatalog.Entry source, FireRedMapCatalog.Link link) {
+        final int slot;
+
+        IndexedConnection(FireRedMapCatalog.Entry source, FireRedMapCatalog.Link link, int slot) {
             this.source = source;
             this.link = link;
+            this.slot = slot;
         }
     }
 
     /** One recorded edge toward the current map. Opening its origin is not following a reverse edge. */
     public static final class IncomingConnection {
         public final FireRedMapCatalog.Entry source;
-        public final int direction, displacement;
+        public final int direction, displacement, slot;
+        public final long recordStart;
         private final Connection edge;
 
         private IncomingConnection(RomMapNavigation origin, IndexedConnection row) {
             source = row.source;
+            slot = row.slot;
+            recordStart = connectionRecordStart(source, slot);
             edge = new Connection(origin, source, origin.current, row.link);
             direction = edge.direction;
             displacement = edge.displacement;
@@ -242,7 +258,8 @@ public final class RomMapNavigation {
 
         public String label() {
             return source.label() + " → este mapa · " + directionName(direction)
-                    + " · Desplazamiento " + displacement + "\n" + edge.edgeSummary();
+                    + " · Desplazamiento " + displacement + "\n"
+                    + connectionRecordLabel(slot, recordStart) + "\n" + edge.edgeSummary();
         }
     }
 
@@ -278,11 +295,12 @@ public final class RomMapNavigation {
         Map<Integer, List<IndexedConnection>> incoming = new HashMap<>();
         var sources = new ArrayList<>(entries);
         sources.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
-        for (var source : sources) for (var link : source.links) {
+        for (var source : sources) for (int slot = 0; slot < source.links.size(); slot++) {
+            var link = source.links.get(slot);
             int key = id(link.group, link.map);
             var target = catalog.get(key);
             if (target != null && target.catalogIdentity == source.catalogIdentity)
-                incoming.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new IndexedConnection(source, link));
+                incoming.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new IndexedConnection(source, link, slot));
         }
         return new RomMapNavigation(Collections.unmodifiableMap(catalog), incoming, List.of(), initial, null);
     }

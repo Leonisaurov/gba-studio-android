@@ -920,6 +920,10 @@ public final class FireRedMapCatalogHarness {
                 &&rows.stream().allMatch(r->r.group==1&&r.map==0),"keep recorded order and literal destination");
         var a=rows.get(0);
         var b=rows.get(1);
+        check(a.recordStart==Integer.toUnsignedLong(pointer(0x660))
+                &&rows.get(5).recordStart==Integer.toUnsignedLong(pointer(0x69C))
+                &&a.label().startsWith("Fila 1 · 12 bytes desde 0x08000660"),
+                "report the exact GBA address of the validated record");
         check(a.geometry==RomMapNavigation.ConnectionGeometry.LATERAL_OVERLAP
                 &&a.sourceBorder().left==0&&a.sourceBorder().right==2&&a.sourceBorder().top==8
                 &&a.targetBorder().left==1&&a.targetBorder().right==3&&a.targetBorder().top==0,
@@ -943,6 +947,7 @@ public final class FireRedMapCatalogHarness {
         check(missing.connections().isEmpty()&&missing.connectionReferences().size()==6
                 &&missing.connectionReferences().stream().allMatch(r->
                     r.geometry==RomMapNavigation.ConnectionGeometry.DESTINATION_UNVERIFIED
+                    &&r.recordStart==Integer.toUnsignedLong(pointer(0x660 + 12 * r.slot))
                     &&r.sourceBorder()==null&&r.targetBorder()==null&&r.label().contains("Mapa 1 · 0")),
                 "omitted targets remain in report, without underlying traversal or geometry");
         var reindexed=read(path,bytes);
@@ -959,23 +964,32 @@ public final class FireRedMapCatalogHarness {
 
     private static void incomingConnections(File path) throws IOException {
         var b = fixture().putInt(ROW+4,-2);
-        // Lower-ID origin, two records in original order; a third edge goes elsewhere.
-        b.putInt(ZERO+12,pointer(0x460)).putInt(0x460,3).putInt(0x464,pointer(0x470));
+        // Lower-ID origin: two equal South records separated by an edge to a different map.
+        b.putInt(ZERO+12,pointer(0x460)).putInt(0x460,4).putInt(0x464,pointer(0x470));
         b.put(0x470,(byte)5).put(0x478,(byte)1); // Dive -> 1:0.
         b.put(0x47c,(byte)1).putInt(0x480,10).put(0x484,(byte)1); // South -> 1:0.
         b.put(0x488,(byte)4).put(0x491,(byte)1); // East -> 0:1.
+        b.put(0x494,(byte)1).putInt(0x498,10).put(0x49c,(byte)1); // Same South -> 1:0.
         var maps=read(path,b);
         var nav=RomMapNavigation.start(List.of(maps.get(2),maps.get(1),maps.get(0)),maps.get(2));
         var links=nav.incomingConnections();
-        check(nav.connections().isEmpty() && links.size()==3,
+        check(nav.connections().isEmpty() && links.size()==4,
                 "incoming one-way records are visible, not invented outgoing edges");
         check(links.get(0).source==maps.get(0)&&links.get(0).direction==5
                 &&links.get(0).label().contains("Sin borde lateral"),
                 "sort by origin then record order incl non-lateral");
         check(links.get(1).source==maps.get(0)&&links.get(1).label().endsWith("X 10–11 → X 0–1")
-                &&links.get(2).source==maps.get(1)&&links.get(2).label().endsWith("Y 0 → Y 2"),
+                &&links.get(3).source==maps.get(1)&&links.get(3).label().endsWith("Y 0 → Y 2"),
                 "geometry uses actual origin and target, including opposite sign displacements");
-        var origin=nav.inspectOrigin(links.get(2));
+        check(links.get(0).slot==0 && links.get(1).slot==1 && links.get(2).slot==3
+                &&links.get(1).recordStart==Integer.toUnsignedLong(pointer(0x47c))
+                &&links.get(2).recordStart==Integer.toUnsignedLong(pointer(0x494))
+                &&links.get(3).slot==0&&links.get(3).recordStart==Integer.toUnsignedLong(pointer(ROW))
+                &&links.get(1).label().contains("Fila 2 · 12 bytes desde 0x0800047C")
+                &&links.get(2).label().contains("Fila 4 · 12 bytes desde 0x08000494")
+                &&links.get(1).direction==links.get(2).direction&&links.get(1).displacement==links.get(2).displacement,
+                "duplicates retain distinct physical slots; omitted destinations never renumber them");
+        var origin=nav.inspectOrigin(links.get(3));
         check(origin.current==maps.get(1)&&origin.back().current==nav.current
                 &&origin.incomingConnections().size()==1,"inspect origin and retain normal back trail");
         try {origin.inspectOrigin(links.get(0)); throw new AssertionError("stale incoming edge accepted");}

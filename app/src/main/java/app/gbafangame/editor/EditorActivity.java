@@ -828,8 +828,17 @@ public final class EditorActivity extends Activity {
             Runnable[] repaintCells=new Runnable[64];
             Button transform=new Button(this);transform.setText("Girar o reflejar");editor.addView(transform);
             transform.setOnClickListener(b->{
-                String[] actions={"Reflejar horizontalmente","Reflejar verticalmente","Girar 90° a la derecha"};
                 var operations=StudioRomTerrain.AtlasTransform.values();
+                String[] actions=new String[operations.length];
+                for(int i=0;i<operations.length;i++)actions[i]=switch(operations[i]){
+                    case MIRROR_X -> "Reflejar horizontalmente";
+                    case MIRROR_Y -> "Reflejar verticalmente";
+                    case ROTATE_RIGHT -> "Girar 90° a la derecha";
+                    case ROTATE_LEFT -> "Girar 90° a la izquierda";
+                    case HALF_TURN -> "Girar 180°";
+                    case MIRROR_MAIN_DIAGONAL -> "Reflejar diagonal ↘";
+                    case MIRROR_ANTI_DIAGONAL -> "Reflejar diagonal ↙";
+                };
                 new AlertDialog.Builder(this).setTitle("Transformar dibujo")
                         .setItems(actions,(picker,i)->{
                             int[] transformed=operations[i].apply(pixels);
@@ -2346,7 +2355,7 @@ public final class EditorActivity extends Activity {
                                     for(var peer:connectionReferences){
                                         var shared=row.sharedOriginWith(peer);
                                         if(shared==null)continue;
-                                        message.append("\nComparte borde con fila ").append(peer.slot)
+                                        message.append("\nComparte borde con fila ").append(peer.slot+1)
                                             .append(": (").append(shared.left).append(", ").append(shared.top)
                                             .append(") – (").append(shared.right).append(", ").append(shared.bottom).append(")");
                                     }

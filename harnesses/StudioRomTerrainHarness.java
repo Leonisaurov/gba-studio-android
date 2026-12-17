@@ -362,6 +362,45 @@ public final class StudioRomTerrainHarness {
                 &&Arrays.equals(raw,Files.readAllBytes(base)),"rotated packed indices match exact BPS replay");
         require(artwork.count()==1&&artwork.undo()&&Arrays.equals(original,artwork.atlasIndices(3))
                 &&artwork.count()==0,"transform is a single drawing undo");
+        var left=StudioRomTerrain.AtlasTransform.ROTATE_LEFT;
+        var half=StudioRomTerrain.AtlasTransform.HALF_TURN;
+        var diagonal=StudioRomTerrain.AtlasTransform.MIRROR_MAIN_DIAGONAL;
+        var anti=StudioRomTerrain.AtlasTransform.MIRROR_ANTI_DIAGONAL;
+        require(Arrays.equals(original,left.apply(clockwise))
+                &&Arrays.equals(rotation.apply(clockwise),half.apply(original))
+                &&Arrays.equals(original,diagonal.apply(diagonal.apply(original)))
+                &&Arrays.equals(original,anti.apply(anti.apply(original))),"inverse and diagonal identities");
+        var extraTransforms=java.util.List.of(left,half,diagonal,anti);
+        // The authored tile starts with colors c,1,f in pixels 1,2,3. This
+        // independent table is in destination coordinates for all four actions.
+        int[][] destinations={{48,40,32},{62,61,60},{8,16,24},{55,47,39}};
+        for(int i=0;i<extraTransforms.size();i++){
+            var action=extraTransforms.get(i);
+            var art=terrain.newDraft();
+            for(int source=0;source<64;source++){
+                int[] pixel=new int[64];pixel[source]=15;
+                int[] output=action.apply(pixel);
+                require(Arrays.stream(output).sum()==15&&pixel[source]==15,"index and input preserved");
+            }
+            art.addAtlasArt(3,action.apply(original));
+            var extraPatch=terrain.preparePatch(art,null,null);
+            require(extraPatch.atlasArtTiles==1&&extraPatch.cells==0&&extraPatch.atlasColors==0,
+                    "transform touches one tile, not terrain or palette");
+            var outPatch=root.resolve("atlas-extra-"+i+".bps");
+            var outRom=root.resolve("atlas-extra-"+i+".gba");
+            extraPatch.export(outPatch.toFile());
+            BpsPatch.apply(base.toFile(),outPatch.toFile(),outRom.toFile());
+            byte[] extraExpected=raw.clone();Arrays.fill(extraExpected,artOffset,artOffset+32,(byte)0);
+            int[] inks={12,1,15};
+            for(int j=0;j<inks.length;j++){
+                int dst=destinations[i][j];
+                extraExpected[artOffset+dst/2]|=(byte)(inks[j]<<((dst&1)*4));
+            }
+            require(Arrays.equals(extraExpected,Files.readAllBytes(outRom)),"exact packed BPS: "+action);
+            require(art.count()==1&&art.undo()&&art.count()==0&&!art.undo()
+                    &&Arrays.equals(original,art.atlasIndices(3)),"one undo restores art: "+action);
+        }
+        require(Arrays.equals(raw,Files.readAllBytes(base)),"atlas transforms never edit base");
         System.out.println("STUDIO_ATLAS_TRANSFORMS_EXACT_INDICES_BPS_AND_UNDO_OK");
         var bounded=terrain.newDraft();
         var unit=TileRectangle.inside(30,20,2,4,2,4);

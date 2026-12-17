@@ -277,7 +277,8 @@ public final class StudioRomTerrain {
 
     /** UI-owned draft; never modifies the source or calls the filesystem. */
     public enum AtlasTransform {
-        MIRROR_X, MIRROR_Y, ROTATE_RIGHT;
+        MIRROR_X, MIRROR_Y, ROTATE_RIGHT, ROTATE_LEFT, HALF_TURN,
+        MIRROR_MAIN_DIAGONAL, MIRROR_ANTI_DIAGONAL;
 
         /** Returns an independent tile in row-major order, including transparent index 0. */
         public int[] apply(int[] source) {
@@ -290,6 +291,10 @@ public final class StudioRomTerrain {
                     case MIRROR_X -> y*8+7-x;
                     case MIRROR_Y -> (7-y)*8+x;
                     case ROTATE_RIGHT -> x*8+7-y;
+                    case ROTATE_LEFT -> (7-x)*8+y;
+                    case HALF_TURN -> 63-y*8-x;
+                    case MIRROR_MAIN_DIAGONAL -> x*8+y;
+                    case MIRROR_ANTI_DIAGONAL -> (7-x)*8+7-y;
                 };
                 result[dst]=index;
             }
