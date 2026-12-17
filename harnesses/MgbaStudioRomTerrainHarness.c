@@ -724,8 +724,11 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_INDEX_EXCHANGE_STOCK_MGBA_TEN_PIXELS_ONLY_OK");
         return 0;
     }
-    if(argc==4&&strlen(argv[3])==17&&!strncmp(argv[3],"atlas-transform-",16)&&argv[3][16]>='0'&&argv[3][16]<='3'){
-        const int destination[4][3]={{48,40,32},{62,61,60},{8,16,24},{55,47,39}};
+    if(argc==4&&strlen(argv[3])==17&&!strncmp(argv[3],"atlas-transform-",16)&&argv[3][16]>='0'&&argv[3][16]<='7'){
+        const int destination[8][3]={
+            {48,40,32},{62,61,60},{8,16,24},{55,47,39},
+            {0,1,2},{2,3,4},{57,58,59},{9,10,11}
+        };
         const int* positions=destination[argv[3][16]-'0'];
         const color_t blue=mColorFrom555(31u<<10)&0xffffff;
         int origin=-1;

@@ -370,10 +370,22 @@ public final class StudioRomTerrainHarness {
                 &&Arrays.equals(rotation.apply(clockwise),half.apply(original))
                 &&Arrays.equals(original,diagonal.apply(diagonal.apply(original)))
                 &&Arrays.equals(original,anti.apply(anti.apply(original))),"inverse and diagonal identities");
-        var extraTransforms=java.util.List.of(left,half,diagonal,anti);
+        var shiftLeft=StudioRomTerrain.AtlasTransform.SHIFT_LEFT;
+        var shiftRight=StudioRomTerrain.AtlasTransform.SHIFT_RIGHT;
+        var shiftUp=StudioRomTerrain.AtlasTransform.SHIFT_UP;
+        var shiftDown=StudioRomTerrain.AtlasTransform.SHIFT_DOWN;
+        int[] corners=new int[64];
+        corners[0]=12;corners[7]=1;corners[56]=15;corners[63]=2;
+        require(shiftLeft.apply(corners)[7]==12&&shiftRight.apply(corners)[0]==1
+                &&shiftUp.apply(corners)[56]==12&&shiftDown.apply(corners)[0]==15,
+                "each direction wraps around the tile, not the whole atlas");
+        require(Arrays.equals(corners,shiftRight.apply(shiftLeft.apply(corners)))
+                &&Arrays.equals(corners,shiftDown.apply(shiftUp.apply(corners))),"shift inverse identities");
+        var extraTransforms=java.util.List.of(left,half,diagonal,anti,shiftLeft,shiftRight,shiftUp,shiftDown);
         // The authored tile starts with colors c,1,f in pixels 1,2,3. This
-        // independent table is in destination coordinates for all four actions.
-        int[][] destinations={{48,40,32},{62,61,60},{8,16,24},{55,47,39}};
+        // independent table gives destinations in row-major pixel coordinates.
+        int[][] destinations={{48,40,32},{62,61,60},{8,16,24},{55,47,39},
+                {0,1,2},{2,3,4},{57,58,59},{9,10,11}};
         for(int i=0;i<extraTransforms.size();i++){
             var action=extraTransforms.get(i);
             var art=terrain.newDraft();

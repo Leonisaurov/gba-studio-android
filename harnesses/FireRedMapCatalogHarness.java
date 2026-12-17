@@ -860,6 +860,47 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_TILESET_AND_EVENT_BYTE_ALIASES_READ_ONLY_OK");
     }
 
+    private static void tilesetConnectionAliases(File path)throws IOException{
+        var bytes=fixture().putInt(0x220+20,pointer(0x420))
+                .putInt(TWO+12,pointer(0x434));
+        var maps=read(path,bytes);
+        var subset=List.of(maps.get(2),maps.get(0));
+        var nav=RomMapNavigation.start(subset,maps.get(0));
+        var rows=nav.tilesetConnectionOverlaps();
+        check(rows.size()==1,"double graphics role does not duplicate empty descriptor");
+        var hit=rows.get(0);
+        check(hit.other==maps.get(2)&&hit.sourceHeader&&hit.descriptor&&hit.roles==3
+                &&hit.start==BASE+0x434&&hit.end==BASE+0x438
+                &&hit.firstRow==0&&hit.lastRow==0
+                &&hit.label().contains("4 bytes desde 0x08000434"),"exact empty descriptor overlap");
+        var peer=nav.inspectTilesetConnectionOverlap(hit);
+        var reverse=peer.tilesetConnectionOverlaps();
+        check(peer.back().current==maps.get(0)&&reverse.stream().anyMatch(r->r.other==maps.get(0)
+                &&!r.sourceHeader&&r.start==hit.start&&r.end==hit.end),"reverse provenance with history");
+        try{peer.inspectTilesetConnectionOverlap(hit);throw new AssertionError("stale row");}
+        catch(IllegalArgumentException expected){}
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"ROM unchanged");
+        var fresh=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),fresh.get(2)),maps.get(0))
+                .tilesetConnectionOverlaps().isEmpty(),"foreign snapshots cannot alias");
+        var self=read(path,bytes.putInt(TWO+12,0).putInt(ZERO+12,pointer(0x434)));
+        var local=RomMapNavigation.start(List.of(self.get(0)),self.get(0));
+        var own=local.tilesetConnectionOverlaps();
+        check(own.size()==1&&local.inspectTilesetConnectionOverlap(own.get(0))==local,"local overlap once");
+        var adjacent=read(path,bytes.putInt(ZERO+12,pointer(0x438)));
+        check(RomMapNavigation.start(List.of(adjacent.get(0)),adjacent.get(0))
+                .tilesetConnectionOverlaps().isEmpty(),"touching ranges never share bytes");
+
+        var withRows=fixture().putInt(LINKS,3).putInt(LINKS+4,pointer(0x410));
+        for(int at:new int[]{0x410,0x41c,0x428}) withRows.put(at,(byte)1);
+        var indexed=read(path,withRows);
+        var table=RomMapNavigation.start(indexed,indexed.get(2)).tilesetConnectionOverlaps();
+        check(table.size()==1&&!table.get(0).descriptor&&table.get(0).roles==1
+                &&table.get(0).start==BASE+0x420&&table.get(0).end==BASE+0x434
+                &&table.get(0).firstRow==2&&table.get(0).lastRow==3,"partial row to exact end");
+        System.out.println("STUDIO_MAP_TILESET_CONNECTION_BYTE_ALIASES_READ_ONLY_OK");
+    }
+
     private static void directMapLookup(File path) throws IOException {
         var maps=read(path,fixture());
         check(RomMapId.parse(" 001 ")==1&&RomMapId.parse("0")==0&&RomMapId.parse("255")==255,
@@ -1808,6 +1849,7 @@ public final class FireRedMapCatalogHarness {
             partialTilesetHeaders(p);
             tilesetTerrainAliases(p);
             tilesetEventAliases(p);
+            tilesetConnectionAliases(p);
             eventStorage(p);
             sharedHeaders(p);
             sharedConnectionLists(p);

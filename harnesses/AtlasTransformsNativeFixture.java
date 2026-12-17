@@ -23,7 +23,11 @@ public final class AtlasTransformsNativeFixture {
             StudioRomTerrain.AtlasTransform.ROTATE_LEFT,
             StudioRomTerrain.AtlasTransform.HALF_TURN,
             StudioRomTerrain.AtlasTransform.MIRROR_MAIN_DIAGONAL,
-            StudioRomTerrain.AtlasTransform.MIRROR_ANTI_DIAGONAL
+            StudioRomTerrain.AtlasTransform.MIRROR_ANTI_DIAGONAL,
+            StudioRomTerrain.AtlasTransform.SHIFT_LEFT,
+            StudioRomTerrain.AtlasTransform.SHIFT_RIGHT,
+            StudioRomTerrain.AtlasTransform.SHIFT_UP,
+            StudioRomTerrain.AtlasTransform.SHIFT_DOWN
         };
         for (int i = 0; i < transforms.length; i++) {
             var draft = terrain.newDraft();

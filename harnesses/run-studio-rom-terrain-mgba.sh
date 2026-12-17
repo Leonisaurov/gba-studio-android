@@ -124,7 +124,7 @@ replay_atlas_transforms() {
   mkdir "$w/atlas-transforms"
   java -cp "$w/classes" studio.gba.core.AtlasTransformsNativeFixture "$w/atlas-transforms"
   local i reject
-  for i in 0 1 2 3; do
+  for i in 0 1 2 3 4 5 6 7; do
     "$w/mgba" "$w/atlas-transforms/origin.gba" "$w/atlas-transforms/atlas-$i.gba" "atlas-transform-$i"
     reject=0
     "$w/mgba" "$w/atlas-transforms/origin.gba" "$w/atlas-transforms/origin.gba" "atlas-transform-$i" || reject=$?

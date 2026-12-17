@@ -1152,6 +1152,72 @@ public final class RomMapNavigation {
         return row.other == current ? this : moveTo(row.other, null);
     }
 
+    /** Exact overlap of a graphics header and validated connection bytes; never route inference. */
+    public static final class TilesetConnectionOverlap {
+        public final FireRedMapCatalog.Entry other;
+        public final boolean sourceHeader, descriptor;
+        public final int roles, firstRow, lastRow;
+        public final long headerStart, connectionStart, start, end;
+        private final Object origin;
+
+        private TilesetConnectionOverlap(FireRedMapCatalog.Entry other, boolean sourceHeader,
+                boolean descriptor, int roles, long headerStart, long connectionStart,
+                long start, long end, Object origin) {
+            this.other = other; this.sourceHeader = sourceHeader; this.descriptor = descriptor;
+            this.roles = roles; this.headerStart = headerStart; this.connectionStart = connectionStart;
+            this.start = start; this.end = end; this.origin = origin;
+            firstRow = descriptor ? 0 : (int)((start - connectionStart) / 12) + 1;
+            lastRow = descriptor ? 0 : (int)((end - 1 - connectionStart) / 12) + 1;
+        }
+
+        public String label() {
+            String header = "Cabecera gráfica · " + tilesetRoles(roles);
+            String connection = descriptor ? "Cabecera de conexiones" : "Conexión #" + firstRow;
+            if (lastRow != firstRow) connection += "–" + lastRow;
+            return other.label() + "\n" + (sourceHeader ? header + " · " + connection : connection + " · " + header)
+                    + String.format(java.util.Locale.ROOT, " · %d bytes desde 0x%08X", end - start, start);
+        }
+    }
+
+    private void tilesetConnectionRows(List<TilesetConnectionOverlap> rows, FireRedMapCatalog.Entry other,
+            FireRedMapCatalog.Entry headers, FireRedMapCatalog.Entry connections, boolean sourceHeader) {
+        boolean shared = headers.primaryTileset == headers.secondaryTileset;
+        tilesetConnectionRow(rows, other, connections, sourceHeader, headers.primaryTileset, shared ? 3 : 1);
+        if (!shared)
+            tilesetConnectionRow(rows, other, connections, sourceHeader, headers.secondaryTileset, 2);
+    }
+
+    private void tilesetConnectionRow(List<TilesetConnectionOverlap> rows, FireRedMapCatalog.Entry other,
+            FireRedMapCatalog.Entry connections, boolean sourceHeader, long header, int roles) {
+        for (boolean descriptor : new boolean[]{true, false}) {
+            long begin = descriptor ? connections.connectionRoot : connections.connectionRows;
+            if (begin == 0) continue;
+            long lo = Math.max(header, begin);
+            long hi = Math.min(header + FireRedMapCatalog.TILESET_HEADER_BYTES,
+                    begin + (descriptor ? 8L : 12L * connections.links.size()));
+            if (lo < hi) rows.add(new TilesetConnectionOverlap(other, sourceHeader, descriptor,
+                    roles, header, begin, lo, hi, stamp));
+        }
+    }
+
+    public List<TilesetConnectionOverlap> tilesetConnectionOverlaps() {
+        var maps = new ArrayList<>(catalog.values());
+        maps.sort(java.util.Comparator.comparingInt(e -> id(e.group, e.map)));
+        var rows = new ArrayList<TilesetConnectionOverlap>();
+        for (var other : maps) {
+            if (other.catalogIdentity != current.catalogIdentity) continue;
+            tilesetConnectionRows(rows, other, current, other, true);
+            if (other != current) tilesetConnectionRows(rows, other, other, current, false);
+        }
+        return List.copyOf(rows);
+    }
+
+    public RomMapNavigation inspectTilesetConnectionOverlap(TilesetConnectionOverlap row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.other.group, row.other.map)) != row.other)
+            throw new IllegalArgumentException("El solapamiento no pertenece a este mapa abierto");
+        return row.other == current ? this : moveTo(row.other, null);
+    }
+
     /** Exact intersection of a fixed map record and a validated event row table. */
     public static final class MetadataEventOverlap {
         public final FireRedMapCatalog.Entry other;

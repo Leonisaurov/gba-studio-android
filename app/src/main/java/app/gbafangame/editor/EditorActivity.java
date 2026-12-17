@@ -826,7 +826,7 @@ public final class EditorActivity extends Activity {
                         .setNegativeButton("Volver",null).show();
             });
             Runnable[] repaintCells=new Runnable[64];
-            Button transform=new Button(this);transform.setText("Girar o reflejar");editor.addView(transform);
+            Button transform=new Button(this);transform.setText("Girar, reflejar o desplazar");editor.addView(transform);
             transform.setOnClickListener(b->{
                 var operations=StudioRomTerrain.AtlasTransform.values();
                 String[] actions=new String[operations.length];
@@ -838,6 +838,10 @@ public final class EditorActivity extends Activity {
                     case HALF_TURN -> "Girar 180°";
                     case MIRROR_MAIN_DIAGONAL -> "Reflejar diagonal ↘";
                     case MIRROR_ANTI_DIAGONAL -> "Reflejar diagonal ↙";
+                    case SHIFT_LEFT -> "Desplazar 1 píxel hacia la izquierda (cíclico)";
+                    case SHIFT_RIGHT -> "Desplazar 1 píxel hacia la derecha (cíclico)";
+                    case SHIFT_UP -> "Desplazar 1 píxel hacia arriba (cíclico)";
+                    case SHIFT_DOWN -> "Desplazar 1 píxel hacia abajo (cíclico)";
                 };
                 new AlertDialog.Builder(this).setTitle("Transformar dibujo")
                         .setItems(actions,(picker,i)->{
@@ -2307,6 +2311,22 @@ public final class EditorActivity extends Activity {
                                 .setItems(labels,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     var next=navigation.inspectMetadataConnectionOverlap(metadataConnections.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
+                    var tilesetConnections=navigation.tilesetConnectionOverlaps();
+                    if(!tilesetConnections.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Conexiones y cabeceras gráficas solapadas ("+tilesetConnections.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=tilesetConnections.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectTilesetConnectionOverlap(tilesetConnections.get(i));
                                     if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });
