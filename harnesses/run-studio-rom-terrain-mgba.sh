@@ -130,6 +130,10 @@ replay_atlas_transforms() {
     "$w/mgba" "$w/atlas-transforms/origin.gba" "$w/atlas-transforms/origin.gba" "atlas-transform-$i" || reject=$?
     test "$reject" -eq 73
   done
+  "$w/mgba" "$w/atlas-transforms/origin.gba" "$w/atlas-transforms/atlas-copy.gba" atlas-copy
+  reject=0
+  "$w/mgba" "$w/atlas-transforms/origin.gba" "$w/atlas-transforms/origin.gba" atlas-copy || reject=$?
+  test "$reject" -eq 75
   rm -r "$w/atlas-transforms"
 }
 if [[ "$suite" == --atlas-transforms ]]; then replay_atlas_transforms; exit 0; fi

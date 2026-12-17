@@ -397,6 +397,12 @@ public final class StudioRomTerrain {
             for(int i=0;i<64;i++)indices[i]=(packed[i/2]>>>((i&1)*4))&15;
             return indices;
         }
+        /** Copies only current artwork indices into a detached preview, not metadata or draft history. */
+        public int[] atlasCopyPreview(int source,int destination)throws IOException{
+            if(!canPaintTile(source)||!canPaintTile(destination)||source==destination)
+                throw new IOException("Elige dos tiles editables distintos.");
+            return atlasIndices(source);
+        }
         public int atlasInk(Scene scene,int tile,int index){
             if(!canPaintTile(tile)||index<0||index>15)throw new IllegalArgumentException("Tile o paleta fuera del atlas.");
             return index==0?backgroundArgb(scene):index==12?argb(word(changes,atlasOffset(tile),atlasWords[tile])):pixelColor(index);

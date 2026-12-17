@@ -826,6 +826,39 @@ public final class EditorActivity extends Activity {
                         .setNegativeButton("Volver",null).show();
             });
             Runnable[] repaintCells=new Runnable[64];
+            Button copy=new Button(this);copy.setText("Copiar dibujo de otro tile");editor.addView(copy);
+            copy.setEnabled(terrain.tileCount()>1);
+            copy.setOnClickListener(b->{
+                List<Integer> donors=new ArrayList<>();
+                for(int candidate=1;candidate<=terrain.tileCount();candidate++)
+                    if(candidate!=id&&terrain.canPaintTile(candidate))donors.add(candidate);
+                String[] rows=donors.stream().map(donorId->"Tile "+donorId).toArray(String[]::new);
+                var swatches=new android.graphics.drawable.BitmapDrawable[rows.length];
+                var options=new ArrayAdapter<String>(this,android.R.layout.select_dialog_item,rows){
+                    @Override public View getView(int position,View recycled,android.view.ViewGroup parent){
+                        TextView row=(TextView)super.getView(position,recycled,parent);
+                        if(swatches[position]==null){
+                            Bitmap bitmap=Bitmap.createBitmap(draft.tileSwatch(scene,donors.get(position)),
+                                    8,8,Bitmap.Config.ARGB_8888);
+                            var swatch=new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
+                            swatch.setFilterBitmap(false);swatch.setBounds(0,0,dp(32),dp(32));
+                            swatches[position]=swatch;
+                        }
+                        row.setCompoundDrawablePadding(dp(12));
+                        row.setCompoundDrawablesRelative(swatches[position],null,null,null);
+                        return row;
+                    }
+                };
+                new AlertDialog.Builder(this).setTitle("Copiar píxeles · se conserva el color del destino")
+                        .setAdapter(options,(picker,i)->{
+                            if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
+                            try{
+                                int[] preview=draft.atlasCopyPreview(donors.get(i),id);
+                                System.arraycopy(preview,0,pixels,0,pixels.length);
+                                for(Runnable update:repaintCells)update.run();
+                            }catch(IOException denied){detail.setText(denied.getMessage());}
+                        }).setNegativeButton("Cancelar",null).show();
+            });
             Button transform=new Button(this);transform.setText("Girar, reflejar o desplazar");editor.addView(transform);
             transform.setOnClickListener(b->{
                 var operations=StudioRomTerrain.AtlasTransform.values();

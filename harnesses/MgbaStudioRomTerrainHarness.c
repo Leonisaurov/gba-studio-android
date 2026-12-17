@@ -724,6 +724,24 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_INDEX_EXCHANGE_STOCK_MGBA_TEN_PIXELS_ONLY_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"atlas-copy")){
+        const color_t blue=mColorFrom555(31u<<10)&0xffffff;
+        int origin=-1;
+        for(int i=0;i<W*H;i++)if((one[i]&0xffffff)==blue){
+            if(origin>=0||i==0)return 75;
+            origin=i-1;
+        }
+        if(origin<0||origin%W+7>=W||origin/W+7>=H)return 75;
+        for(int i=0;i<W*H;i++){
+            color_t expected=one[i];
+            if(i>=origin+1&&i<=origin+3)expected=one[origin];
+            if(i==origin+7*W)expected=one[origin+1];
+            if(i==origin+7*W+7)expected=one[origin+3];
+            if((expected&0xffffff)!=(two[i]&0xffffff))return 75;
+        }
+        puts("STUDIO_ATLAS_COPY_STOCK_MGBA_DESTINATION_PALETTE_AND_FULL_FRAME_OK");
+        return 0;
+    }
     if(argc==4&&strlen(argv[3])==17&&!strncmp(argv[3],"atlas-transform-",16)&&argv[3][16]>='0'&&argv[3][16]<='7'){
         const int destination[8][3]={
             {48,40,32},{62,61,60},{8,16,24},{55,47,39},

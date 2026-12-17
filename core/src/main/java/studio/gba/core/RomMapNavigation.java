@@ -918,42 +918,57 @@ public final class RomMapNavigation {
         return moveTo(peer.map, null);
     }
 
-    /** Intersection of validated connection and event record bytes; no travel or script inference. */
+    /** Intersection of validated descriptors or record tables; no travel or script inference. */
     public static final class ConnectionEventOverlap {
         public final FireRedMapCatalog.Entry other;
-        public final boolean sourceConnections;
+        public final boolean sourceConnections, connectionDescriptor, eventDescriptor;
         public final long start, end;
         public final int firstConnection, lastConnection;
         private final String events;
         private final Object origin;
 
         private ConnectionEventOverlap(FireRedMapCatalog.Entry other, boolean sourceConnections,
-                                       long connectionStart, FireRedMapCatalog.EventSpan event,
+                                       boolean connectionDescriptor, long connectionStart,
+                                       FireRedMapCatalog.EventSpan event,
                                        long start, long end, Object origin) {
             this.other = other; this.sourceConnections = sourceConnections;
+            this.connectionDescriptor = connectionDescriptor; eventDescriptor = event == null;
             this.start = start; this.end = end; this.origin = origin;
-            firstConnection = (int)((start - connectionStart) / 12) + 1;
-            lastConnection = (int)((end - 1 - connectionStart) / 12) + 1;
-            events = event.label(start, end);
+            firstConnection = connectionDescriptor ? 0 : (int)((start - connectionStart) / 12) + 1;
+            lastConnection = connectionDescriptor ? 0 : (int)((end - 1 - connectionStart) / 12) + 1;
+            events = eventDescriptor ? "Cabecera de eventos" : event.label(start, end);
         }
 
         public String label() {
-            String links = "Conexión #" + firstConnection;
+            String links = connectionDescriptor ? "Cabecera de conexiones" : "Conexión #" + firstConnection;
             if (lastConnection != firstConnection) links += "–" + lastConnection;
             return other.label() + "\n" + (sourceConnections ? links + " · " + events : events + " · " + links)
-                    + " · " + (end - start) + " bytes";
+                    + String.format(java.util.Locale.ROOT, " · %d bytes desde 0x%08X", end - start, start);
         }
     }
 
     private void connectionEventRows(List<ConnectionEventOverlap> rows, FireRedMapCatalog.Entry other,
                                      FireRedMapCatalog.Entry connections, FireRedMapCatalog.Entry events,
                                      boolean sourceConnections) {
-        if (connections.connectionRows == 0) return;
-        long from = connections.connectionRows, end = from + 12L * connections.links.size();
-        for (var event : events.eventSpans) {
-            long lo = Math.max(from, event.start), hi = Math.min(end, event.end);
-            if (lo < hi) rows.add(new ConnectionEventOverlap(other, sourceConnections, from, event, lo, hi, stamp));
+        for (boolean descriptor : new boolean[]{true, false}) {
+            long from = descriptor ? connections.connectionRoot : connections.connectionRows;
+            if (from == 0) continue;
+            long end = from + (descriptor ? 8L : 12L * connections.links.size());
+            if (events.eventRoot != 0)
+                addConnectionEventRow(rows, other, sourceConnections, descriptor, from, end,
+                        null, events.eventRoot, events.eventRoot + 20L);
+            for (var event : events.eventSpans)
+                addConnectionEventRow(rows, other, sourceConnections, descriptor, from, end,
+                        event, event.start, event.end);
         }
+    }
+
+    private void addConnectionEventRow(List<ConnectionEventOverlap> rows, FireRedMapCatalog.Entry other,
+                                      boolean sourceConnections, boolean descriptor, long from, long end,
+                                      FireRedMapCatalog.EventSpan event, long eventStart, long eventEnd) {
+        long lo = Math.max(from, eventStart), hi = Math.min(end, eventEnd);
+        if (lo < hi) rows.add(new ConnectionEventOverlap(other, sourceConnections, descriptor,
+                from, event, lo, hi, stamp));
     }
 
     public List<ConnectionEventOverlap> connectionEventOverlaps() {

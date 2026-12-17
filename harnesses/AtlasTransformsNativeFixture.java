@@ -1,6 +1,7 @@
 package studio.gba.core;
 
 import java.nio.file.Files;
+import java.util.Arrays;
 import app.gbafangame.editor.BpsPatch;
 import java.nio.file.Path;
 
@@ -17,7 +18,13 @@ public final class AtlasTransformsNativeFixture {
         final int id = project.getTiles().size();
         scene.setTileAt(8, 8, id);
         scene.getObjects().add(GameObject.create(GameObject.Kind.HERO, 16, 24));
-        var base = Files.write(root.resolve("origin.gba"), new GbaRomExporter().exportProject(project));
+        var donor = GameTile.create("Patrón rojo no visible en la escena");
+        donor.setColor("#ff0000");
+        donor.setSolid(!tile.isSolid());
+        donor.setSpritePixels("0".repeat(56)+"C"+"0".repeat(6)+"F");
+        project.getTiles().add(donor);
+        byte[] original = new GbaRomExporter().exportProject(project);
+        var base = Files.write(root.resolve("origin.gba"), original);
         var terrain = StudioRomTerrain.open(base.toFile());
         var transforms = new StudioRomTerrain.AtlasTransform[]{
             StudioRomTerrain.AtlasTransform.ROTATE_LEFT,
@@ -36,5 +43,39 @@ public final class AtlasTransformsNativeFixture {
             terrain.preparePatch(draft, null, null).export(patch.toFile());
             BpsPatch.apply(base.toFile(), patch.toFile(), root.resolve("atlas-" + i + ".gba").toFile());
         }
+        var draft = terrain.newDraft();
+        for (int[] pair : new int[][]{{id,id},{0,id},{id+1,0},{id+2,id}}) {
+            try {
+                draft.atlasCopyPreview(pair[0],pair[1]);
+                throw new AssertionError("accepted invalid atlas copy");
+            } catch (java.io.IOException expected) { /* guarded */ }
+        }
+        var preview=draft.atlasCopyPreview(id+1,id);
+        if(preview[56]!=12||preview[63]!=15||draft.count()!=0||draft.canUndo())
+            throw new AssertionError("copy preview must be detached");
+        preview[56]=1;
+        if(draft.atlasIndices(id+1)[56]!=12||draft.atlasIndices(id)[1]!=12)
+            throw new AssertionError("preview aliases source/destination");
+        draft.addAtlasArt(id,draft.atlasCopyPreview(id+1,id));
+        var proposal=terrain.preparePatch(draft,null,null);
+        if(proposal.atlasArtTiles!=1||proposal.atlasColors!=0||proposal.cells!=0)
+            throw new AssertionError("copy changed more than destination artwork");
+        var patch=root.resolve("atlas-copy.bps");
+        var replay=root.resolve("atlas-copy.gba");
+        proposal.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        int pixels=GbaRomExporter.GAME_DATA_OFFSET+8+(id-1)*36+4;
+        byte[] expected=original.clone();
+        Arrays.fill(expected,pixels,pixels+32,(byte)0);
+        expected[pixels+28]=12;expected[pixels+31]=(byte)0xf0;
+        if(!Arrays.equals(expected,Files.readAllBytes(replay))||!Arrays.equals(original,Files.readAllBytes(base))
+                ||!draft.undo()||draft.count()!=0||draft.canUndo())
+            throw new AssertionError("copy exact byte boundary / single undo");
+        var updated=draft.atlasIndices(id+1);
+        updated[0]=7;
+        draft.addAtlasArt(id+1,updated);
+        if(draft.atlasCopyPreview(id+1,id)[0]!=7||draft.atlasIndices(id)[0]!=0)
+            throw new AssertionError("copy preview must use pending artwork, not original atlas");
+        System.out.println("STUDIO_ATLAS_COPY_EXACT_DESTINATION_BPS_AND_UNDO_OK");
     }
 }

@@ -635,6 +635,43 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_METADATA_GRID_INTERSECTIONS_READ_ONLY_OK");
     }
 
+    private static void connectionEventDescriptors(File path)throws IOException{
+        var bytes=fixture().putInt(TWO+4,pointer(0x460)).putInt(ONE+12,pointer(0x470));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(1));
+        var exact=nav.connectionEventOverlaps();
+        check(exact.size()==1,"empty descriptors still occupy known bytes");
+        var row=exact.get(0);
+        check(row.other==maps.get(2)&&row.sourceConnections&&row.connectionDescriptor&&row.eventDescriptor
+                &&row.start==BASE+0x470&&row.end==BASE+0x474&&row.firstConnection==0&&row.lastConnection==0
+                &&row.label().contains("Cabecera de conexiones · Cabecera de eventos · 4 bytes desde 0x08000470"),
+                "exact descriptor boundaries and no phantom row");
+        var peer=nav.inspectConnectionEventOverlap(row);
+        var reverse=peer.connectionEventOverlaps().get(0);
+        check(peer.back().current==maps.get(1)&&!reverse.sourceConnections&&reverse.start==row.start
+                &&reverse.end==row.end&&reverse.other==maps.get(1),"reverse descriptor provenance");
+        var foreign=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(1),foreign.get(2)),maps.get(1))
+                .connectionEventOverlaps().isEmpty(),"identical bytes in foreign snapshots excluded");
+        var adjacent=read(path,bytes.putInt(ONE+12,pointer(0x474)));
+        check(RomMapNavigation.start(adjacent,adjacent.get(1)).connectionEventOverlaps().isEmpty(),
+                "touching descriptors do not share bytes");
+
+        var mixed=fixture().putInt(TWO+4,pointer(0x460)).putInt(LINKS+4,pointer(0x464))
+                .put(0x464,(byte)3)
+                .putInt(ZERO+4,pointer(0x2e0)).put(0x2e0,(byte)1).putInt(0x2e4,pointer(LINKS));
+        var indexed=read(path,mixed);
+        var result=RomMapNavigation.start(indexed,indexed.get(1)).connectionEventOverlaps();
+        check(result.size()==2&&result.get(0).connectionDescriptor&&!result.get(0).eventDescriptor
+                &&result.get(0).start==BASE+LINKS&&result.get(0).end==BASE+LINKS+8
+                &&!result.get(1).connectionDescriptor&&result.get(1).eventDescriptor
+                &&result.get(1).start==BASE+0x464&&result.get(1).end==BASE+0x470
+                &&result.get(1).firstConnection==1&&result.get(1).lastConnection==1,
+                "both mixed descriptor/row directions are reported once");
+        check(java.util.Arrays.equals(mixed.array(),Files.readAllBytes(path.toPath())),"read only");
+        System.out.println("STUDIO_CONNECTION_EVENT_DESCRIPTOR_INTERSECTIONS_READ_ONLY_OK");
+    }
+
     private static void metadataConnectionOverlaps(File path)throws IOException{
         var bytes=fixture().putInt(TWO+12,pointer(ZERO+24));
         var maps=read(path,bytes);
@@ -1854,6 +1891,7 @@ public final class FireRedMapCatalogHarness {
             sharedHeaders(p);
             sharedConnectionLists(p);
             connectionEventOverlaps(p);
+            connectionEventDescriptors(p);
             connectionGridOverlaps(p);
             mapMetadataOverlaps(p);
             metadataEventOverlaps(p);
