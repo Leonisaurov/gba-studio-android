@@ -874,6 +874,30 @@ public final class StudioRomTerrainHarness {
         for(int y=30;y<=32;y++)for(int x=21;x<=23;x++)if(((x+y)&1)==1)expected[map+y*65+x]=2;
         require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "exact five checker bytes only and original untouched");
+        require(draft.canRedo(),"can redo complementary stroke after exporting previous state");
+        reject(()->draft.addChecker(scene,crossesWall,2,false),"rejected operation must not consume redo");
+        require(draft.previewChecker(scene,rectangle,2,false)==4&&draft.canRedo(),"preview does not consume redo");
+        var frozen=draft.prepare();
+        require(draft.redo()&&draft.count()==9&&!draft.canRedo()&&!draft.redo(),"redo restores complement once");
+        Path redoPatch=root.resolve("redo.bps"),redoReplay=root.resolve("redo.gba");
+        draft.prepare().export(redoPatch.toFile());
+        BpsPatch.apply(base.toFile(),redoPatch.toFile(),redoReplay.toFile());
+        for(int y=30;y<=32;y++)for(int x=21;x<=23;x++)expected[map+y*65+x]=2;
+        require(Arrays.equals(expected,Files.readAllBytes(redoReplay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "redo exact bytes and source unchanged");
+        frozen.export(redoPatch.toFile());
+        BpsPatch.apply(base.toFile(),redoPatch.toFile(),root.resolve("redo-frozen.gba").toFile());
+        require(Arrays.equals(Files.readAllBytes(replay),Files.readAllBytes(root.resolve("redo-frozen.gba"))),
+                "redo does not change an earlier frozen export");
+        require(draft.undo()&&draft.undo()&&draft.count()==0&&draft.canRedo(),"two undos to pristine");
+        require(draft.redo()&&draft.count()==5&&draft.canRedo(),"redo follows original order");
+        require(draft.redo()&&draft.count()==9&&!draft.canRedo(),"second redo restores the full chain");
+        require(draft.undo()&&draft.count()==5&&draft.canRedo(),"back to first stroke");
+        var single=TileRectangle.inside(65,41,22,30,22,30);
+        draft.add(scene,single,2);
+        require(draft.count()==6&&!draft.canRedo()&&!draft.redo(),"a new valid edit branches history");
+        require(draft.undo()&&draft.count()==5&&draft.canRedo(),"branch appears in its own redo history");
+        System.out.println("STUDIO_TERRAIN_REDO_BRANCH_PREVIEW_EXACT_BPS_OK");
         System.out.println("STUDIO_TERRAIN_CHECKER_COMPLEMENT_ATOMIC_UNDO_EXACT_BPS_OK");
     }
 

@@ -236,7 +236,7 @@ public final class FireRedMapCatalog {
         public ScriptPointerField { uses=List.copyOf(uses); selectedMapUses=List.copyOf(selectedMapUses); }
     }
     public record MapScriptCallers(List<MapScriptCaller> maps,List<EventScriptCaller> eventMaps,int unreadableDirectories,
-            java.util.Map<Long,List<ScriptPointerUse>> selectedFields) {
+            boolean selectedDirectoryUnreadable,java.util.Map<Long,List<ScriptPointerUse>> selectedFields) {
         public MapScriptCallers {
             maps = List.copyOf(maps); eventMaps = List.copyOf(eventMaps);
             var copy=new java.util.HashMap<Long,List<ScriptPointerUse>>();
@@ -346,7 +346,8 @@ public final class FireRedMapCatalog {
             selectedFields.computeIfAbsent(ref.pointerAddress,key->new ArrayList<>())
                 .add(new ScriptPointerUse(selected,ref.kind,ref.row,ref.recordAddress));
         }
-        return new MapScriptCallers(callers,eventCallers,refused.size(),selectedFields);
+        return new MapScriptCallers(callers,eventCallers,refused.size(),
+                selected.scriptRoot!=0&&selectedDirectory==null,selectedFields);
     }
 
     private record EventSpanKey(int kind,long start,long end) {}

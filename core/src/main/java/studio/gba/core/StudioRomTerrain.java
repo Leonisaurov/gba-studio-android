@@ -412,6 +412,7 @@ public final class StudioRomTerrain {
         private static final int MAX_CELLS=32_768,MAX_STEPS=24,MAX_HISTORY_CELLS=65_536;
         private final Map<Integer,Byte> changes=new HashMap<>();
         private final ArrayDeque<Map<Integer,Byte>> history=new ArrayDeque<>();
+        private final ArrayDeque<Map<Integer,Byte>> redoHistory=new ArrayDeque<>();
         private int historyCells;
         private Draft(){}
         private StudioRomTerrain terrain(){return StudioRomTerrain.this;}
@@ -517,6 +518,7 @@ public final class StudioRomTerrain {
             applySelection(selected);
         }
         public boolean canUndo(){return !history.isEmpty();}
+        public boolean canRedo(){return !redoHistory.isEmpty();}
         public int tile(Scene scene,int x,int y){
             if(!scenes.contains(scene))throw new IllegalArgumentException("Escena de otra ROM.");
             int original=scene.tile(x,y);
@@ -724,23 +726,32 @@ public final class StudioRomTerrain {
         public void addConnected(Scene scene,TileRectangle area,int tile,int x,int y)throws IOException{
             applySelection(connectedSelection(scene,area,tile,x,y));
         }
-        private void applySelection(Map<Integer,Byte> selected){
+        private Map<Integer,Byte> exchangeSelection(Map<Integer,Byte> selected){
             Map<Integer,Byte> before=new HashMap<>();
             selected.forEach((key,value)->{
                 before.put(key,changes.get(key));
                 replace(changes,key,value);
             });
-            historyCells+=before.size();
-            history.push(before);
+            return before;
+        }
+        private void applySelection(Map<Integer,Byte> selected){
+            history.push(exchangeSelection(selected));
+            historyCells+=selected.size();
+            redoHistory.clear();
         }
         public boolean undo(){
-            if(history.isEmpty())return false;
+            if(!canUndo())return false;
             Map<Integer,Byte> previous=history.pop();
             historyCells-=previous.size();
-            previous.forEach((key,value)->{
-                if(value==null)changes.remove(key);
-                else changes.put(key,value);
-            });
+            redoHistory.push(exchangeSelection(previous));
+            return true;
+        }
+        public boolean redo(){
+            if(!canRedo())return false;
+            Map<Integer,Byte> next=redoHistory.pop();
+            // A redo restores an already-budgeted transition. A fresh edit drops the forward history.
+            history.push(exchangeSelection(next));
+            historyCells+=next.size();
             return true;
         }
         public RasterPlan raster(Scene scene){

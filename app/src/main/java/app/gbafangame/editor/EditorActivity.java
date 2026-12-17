@@ -558,16 +558,20 @@ public final class EditorActivity extends Activity {
         if(!terrainCurrent(terrain))return;
         List<StudioRomTerrain.Scene> scenes=terrain.scenes();
         StudioRomTerrain.Draft draft=terrainDraft;
-        String[] rows=new String[scenes.size()+1+(draft.canUndo()?1:0)];
+        int redoRow=draft.canRedo()?scenes.size()+1:-1;
+        boolean canDiscard=draft.canUndo()||draft.canRedo();
+        String[] rows=new String[scenes.size()+1+(redoRow>=0?1:0)+(canDiscard?1:0)];
         for(int i=0;i<scenes.size();i++)rows[i]=scenes.get(i).label();
         rows[scenes.size()]="Editar destinos de portales…";
-        if(draft.canUndo())rows[scenes.size()+1]="Descartar borrador…";
+        if(redoRow>=0)rows[redoRow]="Rehacer último cambio";
+        if(canDiscard)rows[rows.length-1]="Descartar borrador…";
         String title="Terreno · "+draft.count()+" cambios";
         AlertDialog panel=new AlertDialog.Builder(this).setTitle(title)
             .setItems(rows,(d,i)->{
                 if(!terrainCurrent(terrain)||draft!=terrainDraft)return;
                 if(i<scenes.size())showStudioTerrain(terrain,scenes.get(i));
                 else if(i==scenes.size())chooseStudioPortal(terrain);
+                else if(i==redoRow){if(draft.redo())chooseStudioTerrain();}
                 else new AlertDialog.Builder(this).setTitle("¿Descartar los cambios pendientes?")
                         .setMessage("El archivo GBA y los parches que ya guardaste no cambiarán.")
                         .setNegativeButton("Conservar",(p,n)->chooseStudioTerrain())
@@ -2838,7 +2842,9 @@ public final class EditorActivity extends Activity {
                         +caller.destination().references().size()+" ref.");
                 for(var caller:matches.eventMaps())rows.add(caller.map().label()+" · Eventos · "
                         +caller.references().size()+" ref.");
-                if(!note.isEmpty())panel.setTitle("Otros mapas · "+matches.unreadableDirectories()+" tablas no reconocidas");
+                if(!note.isEmpty()||matches.selectedDirectoryUnreadable())
+                    panel.setTitle("Otros mapas · "+(matches.selectedDirectoryUnreadable()
+                        ?"tabla actual no reconocida":matches.unreadableDirectories()+" tablas no reconocidas"));
                 var fields=matches.pointerFields();
                 if(!fields.isEmpty())panel.setNeutralButton("Campos físicos ("+fields.size()+")",(dialog,ignored)->{
                     if(closed||base!=original||!origin.isShowing())return;
@@ -2867,13 +2873,16 @@ public final class EditorActivity extends Activity {
                                 if(use.row()>=0)detail.append(" · Fila ").append(use.row());
                                 detail.append(String.format(Locale.ROOT,"%nRegistro 0x%08X%n",use.recordAddress()));
                             }
-                            detail.append("\nSon referencias al mismo campo, no ejecuciones del script.");
+                            if(matches.selectedDirectoryUnreadable())
+                                detail.append("\nNo se pudo leer la tabla de scripts del mapa actual; se muestran sus referencias de eventos reconocidas.");
+                            detail.append("\nEstas referencias no demuestran que el juego ejecute el script.");
                             new AlertDialog.Builder(this).setTitle("Contextos declarados").setMessage(detail)
                                 .setPositiveButton("Volver al mapa",null).show();
                         }).show();
                 });
                 if(noPeers){
-                    panel.setMessage("Ningún otro mapa referencia este destino en tablas o eventos reconocidos."+note).show();
+                    panel.setMessage("Ningún otro mapa referencia este destino en tablas o eventos reconocidos."+note
+                        +(matches.selectedDirectoryUnreadable()?"\nNo se pudo leer la tabla de scripts del mapa actual.":"")).show();
                     return;
                 }
                 panel.setItems(rows.toArray(new String[0]),(dialog,i)->{

@@ -172,6 +172,16 @@ public final class FireRedMapCatalogHarness {
                     new int[]{2,1},pointer(0x706));throw new AssertionError("unconfirmed destination");}
             catch(IOException expected){}
         }
+        maps=read(file,b.put(0x2a1,(byte)8));
+        try(var rom=new RandomAccessFile(file,"r")){
+            var refs=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
+                    new int[]{2,1},pointer(0x705),true);
+            check(refs.selectedDirectoryUnreadable()&&refs.unreadableDirectories()==0&&refs.maps().size()==2
+                    &&refs.pointerFields().stream().anyMatch(f->f.address()==pointer(0x390)&&!f.selectedMapUses().isEmpty())
+                    &&refs.pointerFields().stream().noneMatch(f->f.address()==pointer(0x2b7)),
+                    "bad selected table is reported separately while proven selected event survives");
+        }
+        b.put(0x2a1,(byte)1);
         maps=read(file,b.put(0x730,(byte)8));
         try(var rom=new RandomAccessFile(file,"r")){
             var refs=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
@@ -189,7 +199,7 @@ public final class FireRedMapCatalogHarness {
                     new int[]{2,1},pointer(0x705),true);
             check(reverse.maps().size()==1&&reverse.maps().get(0).map()==maps.get(0)
                     &&reverse.eventMaps().size()==2&&reverse.eventMaps().get(0).map()==maps.get(0)&&reverse.eventMaps().get(1).map()==maps.get(1)
-                    &&reverse.unreadableDirectories()==1,"event-only map can open exact other-map references");
+                    &&reverse.unreadableDirectories()==1&&!reverse.selectedDirectoryUnreadable(),"event-only map can open exact other-map references");
             var sharedCondition=reverse.pointerFields().stream().filter(field->field.address()==pointer(0x2b7))
                     .findFirst().orElseThrow();
             check(sharedCondition.uses().size()==2
