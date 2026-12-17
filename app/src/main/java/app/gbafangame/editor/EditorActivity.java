@@ -2076,7 +2076,7 @@ public final class EditorActivity extends Activity {
                                         +" casillas.\n\n"+alcance).show();
                                 }else{
                                     String[] etiquetas=report.sample().stream()
-                                        .map(c->"Casilla "+c.x()+", "+c.y()).toArray(String[]::new);
+                                        .map(FireRedMapCatalog.TerrainOverlapCell::label).toArray(String[]::new);
                                     dialog.setTitle(report.overlapping()+" de "+report.inspected()+" casillas comparten bytes")
                                         .setItems(etiquetas,(d,i)->{
                                             if(closed||busy||base!=original||!mapDialog.isShowing()

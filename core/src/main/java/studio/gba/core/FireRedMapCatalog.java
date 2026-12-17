@@ -356,7 +356,22 @@ public final class FireRedMapCatalog {
     }
 
     public static final int MAX_INSPECTED_TERRAIN_WORDS=1024;
-    public record TerrainOverlapCell(int x,int y) {}
+    public enum TerrainOwnerKind {
+        GRID("cuadrícula de otro mapa"), BORDER("borde"), EVENTS("eventos"),
+        CONNECTIONS("conexiones"), SCRIPT_ROOT("entrada de script"),
+        DIRECTORY("directorio de mapas"), MAP_HEADER("cabecera de mapa o disposición"),
+        TILESET("cabecera gráfica");
+        public final String label;
+        TerrainOwnerKind(String label){this.label=label;}
+    }
+    public record TerrainOverlapCell(int x,int y,List<TerrainOwnerKind> owners) {
+        public TerrainOverlapCell { owners=List.copyOf(owners); }
+        public String label(){
+            return "Casilla "+x+", "+y+" · "+
+                    String.join(", ",owners.stream().map(kind->kind.label).toList());
+        }
+    }
+    private record TerrainOwner(TerrainOwnerKind kind,FireRedMapScripts.Span span) {}
     public record TerrainAreaOwnership(int inspected,int overlapping,List<TerrainOverlapCell> sample) {
         public TerrainAreaOwnership { sample=List.copyOf(sample); }
     }
@@ -384,50 +399,60 @@ public final class FireRedMapCatalog {
         int overlap=0;
         for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
             long address=selected.gridStart+2L*(y*selected.width+x);
-            if(terrainOverlaps(owners,address)){
-                overlap++;
-                if(sample.size()<12)sample.add(new TerrainOverlapCell(x,y));
+            if(sample.size()>=12){
+                if(terrainOverlaps(owners,address))overlap++;
+            }else{
+                var kinds=java.util.EnumSet.noneOf(TerrainOwnerKind.class);
+                for(var owner:owners)if(owner.span.overlaps(address,address+2))kinds.add(owner.kind);
+                if(!kinds.isEmpty()){
+                    overlap++;
+                    sample.add(new TerrainOverlapCell(x,y,new ArrayList<>(kinds)));
+                }
             }
         }
         return new TerrainAreaOwnership(area.rows()*area.columns(),overlap,sample);
     }
 
-    private static List<FireRedMapScripts.Span> terrainOwners(RandomAccessFile file,List<Entry> maps,
+    private static List<TerrainOwner> terrainOwners(RandomAccessFile file,List<Entry> maps,
             long groupRoot,long layoutRoot,int[] counts,Entry selected)throws IOException{
         var owners=structuralOwners(file,maps,groupRoot,layoutRoot,counts,selected);
-        for(var row:maps)addOwner(owners,row.scriptRoot,1);
+        for(var row:maps)addTypedOwner(owners,TerrainOwnerKind.SCRIPT_ROOT,row.scriptRoot,1);
         return owners;
     }
 
-    private static boolean terrainOverlaps(List<FireRedMapScripts.Span> owners,long address){
-        for(var owner:owners)if(owner.overlaps(address,address+2))return true;
+    private static boolean terrainOverlaps(List<TerrainOwner> owners,long address){
+        for(var owner:owners)if(owner.span.overlaps(address,address+2))return true;
         return false;
+    }
+
+    private static void addTypedOwner(List<TerrainOwner> out,TerrainOwnerKind kind,long address,long size){
+        if(address!=0&&size>0)out.add(new TerrainOwner(kind,new FireRedMapScripts.Span(address,address+size)));
     }
 
     private static List<FireRedMapScripts.Span> scriptOwners(RandomAccessFile file,List<Entry> maps,
             long groupRoot,long layoutRoot,int[] counts)throws IOException{
-        return structuralOwners(file,maps,groupRoot,layoutRoot,counts,null);
+        return structuralOwners(file,maps,groupRoot,layoutRoot,counts,null).stream().map(TerrainOwner::span).toList();
     }
 
-    private static List<FireRedMapScripts.Span> structuralOwners(RandomAccessFile file,List<Entry> maps,
+    private static List<TerrainOwner> structuralOwners(RandomAccessFile file,List<Entry> maps,
             long groupRoot,long layoutRoot,int[] counts,Entry skipOwnGrid)throws IOException{
-        var owners = new ArrayList<FireRedMapScripts.Span>();
-        addOwner(owners, groupRoot, 4L * counts.length);
+        var owners = new ArrayList<TerrainOwner>();
+        addTypedOwner(owners,TerrainOwnerKind.DIRECTORY,groupRoot, 4L * counts.length);
         var groups = read(file, groupRoot, counts.length * 4, 4);
-        for (int g = 0; g < counts.length; g++) addOwner(owners, u32(groups, g * 4), 4L * counts[g]);
+        for (int g = 0; g < counts.length; g++) addTypedOwner(owners,TerrainOwnerKind.DIRECTORY,u32(groups, g * 4), 4L * counts[g]);
         int maxLayout = maps.stream().mapToInt(row -> row.layoutId).max().orElse(0);
-        addOwner(owners, layoutRoot, 4L * maxLayout);
+        addTypedOwner(owners,TerrainOwnerKind.DIRECTORY,layoutRoot, 4L * maxLayout);
         for (var row : maps) {
             // Check the directory pointer again against this very descriptor.
             if (u32(read(file, row.anchor + 8, 4, 4), 0) != row.scriptRoot) throw invalid("raíz de scripts cambió");
-            addOwner(owners, row.anchor, 28); addOwner(owners, row.layoutRecord, 28);
-            if(row!=skipOwnGrid)addOwner(owners,row.gridStart,row.gridEnd-row.gridStart);
-            addOwner(owners, row.border.start, row.border.end - row.border.start);
-            addOwner(owners, row.primaryTileset, TILESET_HEADER_BYTES); addOwner(owners, row.secondaryTileset, TILESET_HEADER_BYTES);
-            addOwner(owners, row.eventRoot, 20);
-            for (var event : row.eventSpans) addOwner(owners, event.start, event.end - event.start);
-            addOwner(owners, row.connectionRoot, 8);
-            addOwner(owners, row.connectionRows, 12L * row.links.size());
+            addTypedOwner(owners,TerrainOwnerKind.MAP_HEADER,row.anchor, 28); addTypedOwner(owners,TerrainOwnerKind.MAP_HEADER,row.layoutRecord, 28);
+            if(row!=skipOwnGrid)addTypedOwner(owners,TerrainOwnerKind.GRID,row.gridStart,row.gridEnd-row.gridStart);
+            addTypedOwner(owners,TerrainOwnerKind.BORDER,row.border.start, row.border.end - row.border.start);
+            addTypedOwner(owners,TerrainOwnerKind.TILESET,row.primaryTileset, TILESET_HEADER_BYTES); addTypedOwner(owners,TerrainOwnerKind.TILESET,row.secondaryTileset, TILESET_HEADER_BYTES);
+            addTypedOwner(owners,TerrainOwnerKind.EVENTS,row.eventRoot, 20);
+            for (var event : row.eventSpans) addTypedOwner(owners,TerrainOwnerKind.EVENTS,event.start, event.end - event.start);
+            addTypedOwner(owners,TerrainOwnerKind.CONNECTIONS,row.connectionRoot, 8);
+            addTypedOwner(owners,TerrainOwnerKind.CONNECTIONS,row.connectionRows, 12L * row.links.size());
         }
         return owners;
     }

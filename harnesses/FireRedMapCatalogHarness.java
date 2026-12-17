@@ -1672,13 +1672,23 @@ public final class FireRedMapCatalogHarness {
         var none=areaOwnership(p,fixture(),1,0,row);
         check(none.inspected()==4&&none.overlapping()==0&&none.sample().isEmpty(),"clear row");
         var odd=areaOwnership(p,fixture().putInt(ZERO+8,pointer(0x601)),1,0,row);
-        check(odd.overlapping()==1&&odd.sample().equals(List.of(new FireRedMapCatalog.TerrainOverlapCell(0,0))),
+        check(odd.overlapping()==1&&odd.sample().equals(List.of(new FireRedMapCatalog.TerrainOverlapCell(0,0,List.of(FireRedMapCatalog.TerrainOwnerKind.SCRIPT_ROOT)))),
                 "only the intersecting word in an odd-byte script entry");
         var both=fixture().putInt(ZERO+8,pointer(0x601)).putInt(0x220+8,pointer(0x600));
         var all=areaOwnership(p,both,1,0,row);
         check(all.overlapping()==4&&all.sample().size()==4,"count cells not owners");
+        check(all.sample().get(0).owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.BORDER,
+                FireRedMapCatalog.TerrainOwnerKind.SCRIPT_ROOT))&&
+                all.sample().get(1).owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.BORDER)),
+                "two distinct roles for one cell; script root does not leak to neighbor");
+        var event=areaOwnership(p,fixture().putInt(0x304,pointer(0x600)),1,0,row);
+        check(event.sample().stream().allMatch(c->c.owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.EVENTS)))
+                &&event.overlapping()==4,"peer data classified as event, not grid");
         var wide=areaOwnership(p,fixture(),0,0,TileRectangle.inside(12,9,0,0,11,8));
         check(wide.inspected()==108&&wide.overlapping()==108&&wide.sample().size()==12,"bounded row-major sample");
+        check(wide.sample().stream().allMatch(c->c.owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.GRID))),
+                "shared peer grid retains its label and skips only the selected grid");
+        check(all.sample().get(0).label().equals("Casilla 0, 0 · borde, entrada de script"),"stable user label");
         try{areaOwnership(p,fixture(),1,0,TileRectangle.inside(12,9,0,0,5,4));
             throw new AssertionError("selection wider than authenticated map admitted");
         }catch(IOException expected){}
