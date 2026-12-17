@@ -163,16 +163,22 @@ public final class DialogueLabRunner extends Instrumentation {
         awaitPicker();
         pickerRoot("diagonal import");
         pickerTap(node->PortalFixtureProvider.IMPORT_NAME.contentEquals(value(node.getText())));
-        step="diagonal: open exact authored scene";
+        diagonalStage("open terrain scene list");
         awaitContains("Terreno editable · motor visual de Studio");
         tapPortalButton("Editar terreno de Studio");
         await("Terreno · 0 cambios",true);
-        tap("Escena 1 · 30 × 20");
+        diagonalStage("touch exact authored scene row in the Studio ListView");
+        touchDiagonalScene();
+        diagonalStage("verify the authored scene panel opened");
+        await("Toca la primera esquina.",false);
 
-        step="diagonal: select both cells by touching the production canvas";
+        diagonalStage("touch production terrain canvas at first cell (4,5)");
         touchTerrainCell(4,5);
+        diagonalStage("verify first corner (4,5) and tile 2");
         await("Primera esquina: 4, 5 · Tile 2. Toca la segunda.",true);
+        diagonalStage("touch production terrain canvas at second cell (6,7)");
         touchTerrainCell(6,7);
+        diagonalStage("verify the second tap produced a preview");
         awaitContains("Vista previa:");
         step="diagonal: choose top-left to bottom-right reflection";
         click(awaitNode(n->n.isVisibleToUser()
@@ -199,16 +205,69 @@ public final class DialogueLabRunner extends Instrumentation {
         await("Parche guardado. No se cambió tu ROM.",true);
     }
 
+    private static final String DIAGONAL_SCENE="Escena 1 · 30 × 20";
+
+    private void diagonalStage(String name){
+        step="diagonal: "+name;
+        Bundle progress=new Bundle();
+        progress.putString("studio_diagonal_step",step);
+        sendStatus(1,progress);
+    }
+
+    private void touchDiagonalScene(){
+        // AlertDialog.setItems dispatches the ListView item listener, not the
+        // generic accessibility ACTION_CLICK of whichever ancestor is clickable.
+        var label=awaitNode(n->n.isVisibleToUser()&&n.isEnabled()
+            &&target.contentEquals(value(n.getPackageName()))
+            &&DIAGONAL_SCENE.contentEquals(value(n.getText())),false);
+        require(label.refresh()&&label.isVisibleToUser()&&label.isEnabled(),"exact scene row refreshed");
+        Rect textBounds=new Rect();
+        label.getBoundsInScreen(textBounds);
+        for(var child=label;child!=null;child=child.getParent()){
+            require(target.contentEquals(value(child.getPackageName())),"scene row belongs to Studio");
+            if(!"android.widget.ListView".contentEquals(value(child.getClassName())))continue;
+            Rect listBounds=new Rect();
+            child.getBoundsInScreen(listBounds);
+            require(child.isVisibleToUser()&&child.isEnabled()&&!textBounds.isEmpty()
+                &&listBounds.contains(textBounds),"exact scene row fully inside focused list");
+            touch(textBounds.exactCenterX(),textBounds.exactCenterY());
+            return;
+        }
+        throw new AssertionError("exact authored scene row is not inside the Studio ListView; "+foreground());
+    }
+
     private void touchTerrainCell(int col,int row){
-        // This fixture is exactly 240×160 GBA pixels, so PixelCanvasView
-        // fits at zoom 1 with no letterbox; verify the whole view is exposed.
-        var node=awaitNode(n->n.isVisibleToUser()&&target.contentEquals(value(n.getPackageName()))
-            &&"Mapa de estructura: Escena 1 · 30 × 20".contentEquals(value(n.getContentDescription())),false);
+        // This fixture is exactly 240×160 GBA pixels. Accessibility can clip
+        // the canvas if finding the first-corner status scrolled the panel.
+        // Restore only the production terrain ScrollView; never touch an
+        // estimated center until the entire exact 3:2 canvas is exposed.
+        long deadline=SystemClock.uptimeMillis()+18_000;
+        int tries=0;
         Rect map=new Rect();
-        node.getBoundsInScreen(map);
-        require(map.width()>=120&&Math.abs(map.height()-Math.round(map.width()*2f/3f))<=1,
-            "unclipped 240×160 terrain viewport");
-        touch(map.left+(col+.5f)*map.width()/30f,map.top+(row+.5f)*map.height()/20f);
+        Rect lastSeen=new Rect();
+        while(SystemClock.uptimeMillis()<deadline){
+            var root=ui.getRootInActiveWindow();
+            if(root!=null&&target.contentEquals(value(root.getPackageName()))){
+                var canvas=first(root,n->n.isVisibleToUser()&&target.contentEquals(value(n.getPackageName()))
+                    &&("Mapa de estructura: "+DIAGONAL_SCENE).contentEquals(value(n.getContentDescription())));
+                if(canvas!=null){
+                    canvas.getBoundsInScreen(map);
+                    lastSeen.set(map);
+                    if(map.width()>=120&&Math.abs(map.height()-Math.round(map.width()*2f/3f))<=1){
+                        touch(map.left+(col+.5f)*map.width()/30f,map.top+(row+.5f)*map.height()/20f);
+                        return;
+                    }
+                }
+                if(++tries%4==0){
+                    var scroll=first(root,n->n.isVisibleToUser()&&n.isScrollable()
+                        &&target.contentEquals(value(n.getPackageName()))
+                        &&"android.widget.ScrollView".contentEquals(value(n.getClassName())));
+                    if(scroll!=null)scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+                }
+            }else waitForSystemUi(root,deadline);
+            SystemClock.sleep(180);
+        }
+        throw new AssertionError("exact unclipped 30×20 Studio canvas unavailable; last bounds="+lastSeen+"; "+foreground());
     }
 
     private void touch(float x,float y){
