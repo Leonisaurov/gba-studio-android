@@ -807,6 +807,25 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_TURN_STOCK_MGBA_EXACT_SIX_PIXELS_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"checker")){
+        const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
+        int anchor=-1;
+        for(int i=0;i<W*H;i++)if(one[i]!=two[i]){anchor=i;break;}
+        if(anchor<0||anchor%W+24>W||anchor/W+24>H)return 83;
+        const int x0=anchor%W,y0=anchor/W;
+        int changed=0;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            const int i=y*W+x,dx=x-x0,dy=y-y0;
+            const int selected=dx>=0&&dx<24&&dy>=0&&dy<24&&(((dx/8+dy/8)&1)==0);
+            if(selected){
+                if((one[i]&0xffffff)!=red||(two[i]&0xffffff)!=green)return 83;
+                changed++;
+            }else if(one[i]!=two[i])return 83;
+        }
+        if(changed!=320)return 83;
+        puts("STUDIO_TERRAIN_CHECKER_STOCK_MGBA_EXACT_320_PIXELS_OK");
+        return 0;
+    }
     if(argc==4&&!strcmp(argv[3],"interior")){
         const color_t red=mColorFrom555(31u)&0xffffff,green=mColorFrom555(31u<<5)&0xffffff;
         int anchor=-1;

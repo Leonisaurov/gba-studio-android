@@ -559,6 +559,24 @@ public final class StudioRomTerrain {
         public void addInterior(Scene scene,TileRectangle area,int tile)throws IOException{
             applySelection(rimSelection(scene,area,tile,true));
         }
+        private Map<Integer,Byte> checkerSelection(Scene scene,TileRectangle area,int tile,
+                boolean includeTopLeft)throws IOException{
+            requireArea(scene,area,tile);
+            int columns=area.columns(),rows=area.rows();
+            var mask=new boolean[columns*rows];
+            for(int y=0;y<rows;y++)for(int x=0;x<columns;x++)
+                mask[y*columns+x]=includeTopLeft==(((x+y)&1)==0);
+            return selection(scene,area,tile,null,mask);
+        }
+        public int previewChecker(Scene scene,TileRectangle area,int tile,boolean includeTopLeft)throws IOException{
+            return checkerSelection(scene,area,tile,includeTopLeft).size();
+        }
+        public RasterPlan rasterChecker(Scene scene,TileRectangle area,int tile,boolean includeTopLeft)throws IOException{
+            return rasterWith(scene,checkerSelection(scene,area,tile,includeTopLeft));
+        }
+        public void addChecker(Scene scene,TileRectangle area,int tile,boolean includeTopLeft)throws IOException{
+            applySelection(checkerSelection(scene,area,tile,includeTopLeft));
+        }
         private Map<Integer,Byte> connectedSelection(Scene scene,TileRectangle area,int target,int x,int y)throws IOException{
             requireArea(scene,area,target);
             if(x<area.left||x>area.right||y<area.top||y>area.bottom)

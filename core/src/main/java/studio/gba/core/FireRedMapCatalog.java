@@ -255,6 +255,7 @@ public final class FireRedMapCatalog {
                 fields.computeIfAbsent(ref.pointerAddress,key->new ArrayList<>())
                     .add(new ScriptPointerUse(caller.map,ref.kind,ref.row,ref.recordAddress));
             }
+            selectedFields.keySet().forEach(address->fields.computeIfAbsent(address,key->new ArrayList<>()));
             return fields.entrySet().stream().map(row->new ScriptPointerField(row.getKey(),row.getValue(),selectedFields.getOrDefault(row.getKey(),List.of()))).toList();
         }
     }

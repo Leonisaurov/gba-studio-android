@@ -149,13 +149,24 @@ public final class FireRedMapCatalogHarness {
             var firstPeer=maps.get(1);var secondPeer=maps.get(2);
             var fields=refs.pointerFields();
             check(fields.stream().map(FireRedMapCatalog.ScriptPointerField::address).toList().equals(
-                    List.of((long)pointer(0x490),(long)pointer(0x4bc),(long)pointer(0x4d4),(long)pointer(0x731)))
-                    &&fields.stream().allMatch(field->field.uses().size()==2
+                    List.of((long)pointer(0x2b7),(long)pointer(0x390),(long)pointer(0x490),
+                            (long)pointer(0x4bc),(long)pointer(0x4d4),(long)pointer(0x731)))
+                    &&fields.subList(2,6).stream().allMatch(field->field.uses().size()==2
                         &&field.uses().get(0).map()==firstPeer&&field.uses().get(1).map()==secondPeer),
                     "eight map contexts use only four distinct stored pointers");
-            check(fields.get(3).uses().get(0).row()==-1
-                    &&fields.get(3).uses().get(0).recordAddress()==pointer(0x730)
-                    &&fields.get(0).uses().get(0).row()==0,"distinct direct script and event provenance");
+            check(fields.get(5).uses().get(0).row()==-1
+                    &&fields.get(5).uses().get(0).recordAddress()==pointer(0x730)
+                    &&fields.get(2).uses().get(0).row()==0,"distinct direct script and event provenance");
+            check(fields.get(0).uses().isEmpty()&&fields.get(0).selectedMapUses().size()==2
+                    &&fields.get(1).uses().isEmpty()&&fields.get(1).selectedMapUses().size()==1,
+                    "retain selected-only fields with their exact contexts");
+            var alone=FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
+                    new int[]{2,1},pointer(0x709));
+            check(alone.maps().isEmpty()&&alone.eventMaps().isEmpty()&&alone.pointerFields().size()==1
+                    &&alone.pointerFields().get(0).address()==pointer(0x2bf)
+                    &&alone.pointerFields().get(0).selectedMapUses().size()==2
+                    &&alone.pointerFields().get(0).uses().isEmpty(),
+                    "unique destination keeps its current-map physical field when no peers match");
 
             try{FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(0),maps,BASE+ROOT,BASE+LAYOUTS,
                     new int[]{2,1},pointer(0x706));throw new AssertionError("unconfirmed destination");}

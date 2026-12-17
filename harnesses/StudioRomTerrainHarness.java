@@ -92,6 +92,7 @@ public final class StudioRomTerrainHarness {
         if(outlineOnly){
             verifyOutline(root,base,raw,terrain,scene);
             verifyInterior(root,base,raw,terrain,scene);
+            verifyChecker(root,base,raw,terrain,scene);
             return;
         }
         Files.write(patch,new byte[]{5,6,7});
@@ -842,6 +843,38 @@ public final class StudioRomTerrainHarness {
         require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "exact nine map bytes only and original untouched");
         System.out.println("STUDIO_TERRAIN_INTERIOR_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
+    private static void verifyChecker(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                      StudioRomTerrain.Scene scene)throws Exception{
+        var rectangle=TileRectangle.inside(65,41,23,32,21,30);
+        var crossesWall=TileRectangle.inside(65,41,20,30,23,32);
+        var draft=terrain.newDraft();
+        require(draft.previewChecker(scene,rectangle,2,true)==5,"checker anchors at normalized top-left");
+        require(draft.previewChecker(scene,rectangle,2,false)==4,"complement visits the other four cells");
+        var plan=draft.rasterChecker(scene,rectangle,2,true);
+        int[] shown=plan.render();
+        for(int y=30;y<=32;y++)for(int x=21;x<=23;x++)
+            require(shown[(y*8+1)*plan.width()+x*8+1]==(((x+y)&1)==1?0xff00ff00:0xffff0000),
+                    "checker changes only its parity in preview");
+        require(draft.count()==0&&!draft.canUndo(),"checker preview does not commit");
+        draft.addChecker(scene,rectangle,2,true);
+        reject(()->draft.addChecker(scene,crossesWall,2,false),"blocked wall aborts entire complement");
+        require(draft.count()==5,"rejected complement preserves the first step");
+        draft.addChecker(scene,rectangle,2,false);
+        require(draft.count()==9,"complement paints all remaining cells");
+        require(draft.undo()&&draft.count()==5,"single undo restores only complement");
+        Path patch=root.resolve("checker.bps"), replay=root.resolve("checker.gba");
+        draft.prepare().export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        byte[] expected=raw.clone();
+        for(int y=30;y<=32;y++)for(int x=21;x<=23;x++)if(((x+y)&1)==1)expected[map+y*65+x]=2;
+        require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "exact five checker bytes only and original untouched");
+        System.out.println("STUDIO_TERRAIN_CHECKER_COMPLEMENT_ATOMIC_UNDO_EXACT_BPS_OK");
     }
 
     private static void verifySwap(Path root,Path base,byte[] raw,StudioRomTerrain terrain,

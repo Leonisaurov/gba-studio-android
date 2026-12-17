@@ -617,7 +617,8 @@ public final class EditorActivity extends Activity {
                            "Desplazar izquierda (cíclico)","Desplazar derecha (cíclico)",
                            "Desplazar arriba (cíclico)","Desplazar abajo (cíclico)",
                            "Repetir fila inferior","Repetir columna derecha",
-                           "Reflejar diagonal ↘","Reflejar diagonal ↙","Pintar interior sin tocar el borde"});
+                           "Reflejar diagonal ↘","Reflejar diagonal ↙","Pintar interior sin tocar el borde",
+                           "Damero: casillas alternas desde arriba a la izquierda","Damero: casillas complementarias"});
         regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         operation.setAdapter(regionOperations);body.addView(operation);
         java.util.function.Supplier<StudioRomTerrain.Transform> regionTransform=()->switch(operation.getSelectedItemPosition()){
@@ -700,12 +701,14 @@ public final class EditorActivity extends Activity {
                         :mode==1?draft.previewSwap(scene,area[0],sampled,tile[0])
                         :mode==4?draft.previewOutline(scene,area[0],tile[0])
                         :mode==18?draft.previewInterior(scene,area[0],tile[0])
+                        :mode==19||mode==20?draft.previewChecker(scene,area[0],tile[0],mode==19)
                         :connected?draft.previewConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.preview(scene,area[0],tile[0],filter);
                 updateBackground.accept(axis!=null?draft.rasterTransform(scene,area[0],axis)
                         :mode==1?draft.rasterSwap(scene,area[0],sampled,tile[0])
                         :mode==4?draft.rasterOutline(scene,area[0],tile[0])
                         :mode==18?draft.rasterInterior(scene,area[0],tile[0])
+                        :mode==19||mode==20?draft.rasterChecker(scene,area[0],tile[0],mode==19)
                         :connected?draft.rasterConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.rasterSelection(scene,area[0],tile[0],filter));
                 detail.setText("Vista previa: "+edits+" casillas · "+draft.count()+" cambios ya añadidos.");
@@ -990,6 +993,8 @@ public final class EditorActivity extends Activity {
                     draft.addSwap(scene,area[0],draft.tile(scene,corner[0],corner[1]),tile[0]);
                 else if(operation.getSelectedItemPosition()==4)draft.addOutline(scene,area[0],tile[0]);
                 else if(operation.getSelectedItemPosition()==18)draft.addInterior(scene,area[0],tile[0]);
+                else if(operation.getSelectedItemPosition()==19||operation.getSelectedItemPosition()==20)
+                    draft.addChecker(scene,area[0],tile[0],operation.getSelectedItemPosition()==19);
                 else if(matching.isChecked()&&contiguous.isChecked())
                     draft.addConnected(scene,area[0],tile[0],corner[0],corner[1]);
                 else draft.add(scene,area[0],tile[0],source.get());
@@ -2827,9 +2832,7 @@ public final class EditorActivity extends Activity {
                         "Otros mapas · 0x%08X",address)).setPositiveButton("Volver al mapa",null);
                 if(matches==null){panel.setMessage("No se pudo buscar. "+(reason==null?"":reason)).show();return;}
                 String note=matches.unreadableDirectories()==0?"":("\nTablas no reconocidas: "+matches.unreadableDirectories()+".");
-                if(matches.maps().isEmpty()&&matches.eventMaps().isEmpty()){
-                    panel.setMessage("Ninguna referencia en tablas ni eventos reconocidos."+note).show();return;
-                }
+                boolean noPeers=matches.maps().isEmpty()&&matches.eventMaps().isEmpty();
                 var rows=new ArrayList<String>();
                 for(var caller:matches.maps())rows.add(caller.map().label()+" · Tabla · "
                         +caller.destination().references().size()+" ref.");
@@ -2842,7 +2845,8 @@ public final class EditorActivity extends Activity {
                     var labels=new ArrayList<String>();
                     for(var field:fields)labels.add(String.format(Locale.ROOT,
                         "0x%08X · %d contextos%s",field.address(),field.uses().size(),
-                        field.selectedMapUses().isEmpty()?"":" · mismo campo en este mapa"));
+                        field.uses().isEmpty()?" · solo en este mapa":
+                            field.selectedMapUses().isEmpty()?"":" · mismo campo en este mapa"));
                     new AlertDialog.Builder(this).setTitle("Campos de puntero · Solo lectura")
                         .setPositiveButton("Volver al mapa",null)
                         .setItems(labels.toArray(new String[0]),(picker,index)->{
@@ -2851,7 +2855,7 @@ public final class EditorActivity extends Activity {
                             var detail=new StringBuilder(String.format(Locale.ROOT,
                                 "Puntero guardado en 0x%08X%nDestino: 0x%08X%n",field.address(),address));
                             if(!field.selectedMapUses().isEmpty())
-                                detail.append("\nEl mapa actual también referencia estos mismos cuatro bytes: ");
+                                detail.append(field.uses().isEmpty()?"\nReferencias del mapa actual:":"\nEl mapa actual también referencia estos mismos cuatro bytes:");
                             for(var use:field.selectedMapUses()){
                                 detail.append(String.format(Locale.ROOT,"%n%s · %s · Registro 0x%08X",
                                     use.map().label(),use.kind(),use.recordAddress()));
@@ -2868,6 +2872,10 @@ public final class EditorActivity extends Activity {
                                 .setPositiveButton("Volver al mapa",null).show();
                         }).show();
                 });
+                if(noPeers){
+                    panel.setMessage("Ningún otro mapa referencia este destino en tablas o eventos reconocidos."+note).show();
+                    return;
+                }
                 panel.setItems(rows.toArray(new String[0]),(dialog,i)->{
                     if(closed||base!=original||!origin.isShowing())return;
                     if(i>=matches.maps().size()){

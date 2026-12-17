@@ -112,6 +112,10 @@ replay_outline(){
   negative=0
   "$w/mgba" "$w/outline/origin.gba" "$w/outline/origin.gba" interior || negative=$?
   test "$negative" -eq 82
+  "$w/mgba" "$w/outline/origin.gba" "$w/outline/checker.gba" checker
+  negative=0
+  "$w/mgba" "$w/outline/origin.gba" "$w/outline/origin.gba" checker || negative=$?
+  test "$negative" -eq 83
 }
 if [[ "$suite" == --outline ]]; then replay_outline; exit 0; fi
 if [[ "$suite" == --assembly ]]; then
