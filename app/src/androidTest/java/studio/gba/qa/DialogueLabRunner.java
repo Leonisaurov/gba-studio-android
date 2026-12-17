@@ -29,13 +29,14 @@ public final class DialogueLabRunner extends Instrumentation {
     private final DisposableSystemUiWait systemUiWait=new DisposableSystemUiWait();
     private boolean clickedExactSystemUiWait;
     private UiAutomation ui;
-    private boolean portals;
+    private boolean portals, diagonal;
     private String target;
     private String step="start";
 
     @Override public void onCreate(Bundle arguments){
         super.onCreate(arguments);
         portals=arguments!=null&&"portal".equals(arguments.getString("studio_case"));
+        diagonal=arguments!=null&&"diagonal".equals(arguments.getString("studio_case"));
         start();
     }
 
@@ -43,7 +44,7 @@ public final class DialogueLabRunner extends Instrumentation {
         Bundle result=new Bundle();
         try{
             test();
-            result.putString("studio_dialogue",portals?"STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK":MARKER);
+            result.putString("studio_dialogue",diagonal?"STUDIO_TERRAIN_DIAGONAL_TOUCH_REAL_SAF_OK":portals?"STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK":MARKER);
             finish(Activity.RESULT_OK,result);
         }catch(Throwable error){
             result.putString("studio_dialogue_failure",step+": "+error.toString());
@@ -63,10 +64,11 @@ public final class DialogueLabRunner extends Instrumentation {
             .setClassName(target,"studio.gba.app.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         step="launch Studio dashboard";
         context.startActivity(launch);
-        var entry=awaitDashboard(launch,portals?"Abrir ROM (.gba)":"Laboratorio · Diálogos de muestra");
-        step=portals?"tap Studio dashboard ROM button":"tap Studio dashboard dialogue sample";
+        var entry=awaitDashboard(launch,portals||diagonal?"Abrir ROM (.gba)":"Laboratorio · Diálogos de muestra");
+        step=portals||diagonal?"tap Studio dashboard ROM button":"tap Studio dashboard dialogue sample";
         click(entry,step);
         if(portals){testPortals();return;}
+        if(diagonal){testDiagonal();return;}
         await(PANEL,true);
 
         step="confirm first dialogue";
@@ -154,6 +156,65 @@ public final class DialogueLabRunner extends Instrumentation {
         pickerTap(node->PickerNavigation.save(value(node.getPackageName()).toString(),
             node.getViewIdResourceName(),value(node.getText()).toString()));
         await("Parche guardado. No se cambió tu ROM.",true);
+    }
+
+    private void testDiagonal(){
+        step="diagonal: open synthetic ROM through DocumentsUI";
+        awaitPicker();
+        pickerRoot("diagonal import");
+        pickerTap(node->PortalFixtureProvider.IMPORT_NAME.contentEquals(value(node.getText())));
+        step="diagonal: open exact authored scene";
+        awaitContains("Terreno editable · motor visual de Studio");
+        tapPortalButton("Editar terreno de Studio");
+        await("Terreno · 0 cambios",true);
+        tap("Escena 1 · 30 × 20");
+
+        step="diagonal: select both cells by touching the production canvas";
+        touchTerrainCell(4,5);
+        await("Primera esquina: 4, 5 · Tile 2. Toca la segunda.",true);
+        touchTerrainCell(6,7);
+        awaitContains("Vista previa:");
+        step="diagonal: choose top-left to bottom-right reflection";
+        click(awaitNode(n->n.isVisibleToUser()
+            &&"Operación sobre la zona".contentEquals(value(n.getContentDescription())),true),"terrain operation");
+        var option=await("Reflejar diagonal ↘",true);
+        Rect item=new Rect();
+        option.getBoundsInScreen(item);
+        require(!item.isEmpty(),"visible diagonal row has bounds");
+        touch(item.exactCenterX(),item.exactCenterY());
+        await("Vista previa: 2 casillas · 0 cambios ya añadidos.",true);
+        step="diagonal: confirm two changed cells and review production BPS";
+        tapPortalButton("Añadir al borrador");
+        await("2 cambios en el borrador. Elige otra zona o vuelve a Mapas.",true);
+        tapPortalButton("Mapas");
+        await("Terreno · 2 cambios",true);
+        tapPortalButton("Exportar BPS");
+        await("2 casillas de terreno\nLa ROM base no se modifica.",true);
+        step="diagonal: export the reviewed patch through real DocumentsUI";
+        tapPortalButton("Exportar BPS");
+        awaitPicker();
+        pickerRoot("diagonal export");
+        pickerTap(node->PickerNavigation.save(value(node.getPackageName()).toString(),
+            node.getViewIdResourceName(),value(node.getText()).toString()));
+        await("Parche guardado. No se cambió tu ROM.",true);
+    }
+
+    private void touchTerrainCell(int col,int row){
+        // This fixture is exactly 240×160 GBA pixels, so PixelCanvasView
+        // fits at zoom 1 with no letterbox; verify the whole view is exposed.
+        var node=awaitNode(n->n.isVisibleToUser()&&target.contentEquals(value(n.getPackageName()))
+            &&"Mapa de estructura: Escena 1 · 30 × 20".contentEquals(value(n.getContentDescription())),false);
+        Rect map=new Rect();
+        node.getBoundsInScreen(map);
+        require(map.width()>=120&&Math.abs(map.height()-Math.round(map.width()*2f/3f))<=1,
+            "unclipped 240×160 terrain viewport");
+        touch(map.left+(col+.5f)*map.width()/30f,map.top+(row+.5f)*map.height()/20f);
+    }
+
+    private void touch(float x,float y){
+        long down=SystemClock.uptimeMillis();
+        injectPickerTouch(down,MotionEvent.ACTION_DOWN,x,y);
+        injectPickerTouch(down,MotionEvent.ACTION_UP,x,y);
     }
 
     private void proposePortal(String pass){

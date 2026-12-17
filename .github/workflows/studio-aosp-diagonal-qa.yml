@@ -1,0 +1,73 @@
+name: Studio terrain diagonal (disposable Android UI)
+
+on:
+  push:
+    branches: [studio-aosp-diagonal-qa]
+    paths:
+      - '.github/workflows/studio-aosp-diagonal-qa.yml'
+      - 'app/src/androidTest/**'
+      - 'harnesses/dialogue-android/**'
+      - 'harnesses/StudioTerrainDiagonalSafHarness.java'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lab:
+    if: >-
+      github.repository == 'Leonisaurov/gba-studio-android' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/studio-aosp-diagonal-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+      - name: Grant only the hosted runner access to KVM
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/studio-aosp-diagonal-qa
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Verify build and disposable AVD storage
+        run: |
+          set -euo pipefail
+          for area in "$GITHUB_WORKSPACE" "$ANDROID_HOME" "$RUNNER_TEMP"; do
+            test -d "$area"
+            available=$(df -Pk -- "$area" | awk 'NR == 2 {print $4}')
+            [[ "$available" =~ ^[0-9]+$ ]] && (( available >= 8 * 1024 * 1024 )) || {
+              echo 'Studio diagonal QA requires at least 8 GiB free for the SDK, build and disposable AVD.' >&2
+              exit 1
+            }
+          done
+      - name: Compile the exact Studio debug app and fixture-only instrumentation
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+          bash harnesses/run-firered-dialogue-harness.sh
+          bash harnesses/dialogue-android/check-systemui-wait.sh
+          bash harnesses/dialogue-android/check-aosp-events.sh
+          bash harnesses/dialogue-android/check-aosp-gpu.sh
+          ./tools/build-gba-engine.sh
+          ./gradlew --no-daemon --init-script "$PWD/harnesses/dialogue-android/lab.init.gradle" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify two terrain taps, diagonal preview and exact SAF export on disposable AOSP 35
+        env:
+          STUDIO_AOSP_REQUIRE_KVM: "1"
+        run: bash harnesses/dialogue-android/run-aosp.sh --diagonal

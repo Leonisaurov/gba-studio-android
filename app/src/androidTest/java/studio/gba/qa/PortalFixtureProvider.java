@@ -16,12 +16,15 @@ public final class PortalFixtureProvider extends DocumentsProvider {
     static final String TITLE="Studio QA fixture";
     static final String IMPORT_NAME="studio-portal-fixture.gba";
     static final String EXPORT_NAME="portales-studio.bps";
+    static final String TERRAIN_EXPORT_NAME="terreno-studio.bps";
     private static final String DIRECTORY="fixture", INPUT="input", OUTPUT="output";
     private static final String TYPE="application/octet-stream";
 
     @Override public boolean onCreate(){return true;}
     private File input(){return new File(getContext().getFilesDir(),IMPORT_NAME);}
-    private File output(){return new File(getContext().getFilesDir(),EXPORT_NAME);}
+    private File output(){return output(EXPORT_NAME);}
+    private File output(String name){return new File(getContext().getFilesDir(),name);}
+    private File createdOutput(){return output().isFile()?output():output(TERRAIN_EXPORT_NAME);}
     private static MatrixCursor cursor(String[] projection,String... defaults){
         return new MatrixCursor(projection==null?defaults:projection);
     }
@@ -45,7 +48,7 @@ public final class PortalFixtureProvider extends DocumentsProvider {
     }
     private void add(MatrixCursor rows,String id)throws FileNotFoundException{
         boolean dir=DIRECTORY.equals(id);
-        File file=dir?null:INPUT.equals(id)?input():OUTPUT.equals(id)?output():null;
+        File file=dir?null:INPUT.equals(id)?input():OUTPUT.equals(id)?createdOutput():null;
         if(!dir&&(file==null||!file.isFile()))throw new FileNotFoundException("Unknown QA document");
         var row=rows.newRow();
         field(row,rows,Document.COLUMN_DOCUMENT_ID,id);
@@ -63,14 +66,14 @@ public final class PortalFixtureProvider extends DocumentsProvider {
         if(!DIRECTORY.equals(id))throw new FileNotFoundException("Unknown QA directory");
         MatrixCursor rows=documents(projection);
         if(input().isFile())add(rows,INPUT);
-        if(output().isFile())add(rows,OUTPUT);
+        if(createdOutput().isFile())add(rows,OUTPUT);
         return rows;
     }
     @Override public String createDocument(String parent,String mime,String name)throws FileNotFoundException{
-        if(!DIRECTORY.equals(parent)||!TYPE.equals(mime)||!EXPORT_NAME.equals(name))
+        if(!DIRECTORY.equals(parent)||!TYPE.equals(mime)||!(EXPORT_NAME.equals(name)||TERRAIN_EXPORT_NAME.equals(name)))
             throw new FileNotFoundException("Unexpected QA export document");
         try{
-            if(!output().createNewFile())throw new FileNotFoundException("QA export already exists");
+            if(createdOutput().exists()||!output(name).createNewFile())throw new FileNotFoundException("QA export already exists");
             return OUTPUT;
         }catch(IOException failure){throw new FileNotFoundException(failure.toString());}
     }
@@ -79,10 +82,10 @@ public final class PortalFixtureProvider extends DocumentsProvider {
         if(signal!=null)signal.throwIfCanceled();
         if(INPUT.equals(id)&&"r".equals(mode)&&input().isFile())
             return ParcelFileDescriptor.open(input(),ParcelFileDescriptor.MODE_READ_ONLY);
-        if(OUTPUT.equals(id)&&output().isFile()){
-            if("r".equals(mode))return ParcelFileDescriptor.open(output(),ParcelFileDescriptor.MODE_READ_ONLY);
+        if(OUTPUT.equals(id)&&createdOutput().isFile()){
+            if("r".equals(mode))return ParcelFileDescriptor.open(createdOutput(),ParcelFileDescriptor.MODE_READ_ONLY);
             if("w".equals(mode)||"wt".equals(mode))
-                return ParcelFileDescriptor.open(output(),ParcelFileDescriptor.MODE_WRITE_ONLY|ParcelFileDescriptor.MODE_TRUNCATE);
+                return ParcelFileDescriptor.open(createdOutput(),ParcelFileDescriptor.MODE_WRITE_ONLY|ParcelFileDescriptor.MODE_TRUNCATE);
         }
         throw new FileNotFoundException("Unsupported QA document or mode");
     }

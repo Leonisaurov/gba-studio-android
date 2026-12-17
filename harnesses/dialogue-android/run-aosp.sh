@@ -3,13 +3,19 @@ set -euo pipefail
 : "${ANDROID_HOME:?}"
 : "${RUNNER_TEMP:?}"
 [[ "${GITHUB_ACTIONS:-}" = true ]]
-case "${GITHUB_REF:-}" in refs/heads/studio-dialogue-ui-aosp|refs/heads/studio-v0.55.0-candidate) ;; *) exit 1 ;; esac
 case "${1:---portal}" in
     dialogue) marker=STUDIO_DIALOGUE_DASHBOARD_BATCH_UNDO_REAL_PICKER_CANCEL_OK; mode=dialogue ;;
     --portal) marker=STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK; mode=portal ;;
-    *) echo "Usage: $0 [--portal]" >&2; exit 2 ;;
+    --diagonal) marker=STUDIO_TERRAIN_DIAGONAL_TOUCH_REAL_SAF_OK; mode=diagonal ;;
+    *) echo "Usage: $0 [--portal|--diagonal]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]]
+case "${GITHUB_REF:-}:$mode" in
+    refs/heads/studio-aosp-diagonal-qa:diagonal)
+        [[ "${RUNNER_ENVIRONMENT:-}" = github-hosted && "${STUDIO_AOSP_REQUIRE_KVM:-}" = 1 ]] ;;
+    refs/heads/studio-dialogue-ui-aosp:portal|refs/heads/studio-dialogue-ui-aosp:dialogue|refs/heads/studio-v0.55.0-candidate:portal|refs/heads/studio-v0.55.0-candidate:dialogue) ;;
+    *) echo 'Wrong branch or mode for Studio AOSP QA.' >&2; exit 1 ;;
+esac
 sdkmanager emulator 'system-images;android-35;default;x86_64'
 work=$(mktemp -d "$RUNNER_TEMP/studio-dialogue-aosp.XXXXXXXX")
 export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/user"
@@ -140,18 +146,21 @@ for package in studio.gba.app "$target" "$target.test"; do
 done
 timeout 100 "${adb[@]}" install --no-streaming "$app"
 timeout 100 "${adb[@]}" install --no-streaming -t "$test_apk"
-if [[ "$mode" = portal ]]; then
+if [[ "$mode" = portal || "$mode" = diagonal ]]; then
     mkdir "$work/fixture" "$work/classes"
     find core/src/main/java -name '*.java' > "$work/sources"
-    javac -encoding UTF-8 -d "$work/classes" @"$work/sources" harnesses/StudioRomPortalsHarness.java
+    harness=StudioRomPortalsHarness
+    [[ "$mode" != diagonal ]] || harness=StudioTerrainDiagonalSafHarness
+    javac -encoding UTF-8 -d "$work/classes" @"$work/sources" "harnesses/$harness.java"
     cp -R core/src/main/resources/. "$work/classes/"
-    java -cp "$work/classes" studio.gba.core.StudioRomPortalsHarness "$work/fixture"
+    java -cp "$work/classes" "studio.gba.core.$harness" "$work/fixture"
     # Write only the private test APK's owned synthetic file. Actual Studio
     # import and export still use URI grants from the genuine DocumentsUI.
     timeout 25 "${adb[@]}" shell -T "run-as '$target.test' sh -c 'umask 077; mkdir -p files; cat > files/studio-portal-fixture.gba'" < "$work/fixture/origin.gba"
     timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/studio-portal-fixture.gba > "$work/staged.gba"
     cmp "$work/fixture/origin.gba" "$work/staged.gba"
-    echo STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK
+    if [[ "$mode" = portal ]]; then echo STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK;
+    else echo STUDIO_TERRAIN_DIAGONAL_DEVICE_FIXTURE_STAGED_BYTES_OK; fi
 fi
 timeout 300 "${adb[@]}" shell am instrument -w -r -e studio_case "$mode" "$target.test/studio.gba.qa.DialogueLabRunner" |
     tr -d '\r' | tee "$work/result"
@@ -164,4 +173,11 @@ if [[ "$mode" = portal ]]; then
     cmp "$work/fixture/origin.gba" "$work/after.gba"
     cmp "$work/fixture/moved.bps" "$work/exported.bps"
     echo STUDIO_PORTAL_DEVICE_BPS_BYTES_AND_BASE_UNCHANGED_OK
+fi
+if [[ "$mode" = diagonal ]]; then
+    timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/studio-portal-fixture.gba > "$work/after.gba"
+    timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/terreno-studio.bps > "$work/exported.bps"
+    cmp "$work/fixture/origin.gba" "$work/after.gba"
+    java -cp "$work/classes" studio.gba.core.StudioTerrainDiagonalSafHarness "$work/fixture" "$work/exported.bps"
+    echo STUDIO_TERRAIN_DIAGONAL_DEVICE_BPS_BYTES_AND_BASE_UNCHANGED_OK
 fi
