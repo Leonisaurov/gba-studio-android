@@ -372,8 +372,20 @@ public final class FireRedMapCatalog {
         }
     }
     private record TerrainOwner(TerrainOwnerKind kind,FireRedMapScripts.Span span) {}
-    public record TerrainAreaOwnership(int inspected,int overlapping,List<TerrainOverlapCell> sample) {
-        public TerrainAreaOwnership { sample=List.copyOf(sample); }
+    public record TerrainOwnerCount(TerrainOwnerKind kind,int cells) {
+        public String label(){return kind.label+" · "+cells+(cells==1?" casilla":" casillas");}
+    }
+    public record TerrainAreaOwnership(int inspected,List<TerrainOverlapCell> cells) {
+        public TerrainAreaOwnership { cells=List.copyOf(cells); }
+        public int overlapping(){return cells.size();}
+        public List<TerrainOwnerCount> counts(){
+            var totals=new java.util.EnumMap<TerrainOwnerKind,Integer>(TerrainOwnerKind.class);
+            for(var cell:cells)for(var kind:cell.owners())totals.merge(kind,1,Integer::sum);
+            return totals.entrySet().stream().map(e->new TerrainOwnerCount(e.getKey(),e.getValue())).toList();
+        }
+        public List<TerrainOverlapCell> cellsOf(TerrainOwnerKind kind){
+            return cells.stream().filter(cell->cell.owners().contains(kind)).toList();
+        }
     }
 
     /** Read-only coordinates only. A clear result does not certify editability. */
@@ -395,22 +407,22 @@ public final class FireRedMapCatalog {
                 ||(long)area.rows()*area.columns()>MAX_INSPECTED_TERRAIN_WORDS)
             throw invalid("selección de terreno");
         var owners=terrainOwners(file,maps,groupRoot,layoutRoot,counts,selected);
-        var sample=new ArrayList<TerrainOverlapCell>();
-        int overlap=0;
-        for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
-            long address=selected.gridStart+2L*(y*selected.width+x);
-            if(sample.size()>=12){
-                if(terrainOverlaps(owners,address))overlap++;
-            }else{
+        var cells=new ArrayList<TerrainOverlapCell>();
+        var rowOwners=new ArrayList<TerrainOwner>();
+        for(int y=area.top;y<=area.bottom;y++){
+            long row=selected.gridStart+2L*y*selected.width;
+            long first=row+2L*area.left,end=row+2L*(area.right+1);
+            rowOwners.clear();
+            for(var owner:owners)if(owner.span.overlaps(first,end))rowOwners.add(owner);
+            if(rowOwners.isEmpty())continue;
+            for(int x=area.left;x<=area.right;x++){
+                long address=row+2L*x;
                 var kinds=java.util.EnumSet.noneOf(TerrainOwnerKind.class);
-                for(var owner:owners)if(owner.span.overlaps(address,address+2))kinds.add(owner.kind);
-                if(!kinds.isEmpty()){
-                    overlap++;
-                    sample.add(new TerrainOverlapCell(x,y,new ArrayList<>(kinds)));
-                }
+                for(var owner:rowOwners)if(owner.span.overlaps(address,address+2))kinds.add(owner.kind);
+                if(!kinds.isEmpty())cells.add(new TerrainOverlapCell(x,y,new ArrayList<>(kinds)));
             }
         }
-        return new TerrainAreaOwnership(area.rows()*area.columns(),overlap,sample);
+        return new TerrainAreaOwnership(area.rows()*area.columns(),cells);
     }
 
     private static List<TerrainOwner> terrainOwners(RandomAccessFile file,List<Entry> maps,

@@ -1889,10 +1889,12 @@ public final class EditorActivity extends Activity {
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
                         if(selection.active()){
                             clearSelection.run();
+                            canvas.clearRomCellOutline();
                             detail.setText(originalDetail);
                         }else{
                             selection.begin();
                             canvas.setRomAreaPreview(null);
+                            canvas.clearRomCellOutline();
                             detail.setText(selection.label());
                             inspectArea.setText("Quitar área");
                         }
@@ -2075,19 +2077,36 @@ public final class EditorActivity extends Activity {
                                     dialog.setMessage("Sin cruces detectados en "+report.inspected()
                                         +" casillas.\n\n"+alcance).show();
                                 }else{
-                                    String[] etiquetas=report.sample().stream()
-                                        .map(FireRedMapCatalog.TerrainOverlapCell::label).toArray(String[]::new);
-                                    dialog.setTitle(report.overlapping()+" de "+report.inspected()+" casillas comparten bytes")
-                                        .setItems(etiquetas,(d,i)->{
-                                            if(closed||busy||base!=original||!mapDialog.isShowing()
-                                                    ||!selection.complete()||selection.preview()!=captured)return;
-                                            var c=report.sample().get(i);
+                                    java.util.function.BooleanSupplier current=()->!closed&&!busy&&base==original
+                                        &&mapDialog.isShowing()&&selection.complete()&&selection.preview()==captured;
+                                    java.util.function.BiConsumer<AlertDialog.Builder,List<FireRedMapCatalog.TerrainOverlapCell>> listCells=(list,cells)->{
+                                        String[] labels=cells.stream().map(FireRedMapCatalog.TerrainOverlapCell::label).toArray(String[]::new);
+                                        list.setItems(labels,(d,i)->{
+                                            if(!current.getAsBoolean())return;
+                                            var c=cells.get(i);
                                             if(canvas.outlineRomCell(c.x(),c.y())){
-                                                detail.setText(etiquetas[i]+" · Bytes compartidos.\n"+alcance);
+                                                detail.setText(labels[i]+" · Bytes compartidos.\n"+alcance);
                                                 area.smoothScrollTo(0,0);
                                             }
-                                        }).setNeutralButton("Alcance",(d,i)->new AlertDialog.Builder(this)
-                                            .setMessage(alcance).setPositiveButton("Volver",null).show()).show();
+                                        }).setNegativeButton("Volver al mapa",null).show();
+                                    };
+                                    dialog.setTitle(report.overlapping()+" de "+report.inspected()+" casillas comparten bytes")
+                                        .setNeutralButton("Filtrar por estructura",(d,i)->{
+                                            if(!current.getAsBoolean())return;
+                                            var kinds=report.counts();
+                                            String[] labels=kinds.stream().map(FireRedMapCatalog.TerrainOwnerCount::label).toArray(String[]::new);
+                                            new AlertDialog.Builder(this)
+                                                .setTitle("Por estructura · Una casilla puede contar en varios tipos")
+                                                .setItems(labels,(picker,j)->{
+                                                    if(!current.getAsBoolean())return;
+                                                    var count=kinds.get(j);
+                                                    listCells.accept(new AlertDialog.Builder(this).setTitle(count.label()+" · Solo lectura"),
+                                                            report.cellsOf(count.kind()));
+                                                }).setNeutralButton("Alcance",(picker,j)->new AlertDialog.Builder(this)
+                                                    .setMessage(alcance).setPositiveButton("Volver",null).show())
+                                                .setNegativeButton("Volver al mapa",null).show();
+                                        });
+                                    listCells.accept(dialog,report.cells());
                                 }
                             });
                         });

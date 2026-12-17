@@ -37,6 +37,7 @@ public final class PixelCanvasView extends View {
     private java.util.List<RomMapView.Overlay> visibleRomOverlays = java.util.Collections.emptyList();
     private CellSelection romSelection;
     private RomMapView.Cell focusedRomCell;
+    private String idleRomDescription;
     private Bitmap romBackground;
     private final RectF romBackgroundBounds = new RectF();
     private GameScene scene;
@@ -75,6 +76,7 @@ public final class PixelCanvasView extends View {
         visibleRomOverlays = java.util.Collections.emptyList();
         this.romSelection = null;
         focusedRomCell = null;
+        idleRomDescription = null;
         romAreaPreview = null;
         this.romBackground = null;
         this.romCollisionPreview = java.util.Collections.emptyList();
@@ -113,7 +115,8 @@ public final class PixelCanvasView extends View {
         focusedRomCell = null;
         romAreaPreview = null;
         romBackground = background;
-        setContentDescription((background == null ? "Mapa de estructura: " : "Vista previa del fondo: ") + map.label);
+        idleRomDescription = (background == null ? "Mapa de estructura: " : "Vista previa del fondo: ") + map.label;
+        setContentDescription(idleRomDescription);
         invalidate();
     }
 
@@ -135,6 +138,14 @@ public final class PixelCanvasView extends View {
         if (romSelection == null || !outlineRomCell(x, y)) return false;
         romSelection.selected(focusedRomCell);
         return true;
+    }
+
+    /** Leave the base map description intact when clearing a report highlight. */
+    public void clearRomCellOutline() {
+        if (romMap == null || focusedRomCell == null) return;
+        focusedRomCell = null;
+        setContentDescription(idleRomDescription);
+        invalidate();
     }
 
     /** A visual map focus that deliberately does not emit a user selection callback. */

@@ -1670,25 +1670,39 @@ public final class FireRedMapCatalogHarness {
     private static void terrainAreaOwnership(File p)throws IOException{
         var row=TileRectangle.inside(4,3,0,0,3,0);
         var none=areaOwnership(p,fixture(),1,0,row);
-        check(none.inspected()==4&&none.overlapping()==0&&none.sample().isEmpty(),"clear row");
+        check(none.inspected()==4&&none.overlapping()==0&&none.cells().isEmpty(),"clear row");
         var odd=areaOwnership(p,fixture().putInt(ZERO+8,pointer(0x601)),1,0,row);
-        check(odd.overlapping()==1&&odd.sample().equals(List.of(new FireRedMapCatalog.TerrainOverlapCell(0,0,List.of(FireRedMapCatalog.TerrainOwnerKind.SCRIPT_ROOT)))),
+        check(odd.overlapping()==1&&odd.cells().equals(List.of(new FireRedMapCatalog.TerrainOverlapCell(0,0,List.of(FireRedMapCatalog.TerrainOwnerKind.SCRIPT_ROOT)))),
                 "only the intersecting word in an odd-byte script entry");
         var both=fixture().putInt(ZERO+8,pointer(0x601)).putInt(0x220+8,pointer(0x600));
         var all=areaOwnership(p,both,1,0,row);
-        check(all.overlapping()==4&&all.sample().size()==4,"count cells not owners");
-        check(all.sample().get(0).owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.BORDER,
+        check(all.overlapping()==4&&all.cells().size()==4,"count cells not owners");
+        check(all.cells().get(0).owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.BORDER,
                 FireRedMapCatalog.TerrainOwnerKind.SCRIPT_ROOT))&&
-                all.sample().get(1).owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.BORDER)),
+                all.cells().get(1).owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.BORDER)),
                 "two distinct roles for one cell; script root does not leak to neighbor");
         var event=areaOwnership(p,fixture().putInt(0x304,pointer(0x600)),1,0,row);
-        check(event.sample().stream().allMatch(c->c.owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.EVENTS)))
+        check(event.cells().stream().allMatch(c->c.owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.EVENTS)))
                 &&event.overlapping()==4,"peer data classified as event, not grid");
         var wide=areaOwnership(p,fixture(),0,0,TileRectangle.inside(12,9,0,0,11,8));
-        check(wide.inspected()==108&&wide.overlapping()==108&&wide.sample().size()==12,"bounded row-major sample");
-        check(wide.sample().stream().allMatch(c->c.owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.GRID))),
+        check(wide.inspected()==108&&wide.overlapping()==108&&wide.cells().size()==108,"bounded full row-major result");
+        check(wide.cells().get(107).x()==11&&wide.cells().get(107).y()==8,"last cell after first visible page");
+        var rare=areaOwnership(p,fixture().putInt(TWO+8,pointer(0x5d7)),0,0,
+                TileRectangle.inside(12,9,0,0,11,8));
+        var script=FireRedMapCatalog.TerrainOwnerKind.SCRIPT_ROOT;
+        var grid=FireRedMapCatalog.TerrainOwnerKind.GRID;
+        check(rare.counts().equals(List.of(new FireRedMapCatalog.TerrainOwnerCount(grid,108),
+                new FireRedMapCatalog.TerrainOwnerCount(script,1))),"unique tallies include rare late kind");
+        check(rare.cellsOf(script).equals(List.of(new FireRedMapCatalog.TerrainOverlapCell(11,8,List.of(grid,script)))),
+                "filtered report navigates exact late location");
+        check(all.counts().equals(List.of(new FireRedMapCatalog.TerrainOwnerCount(FireRedMapCatalog.TerrainOwnerKind.BORDER,4),
+                new FireRedMapCatalog.TerrainOwnerCount(script,1))),"duplicate structures of same kind counted once per cell");
+        check(none.counts().isEmpty()&&none.cellsOf(script).isEmpty(),"clear report has no owner group");
+        try{rare.cells().clear();throw new AssertionError("mutable report");}catch(UnsupportedOperationException expected){}
+        try{rare.cellsOf(script).clear();throw new AssertionError("mutable filtered report");}catch(UnsupportedOperationException expected){}
+        check(wide.cells().stream().allMatch(c->c.owners().equals(List.of(FireRedMapCatalog.TerrainOwnerKind.GRID))),
                 "shared peer grid retains its label and skips only the selected grid");
-        check(all.sample().get(0).label().equals("Casilla 0, 0 · borde, entrada de script"),"stable user label");
+        check(all.cells().get(0).label().equals("Casilla 0, 0 · borde, entrada de script"),"stable user label");
         try{areaOwnership(p,fixture(),1,0,TileRectangle.inside(12,9,0,0,5,4));
             throw new AssertionError("selection wider than authenticated map admitted");
         }catch(IOException expected){}
