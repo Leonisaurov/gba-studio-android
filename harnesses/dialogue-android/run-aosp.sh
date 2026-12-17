@@ -2,8 +2,9 @@
 set -euo pipefail
 : "${ANDROID_HOME:?}"
 : "${RUNNER_TEMP:?}"
-[[ "${GITHUB_ACTIONS:-}" = true && "${GITHUB_REF:-}" = refs/heads/studio-dialogue-ui-aosp ]]
-case "${1:-dialogue}" in
+[[ "${GITHUB_ACTIONS:-}" = true ]]
+case "${GITHUB_REF:-}" in refs/heads/studio-dialogue-ui-aosp|refs/heads/studio-v0.55.0-candidate) ;; *) exit 1 ;; esac
+case "${1:---portal}" in
     dialogue) marker=STUDIO_DIALOGUE_DASHBOARD_BATCH_UNDO_REAL_PICKER_CANCEL_OK; mode=dialogue ;;
     --portal) marker=STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK; mode=portal ;;
     *) echo "Usage: $0 [--portal]" >&2; exit 2 ;;
@@ -32,6 +33,9 @@ diagnose(){
     [[ ! -f "$work/boot.log" ]] || tail -30 "$work/boot.log" || :
     timeout 12 "${adb[@]}" shell dumpsys window |
         grep -E 'mCurrentFocus|mFocusedApp|mShowingLockscreen' | tail -15 || :
+    echo '--- Bounded guest lifecycle counts (no raw event payloads) ---'
+    timeout 12 "${adb[@]}" logcat -b events -d -t 500 -v brief 2>/dev/null |
+        python3 harnesses/dialogue-android/summarize-aosp-events.py || :
 }
 trap diagnose ERR
 # Same unprivileged selection as the green Maker API35 probe. Never change device access.
@@ -56,9 +60,22 @@ else
     echo 'KVM device: readable/writable; emulator did not confirm usability'
     tail -10 "$work/accel.log" || :
 fi
-if [[ "$accel" = off ]]; then export ANDROID_I_WANT_MY_TCG=yes; fi
-printf 'Isolated AVD acceleration: %s (SwiftShader GPU, attach %ss, boot %ss)\n' \
-    "$accel" "$attach_budget" "$boot_budget"
+if [[ "$accel" = off ]]; then
+    if [[ "${STUDIO_AOSP_REQUIRE_KVM:-0}" = 1 ]]; then
+        echo 'Accelerated AOSP QA requires usable KVM; refusing to boot under TCG.' >&2
+        exit 1
+    fi
+    export ANDROID_I_WANT_MY_TCG=yes
+fi
+source harnesses/dialogue-android/select-aosp-gpu.sh
+timeout 8 "$emulator" -version >"$work/version.log" 2>&1 || :
+grep -m1 -Ei 'Android emulator version [0-9]' "$work/version.log" || :
+if ! gpu=$(studio_aosp_gpu "$accel" "$emulator"); then
+    echo 'Unaccelerated emulator does not advertise the software renderer; no repeated legacy GPU run.' >&2
+    exit 23
+fi
+printf 'Isolated AVD acceleration: %s (requested GPU: %s, attach %ss, boot %ss)\n' \
+    "$accel" "$gpu" "$attach_budget" "$boot_budget"
 test -s "$app"
 test -s "$test_apk"
 printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name dialogue-qa \
@@ -68,11 +85,13 @@ if "${adb[@]}" devices | grep -Fq "$serial"; then
     echo 'Refusing to reuse a live emulator.' >&2
     exit 1
 fi
-"$emulator" -avd dialogue-qa -port 5558 -accel "$accel" -gpu swiftshader_indirect \
+"$emulator" -avd dialogue-qa -port 5558 -accel "$accel" -gpu "$gpu" \
     -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 2048 \
     >"$work/boot.log" 2>&1 &
 pid=$!
 timeout "$attach_budget" "${adb[@]}" wait-for-device
+# The requested mode may be an alias; only report what the emulator actually logs.
+grep -m5 -Ei 'Graphics backend|Selected renderer|GPU emulation mode|Graphics Adapter' "$work/boot.log" || :
 prop(){ timeout 10 "${adb[@]}" shell getprop "$1" | tr -d '\r'; }
 ready=false
 stable=0
@@ -127,8 +146,12 @@ if [[ "$mode" = portal ]]; then
     javac -encoding UTF-8 -d "$work/classes" @"$work/sources" harnesses/StudioRomPortalsHarness.java
     cp -R core/src/main/resources/. "$work/classes/"
     java -cp "$work/classes" studio.gba.core.StudioRomPortalsHarness "$work/fixture"
-    timeout 25 "${adb[@]}" shell mkdir -p /sdcard/Download
-    timeout 25 "${adb[@]}" push "$work/fixture/origin.gba" /sdcard/Download/studio-portal-fixture.gba
+    # Write only the private test APK's owned synthetic file. Actual Studio
+    # import and export still use URI grants from the genuine DocumentsUI.
+    timeout 25 "${adb[@]}" shell -T "run-as '$target.test' sh -c 'umask 077; mkdir -p files; cat > files/studio-portal-fixture.gba'" < "$work/fixture/origin.gba"
+    timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/studio-portal-fixture.gba > "$work/staged.gba"
+    cmp "$work/fixture/origin.gba" "$work/staged.gba"
+    echo STUDIO_PORTAL_DEVICE_FIXTURE_STAGED_BYTES_OK
 fi
 timeout 300 "${adb[@]}" shell am instrument -w -r -e studio_case "$mode" "$target.test/studio.gba.qa.DialogueLabRunner" |
     tr -d '\r' | tee "$work/result"
@@ -136,8 +159,8 @@ timeout 300 "${adb[@]}" shell am instrument -w -r -e studio_case "$mode" "$targe
 [[ "$(grep -Fxc 'INSTRUMENTATION_CODE: -1' "$work/result")" = 1 ]]
 [[ "$(grep -c '^INSTRUMENTATION_CODE:' "$work/result")" = 1 ]]
 if [[ "$mode" = portal ]]; then
-    timeout 25 "${adb[@]}" pull /sdcard/Download/studio-portal-fixture.gba "$work/after.gba"
-    timeout 25 "${adb[@]}" pull /sdcard/Download/portales-studio.bps "$work/exported.bps"
+    timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/studio-portal-fixture.gba > "$work/after.gba"
+    timeout 25 "${adb[@]}" exec-out run-as "$target.test" cat files/portales-studio.bps > "$work/exported.bps"
     cmp "$work/fixture/origin.gba" "$work/after.gba"
     cmp "$work/fixture/moved.bps" "$work/exported.bps"
     echo STUDIO_PORTAL_DEVICE_BPS_BYTES_AND_BASE_UNCHANGED_OK

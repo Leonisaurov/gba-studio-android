@@ -2,10 +2,10 @@ name: Studio dialogue lab (disposable Android UI)
 
 on:
   push:
-    branches: [studio-dialogue-ui-aosp]
+    branches: [studio-dialogue-ui-aosp, studio-v0.55.0-candidate]
     paths:
       - '.github/workflows/studio-dialogue-lab-ui.yml'
-      - 'app/src/androidTest/java/studio/gba/qa/DialogueLabRunner.java'
+      - 'app/src/androidTest/**'
       - 'harnesses/dialogue-android/**'
 
 permissions:
@@ -38,7 +38,21 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
           bash harnesses/run-firered-dialogue-harness.sh
+          bash harnesses/dialogue-android/check-systemui-wait.sh
+          bash harnesses/dialogue-android/check-aosp-events.sh
+          bash harnesses/dialogue-android/check-aosp-gpu.sh
           ./tools/build-gba-engine.sh
           ./gradlew --no-daemon --init-script "$PWD/harnesses/dialogue-android/lab.init.gradle" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Grant only the hosted runner access to KVM
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          case "$GITHUB_REF" in refs/heads/studio-dialogue-ui-aosp|refs/heads/studio-v0.55.0-candidate) ;; *) exit 1 ;; esac
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Run once through the dashboard and the genuine picker on disposable AOSP 35
+        env:
+          STUDIO_AOSP_REQUIRE_KVM: "1"
         run: bash harnesses/dialogue-android/run-aosp.sh
