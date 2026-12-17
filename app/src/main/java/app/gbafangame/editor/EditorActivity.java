@@ -790,7 +790,8 @@ public final class EditorActivity extends Activity {
         paint.setOnClickListener(v->{
             int id=tile[0];
             if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft||!terrain.canPaintTile(id))return;
-            int[] pixels=draft.atlasIndices(id), ink={12};
+            var drawingHistory=new StudioRomTerrain.AtlasDrawing(draft.atlasIndices(id));
+            int[] ink={12};
             LinearLayout editor=new LinearLayout(this);editor.setOrientation(LinearLayout.VERTICAL);
             editor.setPadding(dp(8),dp(6),dp(8),dp(6));
             editor.addView(text("Toca un píxel para aplicar el pincel. Intercambiar permuta ambos colores, incluso el transparente. El dibujo se comparte entre las escenas.",14));
@@ -826,6 +827,25 @@ public final class EditorActivity extends Activity {
                         .setNegativeButton("Volver",null).show();
             });
             Runnable[] repaintCells=new Runnable[64];
+            var historyControls=new LinearLayout(this);
+            editor.addView(historyControls);
+            Button undoStroke=new Button(this),redoStroke=new Button(this);
+            undoStroke.setText("Deshacer");redoStroke.setText("Rehacer");
+            historyControls.addView(undoStroke,new LinearLayout.LayoutParams(0,-2,1));
+            historyControls.addView(redoStroke,new LinearLayout.LayoutParams(0,-2,1));
+            undoStroke.setContentDescription("Deshacer último cambio del dibujo");
+            redoStroke.setContentDescription("Rehacer cambio del dibujo");
+            Button[] addDrawing={null};
+            Runnable refreshDrawing=()->{
+                for(Runnable update:repaintCells)if(update!=null)update.run();
+                undoStroke.setEnabled(drawingHistory.canUndo());
+                redoStroke.setEnabled(drawingHistory.canRedo());
+                if(addDrawing[0]!=null)addDrawing[0].setEnabled(drawingHistory.isChanged());
+            };
+            java.util.function.BooleanSupplier drawingCurrent=()->terrainCurrent(terrain)
+                    &&panel.isShowing()&&terrainDraft==draft;
+            undoStroke.setOnClickListener(b->{if(drawingCurrent.getAsBoolean()&&drawingHistory.undo())refreshDrawing.run();});
+            redoStroke.setOnClickListener(b->{if(drawingCurrent.getAsBoolean()&&drawingHistory.redo())refreshDrawing.run();});
             Button copy=new Button(this);copy.setText("Copiar dibujo de otro tile");editor.addView(copy);
             copy.setEnabled(terrain.tileCount()>1);
             copy.setOnClickListener(b->{
@@ -854,8 +874,7 @@ public final class EditorActivity extends Activity {
                             if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
                             try{
                                 int[] preview=draft.atlasCopyPreview(donors.get(i),id);
-                                System.arraycopy(preview,0,pixels,0,pixels.length);
-                                for(Runnable update:repaintCells)update.run();
+                                if(drawingHistory.replace(preview))refreshDrawing.run();
                             }catch(IOException denied){detail.setText(denied.getMessage());}
                         }).setNegativeButton("Cancelar",null).show();
             });
@@ -882,9 +901,8 @@ public final class EditorActivity extends Activity {
                 };
                 new AlertDialog.Builder(this).setTitle("Transformar dibujo")
                         .setItems(actions,(picker,i)->{
-                            int[] transformed=operations[i].apply(pixels);
-                            System.arraycopy(transformed,0,pixels,0,pixels.length);
-                            for(Runnable update:repaintCells)update.run();
+                            if(!drawingCurrent.getAsBoolean())return;
+                            if(drawingHistory.replace(operations[i].apply(drawingHistory.snapshot())))refreshDrawing.run();
                         }).setNegativeButton("Cancelar",null).show();
             });
             for(int row=0;row<8;row++){
@@ -895,7 +913,7 @@ public final class EditorActivity extends Activity {
                     var size=new LinearLayout.LayoutParams(0,dp(38),1);size.setMargins(dp(1),dp(1),dp(1),dp(1));
                     line.addView(cell,size);
                     Runnable repaint=()->{
-                        int index=pixels[pixel], color=draft.atlasInk(scene,id,index);
+                        int index=drawingHistory.index(pixel), color=draft.atlasInk(scene,id,index);
                         cell.setBackgroundColor(color);
                         cell.setText(index==0?"×":"");
                         cell.setTextColor((color&0xffffff)>0x777777?0xff000000:0xffffffff);
@@ -912,11 +930,8 @@ public final class EditorActivity extends Activity {
                             case 3->StudioRomTerrain.AtlasFill.SWAP_INDICES;
                             default->StudioRomTerrain.AtlasFill.PIXEL;
                         };
-                        int[] next=mode.apply(pixels,pixel,ink[0]);
-                        for(int i=0;i<64;i++)if(pixels[i]!=next[i]){
-                            pixels[i]=next[i];
-                            repaintCells[i].run();
-                        }
+                        if(drawingHistory.replace(mode.apply(drawingHistory.snapshot(),pixel,ink[0])))
+                            refreshDrawing.run();
                     });
                 }
             }
@@ -924,10 +939,12 @@ public final class EditorActivity extends Activity {
             AlertDialog drawing=new AlertDialog.Builder(this).setTitle("Dibujo · tile "+id).setView(artwork)
                     .setNegativeButton("Cancelar",null).setPositiveButton("Añadir al borrador",null).create();
             drawing.show();
-            drawing.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+            addDrawing[0]=drawing.getButton(AlertDialog.BUTTON_POSITIVE);
+            refreshDrawing.run();
+            addDrawing[0].setOnClickListener(b->{
                 if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft){drawing.dismiss();return;}
                 try{
-                    draft.addAtlasArt(id,pixels);
+                    draft.addAtlasArt(id,drawingHistory.snapshot());
                     drawing.dismiss();refresh.run();
                     detail.setText("Dibujo añadido · "+draft.count()+" cambios en el borrador.");
                 }catch(IOException denied){brush.setError(denied.getMessage());}
@@ -1730,6 +1747,22 @@ public final class EditorActivity extends Activity {
                                 .setItems(labels,(picker,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing())return;
                                     var next=navigation.inspectTilesetTerrainOverlap(headerTerrain.get(i));
+                                    if(next!=navigation)showMapStructure(base,next,mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(overlap);
+                    }
+                    var headerMetadata=navigation.tilesetMetadataOverlaps();
+                    if(!headerMetadata.isEmpty()){
+                        Button overlap=new Button(this);
+                        overlap.setText("Cabeceras gráficas, mapas y disposiciones solapados ("+headerMetadata.size()+")");
+                        overlap.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            String[] labels=headerMetadata.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Mismos bytes · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    var next=navigation.inspectTilesetMetadataOverlap(headerMetadata.get(i));
                                     if(next!=navigation)showMapStructure(base,next,mapDialog);
                                 }).setNegativeButton("Volver al mapa",null).show();
                         });

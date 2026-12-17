@@ -173,6 +173,11 @@ de terreno o borde. El visor muestra la dirección, cantidad de bytes y
 celdas afectadas, en ambos sentidos si pertenecen a mapas distintos. No
 deduce que las celdas sean transitables ni permite alterar las cabeceras.
 
+**Cabeceras gráficas, mapas y disposiciones solapados** indica el tramo
+exacto compartido con la cabecera de un conjunto gráfico principal o
+secundario. Permite revisar el otro mapa desde ambos lados del cruce.
+No interpreta los píxeles ni permite editar esos bytes.
+
 Los accesos y referencias de objetos clonados requieren que el origen y el
 destino pertenezcan a la misma indexación. Un ID numérico idéntico de otro
 catálogo no confirma una ruta ni un acceso entrante. El visor indica cuando
@@ -195,7 +200,10 @@ incluido el transparente, al dibujo que se está editando. Se conserva la
 paleta del destino: la misma forma puede verse con otros colores. No se
 cambian la física, las celdas del mapa ni el mosaico de origen. Cierra el
 editor sin confirmar para descartar la previsualización, o confirma para
-añadir el cambio al borrador y poder deshacerlo en un paso. El arnés
+añadir el cambio al borrador y poder deshacerlo en un paso. Dentro del
+editor de píxeles, **Deshacer** y **Rehacer** recorren los cambios del
+dibujo sin tocar otros cambios del borrador. Si vuelves al dibujo inicial,
+no hay nada que añadir. El arnés
 `run-studio-rom-terrain-mgba.sh --atlas-transforms` verifica el dibujo
 exportado con una ROM sintética en mGBA. En **Girar, reflejar o desplazar**
 puedes desplazar de forma cíclica o dejar bordes transparentes y recortar

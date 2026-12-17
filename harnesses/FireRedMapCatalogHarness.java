@@ -795,6 +795,39 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_METADATA_EVENT_DESCRIPTOR_READ_ONLY_OK");
     }
 
+    private static void tilesetMetadataOverlaps(File path)throws IOException{
+        var bytes=fixture().putInt(0x240+16,pointer(ZERO+24)).putInt(0x240+20,pointer(ZERO+24));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(2));
+        var rows=nav.tilesetMetadataOverlaps();
+        check(rows.size()==1,"shared primary/secondary graphics header yields one map-header overlap");
+        var row=rows.get(0);
+        check(row.other==maps.get(0)&&!row.layout&&row.sourceTileset&&row.roles==3
+                &&row.start==BASE+ZERO+24&&row.end==BASE+ZERO+28
+                &&row.label().contains("Cabecera de mapa · 4 bytes desde 0x08000158"),"exact role and map bytes");
+        var peer=nav.inspectTilesetMetadataOverlap(row);
+        var reverse=peer.tilesetMetadataOverlaps();
+        check(peer.current==maps.get(0)&&peer.back().current==nav.current&&reverse.size()==1
+                &&!reverse.get(0).sourceTileset&&reverse.get(0).other==maps.get(2)
+                &&reverse.get(0).start==row.start&&reverse.get(0).end==row.end,"reverse and history");
+        try{peer.inspectTilesetMetadataOverlap(row);throw new AssertionError("stale overlap");}
+        catch(IllegalArgumentException expected){}
+        var foreign=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(2),foreign.get(0)),maps.get(2))
+                .tilesetMetadataOverlaps().isEmpty(),"exclude same ROM offsets from a distinct snapshot");
+        var adjacent=read(path,fixture().putInt(0x240+16,pointer(ZERO+28)));
+        check(RomMapNavigation.start(adjacent,adjacent.get(2)).tilesetMetadataOverlaps().isEmpty(),
+                "adjacent intervals are not shared");
+        bytes=fixture().putInt(0x240+20,pointer(0x258));
+        var self=read(path,bytes); var own=RomMapNavigation.start(self,self.get(2));
+        var local=own.tilesetMetadataOverlaps();
+        check(local.size()==1&&local.get(0).other==self.get(2)&&local.get(0).layout&&local.get(0).roles==2
+                &&local.get(0).start==BASE+0x258&&local.get(0).end==BASE+0x25c
+                &&own.inspectTilesetMetadataOverlap(local.get(0))==own,"secondary graphics overlaps its layout tail once");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        System.out.println("STUDIO_MAP_TILESET_METADATA_EXACT_READ_ONLY_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -1938,6 +1971,7 @@ public final class FireRedMapCatalogHarness {
             mapMetadataOverlaps(p);
             metadataEventOverlaps(p);
             metadataEventDescriptorOverlaps(p);
+            tilesetMetadataOverlaps(p);
             metadataConnectionOverlaps(p);
             navigation(p);
             incomingConnections(p);

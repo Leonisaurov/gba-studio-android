@@ -56,7 +56,31 @@ public final class AtlasTransformsNativeFixture {
         preview[56]=1;
         if(draft.atlasIndices(id+1)[56]!=12||draft.atlasIndices(id)[1]!=12)
             throw new AssertionError("preview aliases source/destination");
-        draft.addAtlasArt(id,draft.atlasCopyPreview(id+1,id));
+        var drawing=new StudioRomTerrain.AtlasDrawing(draft.atlasIndices(id));
+        if(drawing.canUndo()||drawing.canRedo()||drawing.isChanged()||drawing.undo()||drawing.redo())
+            throw new AssertionError("fresh dialog must not touch draft history");
+        var copied=draft.atlasCopyPreview(id+1,id);
+        if(!drawing.replace(copied)||!drawing.isChanged()||!drawing.undo()||drawing.isChanged()||!drawing.canRedo())
+            throw new AssertionError("undo back to initial must disable applying");
+        if(drawing.replace(drawing.snapshot())||!drawing.redo())
+            throw new AssertionError("no-op must not discard redo");
+        var painted=StudioRomTerrain.AtlasFill.CONNECTED.apply(drawing.snapshot(),0,7);
+        if(!drawing.replace(painted)||!drawing.undo()||!drawing.redo()||!drawing.undo()
+                ||!Arrays.equals(copied,drawing.snapshot()))
+            throw new AssertionError("fill must travel in history as one complete operation");
+        var transformed=StudioRomTerrain.AtlasTransform.MIRROR_X.apply(drawing.snapshot());
+        if(!drawing.replace(transformed)||drawing.canRedo()||!drawing.undo())
+            throw new AssertionError("divergent transform must discard redo");
+        drawing.snapshot()[56]=9;
+        var invalid=drawing.snapshot();
+        invalid[0]=16;
+        try{
+            drawing.replace(invalid);
+            throw new AssertionError("accepted invalid stroke");
+        }catch(IllegalArgumentException expected){ /* validation is atomic */ }
+        if(!drawing.canRedo()||!Arrays.equals(copied,drawing.snapshot())||draft.count()!=0||draft.canUndo())
+            throw new AssertionError("history must remain detached until explicit add");
+        draft.addAtlasArt(id,drawing.snapshot());
         var proposal=terrain.preparePatch(draft,null,null);
         if(proposal.atlasArtTiles!=1||proposal.atlasColors!=0||proposal.cells!=0)
             throw new AssertionError("copy changed more than destination artwork");
@@ -77,6 +101,18 @@ public final class AtlasTransformsNativeFixture {
         if(draft.atlasCopyPreview(id+1,id)[0]!=7||draft.atlasIndices(id)[0]!=0)
             throw new AssertionError("copy preview must use pending artwork, not original atlas");
         System.out.println("STUDIO_ATLAS_COPY_EXACT_DESTINATION_BPS_AND_UNDO_OK");
+        var bounded=new StudioRomTerrain.AtlasDrawing(new int[64]);
+        for(int i=0;i<80;i++){
+            var next=bounded.snapshot();
+            next[0]=(i%2)+1;
+            if(!bounded.replace(next))throw new AssertionError("edit missing from bounded history");
+        }
+        int steps=0;
+        while(bounded.undo())steps++;
+        if(steps!=64||!bounded.isChanged())throw new AssertionError("bounded stroke snapshots");
+        while(bounded.redo())steps--;
+        if(steps!=0||bounded.index(0)!=2)throw new AssertionError("redo lost edits");
+        System.out.println("STUDIO_ATLAS_STROKE_HISTORY_DETACHED_BOUNDED_AND_EXACT_BPS_OK");
         verifyNudges(root, project, id, pixels);
     }
 

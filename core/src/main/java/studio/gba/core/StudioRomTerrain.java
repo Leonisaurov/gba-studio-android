@@ -314,6 +314,54 @@ public final class StudioRomTerrain {
         }
     }
 
+    /** Detached stroke history for one open drawing dialog, not the ROM patch history. */
+    public static final class AtlasDrawing {
+        private static final int MAX_HISTORY=64;
+        private final int[] initial;
+        private int[] pixels;
+        private final java.util.ArrayDeque<int[]> back=new java.util.ArrayDeque<>();
+        private final java.util.ArrayDeque<int[]> forward=new java.util.ArrayDeque<>();
+
+        public AtlasDrawing(int[] initial){
+            this.initial=validatedCopy(initial);
+            pixels=this.initial;
+        }
+        public int[] snapshot(){return pixels.clone();}
+        public int index(int pixel){return pixels[pixel];}
+        public boolean isChanged(){return !java.util.Arrays.equals(initial,pixels);}
+        public boolean canUndo(){return !back.isEmpty();}
+        public boolean canRedo(){return !forward.isEmpty();}
+
+        private static int[] validatedCopy(int[] source){
+            if(source==null||source.length!=64)throw new IllegalArgumentException("El tile debe tener 8 × 8 píxeles.");
+            int[] copy=source.clone();
+            for(int index:copy)if(index<0||index>15)
+                throw new IllegalArgumentException("Índice fuera de la paleta del tile.");
+            return copy;
+        }
+        public boolean replace(int[] indices){
+            int[] next=validatedCopy(indices);
+            if(java.util.Arrays.equals(pixels,next))return false;
+            if(back.size()==MAX_HISTORY)back.removeFirst();
+            back.addLast(pixels);
+            pixels=next;
+            forward.clear();
+            return true;
+        }
+        public boolean undo(){
+            if(!canUndo())return false;
+            forward.addLast(pixels);
+            pixels=back.removeLast();
+            return true;
+        }
+        public boolean redo(){
+            if(!canRedo())return false;
+            back.addLast(pixels);
+            pixels=forward.removeLast();
+            return true;
+        }
+    }
+
     /** Palette-index operations on one editable 8×8 tile, never on the atlas or surrounding maps. */
     public enum AtlasFill {
         PIXEL, CONNECTED, SAME_INDEX, SWAP_INDICES;
