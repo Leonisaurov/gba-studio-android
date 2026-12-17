@@ -94,6 +94,10 @@ replay_atlas_fill() {
   negative=0
   "$w/mgba" "$w/fill/origin.gba" "$w/fill/origin.gba" fill || negative=$?
   test "$negative" -eq 65
+  "$w/mgba" "$w/fill/origin.gba" "$w/fill/atlas-index-swap.gba" atlas-index-swap
+  negative=0
+  "$w/mgba" "$w/fill/origin.gba" "$w/fill/origin.gba" atlas-index-swap || negative=$?
+  test "$negative" -eq 74
   rm -r "$w/fill"
 }
 

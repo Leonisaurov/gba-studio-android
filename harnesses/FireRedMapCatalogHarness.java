@@ -1005,6 +1005,56 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_INCOMING_CONNECTIONS_ONE_WAY_ORDER_GEOMETRY_AND_INSPECTION_OK");
     }
 
+    private static void sharedIncomingArrival(File path) throws IOException {
+        var bytes = fixture();
+        bytes.putInt(ZERO + 12, pointer(0x460)).putInt(0x460, 3).putInt(0x464, pointer(0x470));
+        bytes.put(0x470, (byte)1).putInt(0x474, 10).put(0x478, (byte)1); // South: arrival X 0–1.
+        bytes.put(0x47c, (byte)1).putInt(0x480, -2).put(0x484, (byte)1); // South: arrival X 2–3.
+        bytes.put(0x488, (byte)3).putInt(0x48c, -8).put(0x490, (byte)1); // West: arrival X 3, Y 0.
+        bytes.putInt(LINKS, 4);
+        bytes.put(ROW, (byte)1).putInt(ROW + 4, 11);
+        bytes.put(ROW + 12, (byte)1).putInt(ROW + 16, 9).put(ROW + 20, (byte)1);
+        bytes.put(ROW + 24, (byte)1).putInt(ROW + 28, Integer.MAX_VALUE).put(ROW + 32, (byte)1);
+        bytes.put(ROW + 36, (byte)5).put(ROW + 44, (byte)1);
+        var maps = read(path, bytes);
+        var nav = RomMapNavigation.start(maps, maps.get(2));
+        var rows = nav.incomingConnections();
+        check(rows.size() == 7 && rows.get(0).source == maps.get(0) && rows.get(3).source == maps.get(1),
+                "arrival comparison uses distinct indexed origin maps");
+        var first = rows.get(0);
+        var peer = rows.get(4); // X 0–2; overlaps the first row on two tiles.
+        var border = first.arrivalBorder();
+        check(border.left == 0 && border.right == 1 && border.top == 0 && border.bottom == 0,
+                "arrival border is in the receiving map, not the origin's X 10–11");
+        var shared = first.sharedArrivalWith(peer, null);
+        check(shared.left == 0 && shared.right == 1 && shared.top == 0 && shared.bottom == 0
+                && peer.sharedArrivalWith(first, null).right == 1, "exact same-side intersection both ways");
+        var selected = TileRectangle.inside(4, 3, 1, 0, 3, 1);
+        var clipped = first.sharedArrivalWith(peer, selected);
+        check(clipped.left == 1 && clipped.right == 1 && clipped.top == 0 && clipped.bottom == 0,
+                "clips the shared arrival to the marked receiving area");
+        var report = first.labelWithSharedArrival(rows, selected);
+        check(report.contains("Fila 2 · 12 bytes desde 0x0800034C: (1, 0) – (1, 0)")
+                && !report.contains("0x08000340:") && report.contains("no confirma un cruce"),
+                "report preserves peer physical addresses and excludes rows outside the area");
+        check(first.sharedArrivalWith(rows.get(1), null) == null
+                && rows.get(1).sharedArrivalWith(rows.get(2), null) == null
+                && first.sharedArrivalWith(rows.get(5), null) == null
+                && first.sharedArrivalWith(rows.get(6), null) == null
+                && first.sharedArrivalWith(peer, TileRectangle.inside(5, 3, 0, 0, 4, 2)) == null
+                && first.sharedArrivalWith(peer, TileRectangle.inside(4, 3, 0, 1, 3, 2)) == null,
+                "no report for disjoint arrivals, opposite side at a corner, extreme offset, dive or invalid selection");
+        check(first.sharedArrivalWith(nav.incomingConnections().get(0), null) == null
+                && first.sharedArrivalWith(RomMapNavigation.start(maps, maps.get(2))
+                        .incomingConnections().get(4), null) == null,
+                "same literal origin row and another navigation visit are not peers");
+        check(nav.current == maps.get(2) && nav.back() == null
+                && nav.inspectOrigin(peer).current == maps.get(1), "auditing leaves origin navigation unchanged");
+        check(java.util.Arrays.equals(Files.readAllBytes(path.toPath()), bytes.array()),
+                "the imported ROM is not written during an arrival audit");
+        System.out.println("STUDIO_INCOMING_CONNECTION_SHARED_ARRIVAL_EXACT_CELLS_AND_SOURCE_RECORDS_OK");
+    }
+
     private static String connectionLabel(File path, int direction, int offset) throws IOException {
         var rows=read(path,fixture().put(ROW,(byte)direction).putInt(ROW+4,offset));
         var navigation=RomMapNavigation.start(rows,rows.get(1));
@@ -1768,6 +1818,7 @@ public final class FireRedMapCatalogHarness {
             metadataConnectionOverlaps(p);
             navigation(p);
             incomingConnections(p);
+            sharedIncomingArrival(p);
             connectionReferences(p);
             edgeGeometry(p);
             connectionBorders(p);

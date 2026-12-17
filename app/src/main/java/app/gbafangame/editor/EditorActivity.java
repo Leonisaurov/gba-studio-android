@@ -793,11 +793,11 @@ public final class EditorActivity extends Activity {
             int[] pixels=draft.atlasIndices(id), ink={12};
             LinearLayout editor=new LinearLayout(this);editor.setOrientation(LinearLayout.VERTICAL);
             editor.setPadding(dp(8),dp(6),dp(8),dp(6));
-            editor.addView(text("Toca un píxel para pintar o rellenar. El dibujo se comparte entre todas las escenas.",14));
+            editor.addView(text("Toca un píxel para aplicar el pincel. Intercambiar permuta ambos colores, incluso el transparente. El dibujo se comparte entre las escenas.",14));
             var paintMode=new android.widget.Spinner(this);
             paintMode.setContentDescription("Modo del pincel");
             var modes=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
-                    new String[]{"Píxel","Rellenar zona conectada","Reemplazar ese color en todo el tile"});
+                    new String[]{"Píxel","Rellenar zona conectada","Reemplazar índice en el tile","Intercambiar con el índice del pincel"});
             modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             paintMode.setAdapter(modes);
             editor.addView(paintMode);
@@ -868,6 +868,7 @@ public final class EditorActivity extends Activity {
                         var mode=switch(paintMode.getSelectedItemPosition()){
                             case 1->StudioRomTerrain.AtlasFill.CONNECTED;
                             case 2->StudioRomTerrain.AtlasFill.SAME_INDEX;
+                            case 3->StudioRomTerrain.AtlasFill.SWAP_INDICES;
                             default->StudioRomTerrain.AtlasFill.PIXEL;
                         };
                         int[] next=mode.apply(pixels,pixel,ink[0]);
@@ -2381,7 +2382,8 @@ public final class EditorActivity extends Activity {
                                 picker.setMessage("El área no toca ningún borde lateral de llegada registrado.");
                             }else{
                                 String[] labels=new String[rows.size()];
-                                for(int i=0;i<labels.length;i++)labels[i]=rows.get(i).label();
+                                for(int i=0;i<labels.length;i++)
+                                    labels[i]=rows.get(i).labelWithSharedArrival(rows,captured);
                                 picker.setItems(labels,(dialog,i)->{
                                     if(closed||busy||base!=original||!mapDialog.isShowing()
                                             ||(captured!=null&&selection.preview()!=captured))return;

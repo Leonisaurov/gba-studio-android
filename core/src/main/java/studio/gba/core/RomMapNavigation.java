@@ -251,6 +251,31 @@ public final class RomMapNavigation {
 
         public TileRectangle sourceBorder() { return edge.sourceBorder(); }
 
+        /** Bounds in the currently inspected map; this is not a pathfinding result. */
+        public TileRectangle arrivalBorder() { return edge.targetBorder(); }
+
+        /** Two literal records reaching the same side of this map in this navigation visit. */
+        public TileRectangle sharedArrivalWith(IncomingConnection peer, TileRectangle selectedArea) {
+            if (peer == null || edge.origin != peer.edge.origin || direction != peer.direction
+                    || (source == peer.source && slot == peer.slot)) return null;
+            var a = arrivalBorder();
+            var b = peer.arrivalBorder();
+            if (a == null || b == null) return null;
+            var map = edge.target;
+            if (selectedArea != null && (selectedArea.left < 0 || selectedArea.top < 0
+                    || selectedArea.right >= map.width || selectedArea.bottom >= map.height)) return null;
+            int left = Math.max(a.left, b.left), top = Math.max(a.top, b.top);
+            int right = Math.min(a.right, b.right), bottom = Math.min(a.bottom, b.bottom);
+            if (selectedArea != null) {
+                left = Math.max(left, selectedArea.left);
+                top = Math.max(top, selectedArea.top);
+                right = Math.min(right, selectedArea.right);
+                bottom = Math.min(bottom, selectedArea.bottom);
+            }
+            return left > right || top > bottom ? null
+                    : TileRectangle.inside(map.width, map.height, left, top, right, bottom);
+        }
+
         /** Inspect only the origin cells corresponding to the marked receiving area. */
         public TileRectangle sourceBorderFor(TileRectangle area) {
             return Connection.project(area, edge.target, edge.targetBorder(), source, sourceBorder());
@@ -260,6 +285,23 @@ public final class RomMapNavigation {
             return source.label() + " → este mapa · " + directionName(direction)
                     + " · Desplazamiento " + displacement + "\n"
                     + connectionRecordLabel(slot, recordStart) + "\n" + edge.edgeSummary();
+        }
+
+        public String labelWithSharedArrival(List<IncomingConnection> peers, TileRectangle selectedArea) {
+            var text = new StringBuilder(label());
+            boolean any = false;
+            for (var peer : peers) {
+                var shared = sharedArrivalWith(peer, selectedArea);
+                if (shared == null) continue;
+                any = true;
+                text.append("\nLlegada compartida con ").append(peer.source.label()).append(" · ")
+                        .append(connectionRecordLabel(peer.slot, peer.recordStart)).append(": (")
+                        .append(shared.left).append(", ").append(shared.top).append(") – (")
+                        .append(shared.right).append(", ").append(shared.bottom).append(")");
+            }
+            if (any)
+                text.append("\nSolo geometría del catálogo; no confirma un cruce ni su prioridad.");
+            return text.toString();
         }
     }
 

@@ -304,7 +304,7 @@ public final class StudioRomTerrain {
 
     /** Palette-index operations on one editable 8×8 tile, never on the atlas or surrounding maps. */
     public enum AtlasFill {
-        PIXEL, CONNECTED, SAME_INDEX;
+        PIXEL, CONNECTED, SAME_INDEX, SWAP_INDICES;
 
         public int[] apply(int[] source,int pixel,int ink){
             if(source==null||source.length!=64||pixel<0||pixel>=64||ink<0||ink>15)
@@ -315,7 +315,13 @@ public final class StudioRomTerrain {
             int from=result[pixel];
             if(from==ink)return result;
             result[pixel]=ink;
-            if(this==SAME_INDEX){
+            if(this==SWAP_INDICES){
+                // Read the immutable input so the first substitution never affects the second.
+                for(int p=0;p<64;p++){
+                    if(source[p]==from)result[p]=ink;
+                    else if(source[p]==ink)result[p]=from;
+                }
+            }else if(this==SAME_INDEX){
                 for(int p=0;p<64;p++)if(result[p]==from)result[p]=ink;
             }else if(this==CONNECTED){
                 int[] pending=new int[64];

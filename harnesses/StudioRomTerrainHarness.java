@@ -456,6 +456,34 @@ public final class StudioRomTerrainHarness {
         require(Arrays.equals(exact,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "exact replay touches only expected packed nibbles; base is immutable");
         System.out.println("STUDIO_ATLAS_FILL_CONNECTED_REPLACE_EXACT_PACKED_ART_AND_UNDO_OK");
+
+        var exchange=StudioRomTerrain.AtlasFill.SWAP_INDICES;
+        int[] swapped=exchange.apply(original,0,1);
+        require(swapped[0]==1&&swapped[1]==12&&swapped[19]==1&&swapped[63]==0,
+                "swap works in both directions across disconnected pixels");
+        require(Arrays.equals(original,exchange.apply(swapped,0,12)),"second exchange restores exact drawing");
+        require(Arrays.equals(original,exchange.apply(original,0,12)),"no-op when same index");
+        int[] emptied=exchange.apply(original,0,0);
+        require(emptied[0]==0&&emptied[63]==12&&emptied[1]==1,"transparent index participates");
+        require(draft.count()==0&&!draft.canUndo(),"exchange preview is not a draft edit");
+        draft.addAtlasArt(3,swapped);
+        var exchangePatch=terrain.preparePatch(draft,null,null);
+        require(exchangePatch.atlasArtTiles==1&&exchangePatch.atlasColors==0&&exchangePatch.cells==0,
+                "exchange records one atlas drawing");
+        require(draft.undo()&&Arrays.equals(original,draft.atlasIndices(3))&&!draft.canUndo(),
+                "one undo restores both palette indices");
+        var exchangeBps=root.resolve("atlas-index-swap.bps");
+        var exchangeReplay=root.resolve("atlas-index-swap.gba");
+        exchangePatch.export(exchangeBps.toFile());
+        BpsPatch.apply(base.toFile(),exchangeBps.toFile(),exchangeReplay.toFile());
+        byte[] exchangeExact=raw.clone();
+        int[] changedBytes={0,1,2,3,4,5,9};
+        int[] expectedBytes={0xc1,0x01,0x01,0x11,0x11,0x01,0x10};
+        for(int i=0;i<changedBytes.length;i++)exchangeExact[offset+changedBytes[i]]=(byte)expectedBytes[i];
+        require(Arrays.equals(exchangeExact,Files.readAllBytes(exchangeReplay))
+                &&Arrays.equals(raw,Files.readAllBytes(base)),
+                "exact palette exchange changes art nibbles only, never base or palette words");
+        System.out.println("STUDIO_ATLAS_PALETTE_INDEX_EXCHANGE_EXACT_PACKED_ART_AND_UNDO_OK");
     }
 
     private interface Step{void run()throws IOException;}

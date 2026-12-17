@@ -702,6 +702,28 @@ int main(int argc,char**argv){
         puts("STUDIO_ATLAS_FILL_STOCK_MGBA_FIVE_FILLED_AND_FOUR_ERASED_PIXELS_OK");
         return 0;
     }
+    if(argc==4&&!strcmp(argv[3],"atlas-index-swap")){
+        const color_t blue=mColorFrom555(31u<<10)&0xffffff;
+        const int bluePositions[]={0,2,4,6,7,8,9,10,19};
+        int anchor=-1,changed=0;
+        for(int i=0;i<W*H;i++)if((one[i]&0xffffff)==blue){anchor=i;break;}
+        if(anchor<0||anchor%W+7>=W||anchor/W+2>=H)return 74;
+        const color_t second=one[anchor+1]&0xffffff;
+        if(second==blue)return 74;
+        for(int i=0;i<W*H;i++){
+            color_t expected=one[i]&0xffffff;
+            if(i==anchor+1){expected=blue;changed++;}
+            for(int k=0;k<9;k++)if(i==anchor+bluePositions[k]/8*W+bluePositions[k]%8){
+                if(expected!=blue)return 74;
+                expected=second;
+                changed++;
+            }
+            if((two[i]&0xffffff)!=expected)return 74;
+        }
+        if(changed!=10)return 74;
+        puts("STUDIO_ATLAS_INDEX_EXCHANGE_STOCK_MGBA_TEN_PIXELS_ONLY_OK");
+        return 0;
+    }
     if(argc==4&&strlen(argv[3])==17&&!strncmp(argv[3],"atlas-transform-",16)&&argv[3][16]>='0'&&argv[3][16]<='3'){
         const int destination[4][3]={{48,40,32},{62,61,60},{8,16,24},{55,47,39}};
         const int* positions=destination[argv[3][16]-'0'];
