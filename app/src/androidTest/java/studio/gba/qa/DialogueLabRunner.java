@@ -21,21 +21,29 @@ public final class DialogueLabRunner extends Instrumentation {
     private static final String READY="Cambios confirmados: listos para un BPS de muestra.";
     private static final String NOT_READY="Sin borrador listo para exportar.";
     private UiAutomation ui;
-    private boolean portals;
+    private boolean portals, romCanvas;
     private String target;
     private String step="start";
 
     @Override public void onCreate(Bundle arguments){
         super.onCreate(arguments);
         portals=arguments!=null&&"portal".equals(arguments.getString("studio_case"));
+        romCanvas=arguments!=null&&"rom-canvas".equals(arguments.getString("studio_case"));
         start();
     }
 
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
-            test();
-            result.putString("studio_dialogue",portals?"STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK":MARKER);
+            if (romCanvas) {
+                step="ROM canvas";
+                require(getTargetContext().getPackageName().equals("studio.gba.app.dialogueqa"),"private debug QA package required");
+                studio.gba.core.RomMapCanvasLab.run(this);
+                result.putString("studio_dialogue","STUDIO_ROM_CANVAS_READONLY_TAP_AND_CLEAR_OK");
+            } else {
+                test();
+                result.putString("studio_dialogue",portals?"STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK":MARKER);
+            }
             finish(Activity.RESULT_OK,result);
         }catch(Throwable error){
             result.putString("studio_dialogue_failure",step+": "+error.toString());

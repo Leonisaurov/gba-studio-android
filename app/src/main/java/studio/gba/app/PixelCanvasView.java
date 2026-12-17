@@ -14,6 +14,7 @@ import studio.gba.core.GameProject;
 import studio.gba.core.GameScene;
 import studio.gba.core.GameTile;
 import studio.gba.core.MapViewport;
+import studio.gba.core.MapTapGesture;
 import studio.gba.core.PixelGrid;
 import studio.gba.core.RomMapView;
 import studio.gba.core.RomMapOverlayFilter;
@@ -36,6 +37,7 @@ public final class PixelCanvasView extends View {
     private RomMapView romMap;
     private java.util.List<RomMapView.Overlay> visibleRomOverlays = java.util.Collections.emptyList();
     private CellSelection romSelection;
+    private final MapTapGesture romTap;
     private RomMapView.Cell focusedRomCell;
     private String idleRomDescription;
     private Bitmap romBackground;
@@ -67,11 +69,13 @@ public final class PixelCanvasView extends View {
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         setFocusable(true);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        romTap = new MapTapGesture(touchSlop);
     }
 
     void setScene(GameScene scene, GameProject project, String selectedId, Listener listener,
                   int cameraX, int cameraY) {
         setTileSelection(null, null);
+        romTap.cancel();
         this.romMap = null;
         visibleRomOverlays = java.util.Collections.emptyList();
         this.romSelection = null;
@@ -104,6 +108,7 @@ public final class PixelCanvasView extends View {
     /** Read-only preview; never routes ROM touches to the editable scene. */
     public void setRomMap(RomMapView map, Bitmap background, CellSelection selection) {
         setTileSelection(null, null);
+        romTap.cancel();
         scene = null;
         project = null;
         listener = null;
@@ -351,17 +356,30 @@ public final class PixelCanvasView extends View {
     @Override public boolean onTouchEvent(android.view.MotionEvent event) {
         if (romMap != null) {
             int action = event.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN) {
-                downViewX = event.getX(); downViewY = event.getY();
-            } else if (action == android.view.MotionEvent.ACTION_UP && romSelection != null
-                    && !PixelGrid.movedPastTouchSlop(downViewX, downViewY, event.getX(), event.getY(), touchSlop)) {
-                MapViewport view = viewport();
-                int x = view.columnAtWorld(view.worldX(event.getX()));
-                int y = view.rowAtWorld(view.worldY(event.getY()));
-                if (x >= 0 && y >= 0 && x < romMap.width && y < romMap.height) {
-                    performClick();
-                    if(focusedRomCell!=null)focusRomCell(x,y);
-                    else romSelection.selected(romMap.cell(x,y));
+            if (action == android.view.MotionEvent.ACTION_DOWN && event.getPointerCount() == 1) {
+                romTap.begin(event.getPointerId(0), event.getX(), event.getY());
+            } else if (action == android.view.MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1
+                    || action == android.view.MotionEvent.ACTION_POINTER_DOWN
+                    || action == android.view.MotionEvent.ACTION_POINTER_UP) {
+                romTap.cancel();
+            } else if (action == android.view.MotionEvent.ACTION_MOVE || action == android.view.MotionEvent.ACTION_UP) {
+                int id = event.getPointerId(0);
+                for (int h = 0; h < event.getHistorySize(); h++)
+                    romTap.sample(id, event.getHistoricalX(0, h), event.getHistoricalY(0, h));
+                if (action == android.view.MotionEvent.ACTION_MOVE) {
+                    romTap.sample(id, event.getX(), event.getY());
+                } else if (romTap.end(id, event.getX(), event.getY()) && romSelection != null) {
+                    MapViewport view = viewport();
+                    int x = view.columnAtWorld(view.worldX(event.getX()));
+                    int y = view.rowAtWorld(view.worldY(event.getY()));
+                    if (x >= 0 && y >= 0 && x < romMap.width && y < romMap.height) {
+                        var expectedMap = romMap;
+                        var selection = romSelection;
+                        performClick();
+                        if (romMap != expectedMap || romSelection != selection) return true;
+                        if (focusedRomCell != null) focusRomCell(x, y);
+                        else selection.selected(expectedMap.cell(x, y));
+                    }
                 }
             }
             return true;
