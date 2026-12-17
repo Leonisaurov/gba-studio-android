@@ -753,6 +753,48 @@ public final class FireRedMapCatalogHarness {
         System.out.println("STUDIO_MAP_METADATA_EVENT_INTERSECTIONS_READ_ONLY_OK");
     }
 
+    private static void metadataEventDescriptorOverlaps(File path)throws IOException{
+        var bytes=fixture().putInt(TWO+4,pointer(ZERO+24));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(0));
+        var rows=nav.metadataEventOverlaps();
+        check(rows.size()==1,"empty validated event descriptor must still be listed");
+        var row=rows.get(0);
+        check(row.other==maps.get(2)&&!row.layout&&row.sourceMetadata&&row.descriptor
+                &&row.start==BASE+ZERO+24&&row.end==BASE+ZERO+28
+                &&row.firstRow==-1&&row.lastRow==-1
+                &&row.label().contains("Cabecera de eventos · 4 bytes desde 0x08000158"),
+                "event descriptor has exact provenance without phantom event rows");
+        var peer=nav.inspectMetadataEventOverlap(row);
+        check(peer.current==maps.get(2)&&peer.back().current==nav.current&&peer.metadataEventOverlaps().size()==1,
+                "both maps can inspect the same bytes and return");
+        var reverse=peer.metadataEventOverlaps().get(0);
+        check(reverse.other==maps.get(0)&&reverse.descriptor&&!reverse.sourceMetadata
+                &&reverse.start==row.start&&reverse.end==row.end,"reverse descriptor provenance");
+        var foreign=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),foreign.get(2)),maps.get(0))
+                .metadataEventOverlaps().isEmpty(),"identical bytes in a different snapshot");
+        bytes.putInt(TWO+4,pointer(ZERO+28));
+        var adjacent=read(path,bytes);
+        check(RomMapNavigation.start(adjacent,adjacent.get(0)).metadataEventOverlaps().isEmpty(),"adjacent not shared");
+        var mixed=fixture().putInt(TWO+4,pointer(ZERO+24))
+                .put(ZERO+24,(byte)1).putInt(ZERO+28,pointer(0x234));
+        var both=read(path,mixed);
+        var overlaps=RomMapNavigation.start(both,both.get(0)).metadataEventOverlaps();
+        check(overlaps.size()==2&&overlaps.get(0).descriptor&&overlaps.get(1).layout
+                &&!overlaps.get(1).descriptor&&overlaps.get(1).firstRow==0
+                &&overlaps.get(1).start==BASE+0x234&&overlaps.get(1).end==BASE+0x23c,
+                "descriptor and referenced row remain distinct even for the same peer");
+        bytes=fixture().putInt(ZERO+4,pointer(ZERO+24));
+        var local=read(path,bytes);
+        var same=RomMapNavigation.start(local,local.get(0));
+        var localRows=same.metadataEventOverlaps();
+        check(localRows.size()==1&&same.inspectMetadataEventOverlap(localRows.get(0))==same,
+                "local descriptor appears once and stays on the same map");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        System.out.println("STUDIO_MAP_METADATA_EVENT_DESCRIPTOR_READ_ONLY_OK");
+    }
+
     private static void tilesetReferences(File path)throws IOException{
         var crossed=fixture().putInt(0x240+16,pointer(0x440)).putInt(0x240+20,pointer(0x480));
         var maps=read(path,crossed);
@@ -1895,6 +1937,7 @@ public final class FireRedMapCatalogHarness {
             connectionGridOverlaps(p);
             mapMetadataOverlaps(p);
             metadataEventOverlaps(p);
+            metadataEventDescriptorOverlaps(p);
             metadataConnectionOverlaps(p);
             navigation(p);
             incomingConnections(p);

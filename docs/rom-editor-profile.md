@@ -23,7 +23,7 @@ Referencias primarias (revisión fijada de pret):
 - [IDs de especies](https://github.com/pret/pokefirered/blob/ce6406d8c2eaf46d543c8a2606de0c3cb1951982/include/constants/species.h).
 - [Codificación del motor](https://github.com/pret/pokefirered/blob/ce6406d8c2eaf46d543c8a2606de0c3cb1951982/charmap.txt).
 
-`tests/check-core.sh` genera la ROM sintética temporalmente con una tabla
+`harnesses/run-fangame-harness.sh` genera la ROM sintética temporalmente con una tabla
 isomorfa y otra identidad privada de prueba. Esa identidad no es seleccionable
 desde la entrada normal del editor. Prueba cuatro índices (incluidas
 fronteras de bloque y de rango), compara la ROM reaplicada byte por byte y
@@ -78,11 +78,15 @@ sean de tipos diferentes. Solo navega entre mapas del catálogo: no abre
 un acceso del juego, no prueba que un evento se ejecute y no permite editar
 esos bytes.
 
-**Referencias de script** agrupa por dirección literal los disparadores
-de coordenadas. Al marcar un área, filtra las filas visibles y conserva el
-recuento de cada dirección en todo el mapa. Los registros fuera del mapa o
-en terreno sin definir no se pueden señalar como posiciones confirmadas.
-El informe no abre ni valida los scripts y no cubre otros tipos de evento.
+**Referencias de script** agrupa por dirección literal los punteros
+reconocidos de objetos, disparadores de coordenadas y eventos de fondo.
+No cuenta como punteros los IDs de objetos clonados ni los valores de
+objetos ocultos. Al marcar un área, filtra las filas visibles y conserva el
+recuento de cada dirección en todo el mapa. Las posiciones fuera del mapa
+o en terreno sin definir se muestran sin una casilla confirmada. Para un
+destino validado, se pueden consultar coincidencias exactas en tablas de
+scripts y eventos de otros mapas. Compartir un puntero no significa
+ejecutar el mismo evento ni permite editar instrucciones o condiciones.
 
 La edición de colisión de la ROM importada se abre desde **Vista previa
 del mapa** y sigue limitada al dormitorio descrito abajo. Los editores
@@ -183,6 +187,21 @@ deshacer en un paso. Studio rechaza toda la operación si una sola casilla
 cambia de colisión, fricción o rebote; los objetos no se mueven. El BPS
 conserva la ROM base intacta. Esta herramienta no se aplica a Rojo Fuego.
 
+## Copiar el dibujo de un mosaico creado con Studio
+
+En el editor de píxeles del atlas, **Copiar dibujo de otro tile** abre los
+mosaicos disponibles con una miniatura. Copia los 64 índices de color,
+incluido el transparente, al dibujo que se está editando. Se conserva la
+paleta del destino: la misma forma puede verse con otros colores. No se
+cambian la física, las celdas del mapa ni el mosaico de origen. Cierra el
+editor sin confirmar para descartar la previsualización, o confirma para
+añadir el cambio al borrador y poder deshacerlo en un paso. El arnés
+`run-studio-rom-terrain-mgba.sh --atlas-transforms` verifica el dibujo
+exportado con una ROM sintética en mGBA. En **Girar, reflejar o desplazar**
+puedes desplazar de forma cíclica o dejar bordes transparentes y recortar
+los píxeles que salen. Esto no edita mosaicos importados
+de Rojo Fuego.
+
 ## Exportar una ventana de la ROM a ensamblador
 
 En **Código de la ROM**, escribe la dirección hexadecimal alineada, selecciona
@@ -260,6 +279,8 @@ vuelve a validar la ROM y se abre su ficha de scripts en modo de solo
 lectura. Compartir dirección no implica rutas de juego compartidas ni
 permite editar esos datos.
 
-El inspector también cruza las cabeceras de mapa y las disposiciones con tablas
-de eventos validadas. Muestra la dirección y longitud exacta del solapamiento
-y los números de fila afectados, sin interpretar scripts ni editar la ROM.
+El inspector también cruza las cabeceras de mapa y las disposiciones con
+los descriptores y las tablas de eventos validadas. Informa los bytes
+compartidos incluso si el descriptor no contiene ninguna fila. Solo muestra
+números de fila cuando el solapamiento corresponde a registros reales. No
+interpreta scripts ni permite editar la ROM.

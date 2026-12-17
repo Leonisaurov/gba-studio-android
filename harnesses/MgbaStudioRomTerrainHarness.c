@@ -764,6 +764,29 @@ int main(int argc,char**argv){
         printf("STUDIO_ATLAS_TRANSFORM_STOCK_MGBA_FULL_FRAME_OK %s\n",argv[3]);
         return 0;
     }
+    if(argc==4&&strlen(argv[3])==13&&!strncmp(argv[3],"atlas-nudge-",12)&&argv[3][12]>='0'&&argv[3][12]<='3'){
+        const int dx[4]={-1,1,0,0},dy[4]={0,0,-1,1};
+        const int mode=argv[3][12]-'0';
+        const color_t blue=mColorFrom555(31u<<10)&0xffffff;
+        int anchor=-1;
+        for(int i=0;i<W*H;i++)if((one[i]&0xffffff)==blue){
+            if(anchor>=0||i==0)return 71;
+            anchor=i-1;
+        }
+        if(anchor<0||anchor%W+7>=W||anchor/W+7>=H)return 72;
+        const color_t clear=one[anchor];
+        for(int i=0;i<W*H;i++){
+            color_t expect=one[i];
+            int x=i%W-anchor%W,y=i/W-anchor/W;
+            if(x>=0&&x<8&&y>=0&&y<8){
+                int sx=x-dx[mode],sy=y-dy[mode];
+                expect=sx>=0&&sx<8&&sy>=0&&sy<8?one[anchor+sy*W+sx]:clear;
+            }
+            if((expect&0xffffff)!=(two[i]&0xffffff))return 73;
+        }
+        printf("STUDIO_ATLAS_NUDGE_STOCK_MGBA_FULL_FRAME_OK %s\n",argv[3]);
+        return 0;
+    }
     if(argc==4&&!strcmp(argv[3],"turn")){
         const color_t blue=mColorFrom555(31u<<10)&0xffffff;
         int anchor=-1;

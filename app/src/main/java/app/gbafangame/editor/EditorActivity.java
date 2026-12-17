@@ -875,6 +875,10 @@ public final class EditorActivity extends Activity {
                     case SHIFT_RIGHT -> "Desplazar 1 píxel hacia la derecha (cíclico)";
                     case SHIFT_UP -> "Desplazar 1 píxel hacia arriba (cíclico)";
                     case SHIFT_DOWN -> "Desplazar 1 píxel hacia abajo (cíclico)";
+                    case NUDGE_LEFT -> "Mover 1 píxel a la izquierda (bordes transparentes)";
+                    case NUDGE_RIGHT -> "Mover 1 píxel a la derecha (bordes transparentes)";
+                    case NUDGE_UP -> "Mover 1 píxel hacia arriba (bordes transparentes)";
+                    case NUDGE_DOWN -> "Mover 1 píxel hacia abajo (bordes transparentes)";
                 };
                 new AlertDialog.Builder(this).setTitle("Transformar dibujo")
                         .setItems(actions,(picker,i)->{
@@ -1833,7 +1837,7 @@ public final class EditorActivity extends Activity {
                     var metadataEvents=navigation.metadataEventOverlaps();
                     if(!metadataEvents.isEmpty()){
                         Button overlap=new Button(this);
-                        overlap.setText("Cabeceras de mapa o disposición y eventos solapados ("+metadataEvents.size()+")");
+                        overlap.setText("Cabeceras y disposiciones solapadas con eventos ("+metadataEvents.size()+")");
                         overlap.setOnClickListener(v->{
                             if(closed||busy||base!=original||!mapDialog.isShowing())return;
                             String[] labels=metadataEvents.stream().map(row->row.label()).toArray(String[]::new);

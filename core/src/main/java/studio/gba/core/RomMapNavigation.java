@@ -1233,12 +1233,12 @@ public final class RomMapNavigation {
         return row.other == current ? this : moveTo(row.other, null);
     }
 
-    /** Exact intersection of a fixed map record and a validated event row table. */
+    /** Exact intersection of a fixed map record and validated event storage. */
     public static final class MetadataEventOverlap {
         public final FireRedMapCatalog.Entry other;
-        public final boolean layout, sourceMetadata;
+        public final boolean layout, sourceMetadata, descriptor;
         public final long start, end;
-        public final int firstRow, lastRow;
+        public final int firstRow, lastRow; // -1 for an event descriptor, not an event row.
         private final String eventLabel;
         private final Object origin;
 
@@ -1247,9 +1247,10 @@ public final class RomMapNavigation {
                                      long start, long end, Object origin) {
             this.other = other; this.layout = layout; this.sourceMetadata = sourceMetadata;
             this.start = start; this.end = end; this.origin = origin;
-            firstRow = (int)((start - event.start) / event.stride);
-            lastRow = (int)((end - 1 - event.start) / event.stride);
-            eventLabel = event.label(start, end);
+            descriptor = event == null;
+            firstRow = descriptor ? -1 : (int)((start - event.start) / event.stride);
+            lastRow = descriptor ? -1 : (int)((end - 1 - event.start) / event.stride);
+            eventLabel = descriptor ? "Cabecera de eventos" : event.label(start, end);
         }
 
         public String label() {
@@ -1259,11 +1260,15 @@ public final class RomMapNavigation {
         }
     }
 
-    private void metadataEventRows(List<MetadataEventOverlap> rows, FireRedMapCatalog.Entry other,
-                                   FireRedMapCatalog.Entry metadata, FireRedMapCatalog.Entry events,
-                                   boolean sourceMetadata) {
+    private void metadataEventRanges(List<MetadataEventOverlap> rows, FireRedMapCatalog.Entry other,
+                                     FireRedMapCatalog.Entry metadata, FireRedMapCatalog.Entry events,
+                                     boolean sourceMetadata) {
         for (boolean layout : new boolean[]{false, true}) {
             long from = layout ? metadata.layoutRecord : metadata.mapHeaderAddress();
+            if (events.eventRoot != 0) {
+                long lo = Math.max(from, events.eventRoot), hi = Math.min(from + 28L, events.eventRoot + 20L);
+                if (lo < hi) rows.add(new MetadataEventOverlap(other, layout, sourceMetadata, null, lo, hi, stamp));
+            }
             for (var event : events.eventSpans) {
                 long lo = Math.max(from, event.start), hi = Math.min(from + 28L, event.end);
                 if (lo < hi) rows.add(new MetadataEventOverlap(other, layout, sourceMetadata, event, lo, hi, stamp));
@@ -1277,8 +1282,8 @@ public final class RomMapNavigation {
         var rows = new ArrayList<MetadataEventOverlap>();
         for (var other : maps) {
             if (other.catalogIdentity != current.catalogIdentity) continue;
-            metadataEventRows(rows, other, current, other, true);
-            if (other != current) metadataEventRows(rows, other, other, current, false);
+            metadataEventRanges(rows, other, current, other, true);
+            if (other != current) metadataEventRanges(rows, other, other, current, false);
         }
         return List.copyOf(rows);
     }

@@ -279,7 +279,8 @@ public final class StudioRomTerrain {
     public enum AtlasTransform {
         MIRROR_X, MIRROR_Y, ROTATE_RIGHT, ROTATE_LEFT, HALF_TURN,
         MIRROR_MAIN_DIAGONAL, MIRROR_ANTI_DIAGONAL,
-        SHIFT_LEFT, SHIFT_RIGHT, SHIFT_UP, SHIFT_DOWN;
+        SHIFT_LEFT, SHIFT_RIGHT, SHIFT_UP, SHIFT_DOWN,
+        NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN;
 
         /** Returns an independent tile in row-major order, including transparent index 0. */
         public int[] apply(int[] source) {
@@ -300,8 +301,14 @@ public final class StudioRomTerrain {
                     case SHIFT_RIGHT -> y*8+(x+1)%8;
                     case SHIFT_UP -> ((y+7)%8)*8+x;
                     case SHIFT_DOWN -> ((y+1)%8)*8+x;
+                    // A non-cyclic move drops pixels across the edge. The new
+                    // cells keep the default transparent palette index, 0.
+                    case NUDGE_LEFT -> x==0 ? -1 : y*8+x-1;
+                    case NUDGE_RIGHT -> x==7 ? -1 : y*8+x+1;
+                    case NUDGE_UP -> y==0 ? -1 : (y-1)*8+x;
+                    case NUDGE_DOWN -> y==7 ? -1 : (y+1)*8+x;
                 };
-                result[dst]=index;
+                if(dst>=0)result[dst]=index;
             }
             return result;
         }

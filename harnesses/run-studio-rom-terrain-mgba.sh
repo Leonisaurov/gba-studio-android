@@ -134,6 +134,12 @@ replay_atlas_transforms() {
   reject=0
   "$w/mgba" "$w/atlas-transforms/origin.gba" "$w/atlas-transforms/origin.gba" atlas-copy || reject=$?
   test "$reject" -eq 75
+  for i in 0 1 2 3; do
+    "$w/mgba" "$w/atlas-transforms/nudge-origin.gba" "$w/atlas-transforms/atlas-nudge-$i.gba" "atlas-nudge-$i"
+    reject=0
+    "$w/mgba" "$w/atlas-transforms/nudge-origin.gba" "$w/atlas-transforms/nudge-origin.gba" "atlas-nudge-$i" || reject=$?
+    test "$reject" -eq 73
+  done
   rm -r "$w/atlas-transforms"
 }
 if [[ "$suite" == --atlas-transforms ]]; then replay_atlas_transforms; exit 0; fi
