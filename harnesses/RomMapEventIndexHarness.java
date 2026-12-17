@@ -128,10 +128,15 @@ public final class RomMapEventIndexHarness {
     private static void areaSelection() {
         var inspector = RomMapEventInspector.sample();
         var selection = new RomMapEventAreaSelection(inspector);
+        long entireMapReport = selection.revision();
         check(!selection.active() && !selection.capture(1,2) && selection.preview() == null);
+        check(entireMapReport == selection.revision());
         selection.begin();
+        check(selection.revision() != entireMapReport);
+        long firstCorner = selection.revision();
         check(selection.active() && selection.label().startsWith("Toca la primera"));
         check(!selection.capture(4,0) && selection.preview() == null);
+        check(firstCorner == selection.revision());
         check(selection.capture(3,2) && selection.preview().columns() == 1
                 && selection.label().contains("3, 2"));
         check(!selection.capture(-1,1) && selection.label().contains("segunda"));
@@ -139,9 +144,11 @@ public final class RomMapEventIndexHarness {
                 && selection.preview().columns() == 3 && selection.preview().rows() == 2);
         check(selection.label().contains("2 confirmados") && selection.label().contains("Sin confirmar en la selección: 2"));
         check(!selection.capture(0,0) && selection.preview().columns() == 3);
+        long areaReport = selection.revision();
         // Programmatic move (Locate/Follow) must first clear the mode.
         selection.cancel();
         check(!selection.capture(3,1) && selection.preview() == null && selection.label().isEmpty());
+        check(selection.revision() != entireMapReport && selection.revision() != areaReport);
         selection.begin();
         check(selection.capture(3,1) && selection.capture(3,1)
                 && selection.preview().columns() == 1 && selection.preview().rows() == 1

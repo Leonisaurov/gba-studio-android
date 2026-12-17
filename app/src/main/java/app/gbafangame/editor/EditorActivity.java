@@ -1939,23 +1939,24 @@ public final class EditorActivity extends Activity {
                         graphicsReferences.setOnClickListener(v->{
                             if(closed||busy||base!=original||!mapDialog.isShowing())return;
                             var captured=selection.complete()?selection.preview():null;
+                            long selectionRevision=selection.revision();
+                            java.util.function.BooleanSupplier isCurrent=()->!closed&&!busy&&base==original
+                                &&mapDialog.isShowing()&&selection.revision()==selectionRevision;
                             var refs=studio.gba.core.RomMapObjectGraphics.read(view.structure,captured);
                             var report=new AlertDialog.Builder(this)
                                 .setTitle((captured==null?"Objetos del mapa":"Objetos del área")+" · Solo lectura")
                                 .setNegativeButton("Volver al mapa",null);
                             if(refs.graphics.isEmpty())report.setMessage(refs.summary());
                             else report.setNeutralButton("Alcance",(d,i)->{
-                                if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                if(!isCurrent.getAsBoolean())return;
                                 new AlertDialog.Builder(this).setTitle("Alcance del informe")
                                     .setMessage(refs.summary()).setPositiveButton("Volver al mapa",null).show();
                             }).setItems(refs.graphics.stream().map(g->g.label()).toArray(String[]::new),(d,i)->{
-                                if(closed||busy||base!=original||!mapDialog.isShowing()
-                                        ||(captured!=null&&selection.preview()!=captured))return;
+                                if(!isCurrent.getAsBoolean())return;
                                 var graphic=refs.graphics.get(i);
                                 new AlertDialog.Builder(this).setTitle(graphic.label()+" · Solo lectura")
                                     .setItems(graphic.occurrences.stream().map(o->o.label()).toArray(String[]::new),(list,pos)->{
-                                        if(closed||busy||base!=original||!mapDialog.isShowing()
-                                                ||(captured!=null&&selection.preview()!=captured))return;
+                                        if(!isCurrent.getAsBoolean())return;
                                         var occurrence=graphic.occurrences.get(pos);
                                         if(canvas.outlineRomCell(occurrence.x,occurrence.y)){
                                             detail.setText(graphic.label()+"\n"+occurrence.label());
@@ -1975,8 +1976,9 @@ public final class EditorActivity extends Activity {
                         scriptReferences.setOnClickListener(v->{
                             if(closed||busy||base!=original||!mapDialog.isShowing())return;
                             var captured=selection.complete()?selection.preview():null;
+                            long selectionRevision=selection.revision();
                             java.util.function.BooleanSupplier isCurrent=()->!closed&&!busy&&base==original
-                                &&mapDialog.isShowing()&&(selection.complete()?selection.preview():null)==captured;
+                                &&mapDialog.isShowing()&&selection.revision()==selectionRevision;
                             var refs=studio.gba.core.RomMapCoordinateScripts.read(view.structure,captured,true);
                             var report=new AlertDialog.Builder(this).setTitle(captured==null
                                 ?"Scripts del mapa · Solo lectura":"Scripts del área · Solo lectura")
@@ -2017,8 +2019,9 @@ public final class EditorActivity extends Activity {
                         triggers.setOnClickListener(v->{
                             if(closed||busy||base!=original||!mapDialog.isShowing())return;
                             var captured=selection.complete()?selection.preview():null;
+                            long selectionRevision=selection.revision();
                             java.util.function.BooleanSupplier isCurrent=()->!closed&&!busy&&base==original
-                                &&mapDialog.isShowing()&&(selection.complete()?selection.preview():null)==captured;
+                                &&mapDialog.isShowing()&&selection.revision()==selectionRevision;
                             var groups=studio.gba.core.RomMapTriggerIndex.read(view.structure,captured);
                             var report=new AlertDialog.Builder(this).setTitle(captured==null
                                 ?"Activadores del mapa · Solo lectura":"Activadores del área · Solo lectura")

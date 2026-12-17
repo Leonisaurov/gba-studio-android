@@ -10,6 +10,7 @@ public final class RomMapEventAreaSelection {
     private final List<RomMapNavigation.IncomingWarp> incoming;
     private Phase phase = Phase.INACTIVE;
     private int x0, y0;
+    private long revision;
     private TileRectangle preview;
     private RomMapEventInspector.AreaTerrain terrain;
     private List<RomMapEventInspector.PlacedEvent> confirmedRows = Collections.emptyList();
@@ -22,6 +23,9 @@ public final class RomMapEventAreaSelection {
         this.events = events;
         this.incoming = List.copyOf(incoming);
     }
+
+    /** Invalidates dialog receipts even if an area is cleared or the same corners are tapped again. */
+    public long revision() { return revision; }
 
     public boolean complete() { return phase == Phase.COMPLETE; }
     public boolean active() { return phase != Phase.INACTIVE; }
@@ -53,6 +57,7 @@ public final class RomMapEventAreaSelection {
     }
 
     public void begin() {
+        revision++;
         preview = null;
         terrain = null;
         confirmedRows = Collections.emptyList();
@@ -60,6 +65,7 @@ public final class RomMapEventAreaSelection {
     }
 
     public void cancel() {
+        revision++;
         preview = null;
         terrain = null;
         confirmedRows = Collections.emptyList();
@@ -72,6 +78,7 @@ public final class RomMapEventAreaSelection {
         boolean first = phase == Phase.START;
         var rectangle = TileRectangle.inside(events.width, events.height, first ? x : x0, first ? y : y0, x, y);
         if (rectangle == null) return false;
+        revision++;
         preview = rectangle;
         if (first) {
             x0 = x; y0 = y;
