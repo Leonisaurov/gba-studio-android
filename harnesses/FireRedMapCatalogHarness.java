@@ -1655,6 +1655,36 @@ public final class FireRedMapCatalogHarness {
         System.out.println("FIRERED_TERRAIN_WORD_CATALOG_OWNERSHIP_OK");
     }
 
+    private static FireRedMapCatalog.TerrainAreaOwnership areaOwnership(File p,ByteBuffer b,int group,int map,
+            TileRectangle area)throws IOException{
+        byte[] original=b.array().clone();
+        Files.write(p.toPath(),original);
+        try(var file=new RandomAccessFile(p,"r")){
+            return FireRedMapCatalog.inspectTerrainAreaOwnershipSchema(file,BASE+ROOT,BASE+LAYOUTS,new int[]{2,1},
+                    2,group,map,area);
+        }finally{
+            check(java.util.Arrays.equals(original,Files.readAllBytes(p.toPath())),"area report changed original bytes");
+        }
+    }
+
+    private static void terrainAreaOwnership(File p)throws IOException{
+        var row=TileRectangle.inside(4,3,0,0,3,0);
+        var none=areaOwnership(p,fixture(),1,0,row);
+        check(none.inspected()==4&&none.overlapping()==0&&none.sample().isEmpty(),"clear row");
+        var odd=areaOwnership(p,fixture().putInt(ZERO+8,pointer(0x601)),1,0,row);
+        check(odd.overlapping()==1&&odd.sample().equals(List.of(new FireRedMapCatalog.TerrainOverlapCell(0,0))),
+                "only the intersecting word in an odd-byte script entry");
+        var both=fixture().putInt(ZERO+8,pointer(0x601)).putInt(0x220+8,pointer(0x600));
+        var all=areaOwnership(p,both,1,0,row);
+        check(all.overlapping()==4&&all.sample().size()==4,"count cells not owners");
+        var wide=areaOwnership(p,fixture(),0,0,TileRectangle.inside(12,9,0,0,11,8));
+        check(wide.inspected()==108&&wide.overlapping()==108&&wide.sample().size()==12,"bounded row-major sample");
+        try{areaOwnership(p,fixture(),1,0,TileRectangle.inside(12,9,0,0,5,4));
+            throw new AssertionError("selection wider than authenticated map admitted");
+        }catch(IOException expected){}
+        System.out.println("FIRERED_AREA_OWNERSHIP_EXACT_CELL_COUNTS_AND_READONLY_OK");
+    }
+
     private static void synthetic() throws IOException{
         File p=File.createTempFile("studio-map-catalog-test",".gba");
         try{
@@ -1678,6 +1708,7 @@ public final class FireRedMapCatalogHarness {
             directMapLookup(p);
             provenance(p);
             terrainWordOwnership(p);
+            terrainAreaOwnership(p);
             mapScriptDirectories(p);
             mapScriptCallers(p);
             catalogFilters(p);

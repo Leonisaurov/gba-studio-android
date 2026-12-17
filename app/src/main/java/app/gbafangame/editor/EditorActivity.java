@@ -2052,6 +2052,46 @@ public final class EditorActivity extends Activity {
                     body.addView(areaEvents);
                     body.addView(areaTerrain);
                     body.addView(areaIncoming);
+                    java.util.function.Consumer<TileRectangle> inspectOwnership=captured->{
+                        if(closed||busy||base!=original||!mapDialog.isShowing()||!selection.complete()
+                                ||selection.preview()!=captured)return;
+                        if(captured==null||(long)captured.rows()*captured.columns()
+                                >FireRedMapCatalog.MAX_INSPECTED_TERRAIN_WORDS)return;
+                        areaTerrain.setEnabled(false);
+                        worker.execute(()->{
+                            FireRedMapCatalog.TerrainAreaOwnership found=null;
+                            try{found=FireRedMapCatalog.inspectTerrainAreaOwnership(base,e.group,e.map,captured);}
+                            catch(IOException rejected){/* No informe parcial si cambió el catálogo. */}
+                            var report=found;
+                            runOnUiThread(()->{
+                                areaTerrain.setEnabled(true);
+                                if(closed||busy||base!=original||!mapDialog.isShowing()
+                                        ||!selection.complete()||selection.preview()!=captured)return;
+                                var dialog=new AlertDialog.Builder(this).setTitle("Uso de bytes · Solo lectura")
+                                    .setNegativeButton("Volver al mapa",null);
+                                if(report==null){dialog.setMessage("No se pudo comprobar esta selección.").show();return;}
+                                String alcance="Solo se comprueban estructuras conocidas. Esto no autoriza editar.";
+                                if(report.overlapping()==0){
+                                    dialog.setMessage("Sin cruces detectados en "+report.inspected()
+                                        +" casillas.\n\n"+alcance).show();
+                                }else{
+                                    String[] etiquetas=report.sample().stream()
+                                        .map(c->"Casilla "+c.x()+", "+c.y()).toArray(String[]::new);
+                                    dialog.setTitle(report.overlapping()+" de "+report.inspected()+" casillas comparten bytes")
+                                        .setItems(etiquetas,(d,i)->{
+                                            if(closed||busy||base!=original||!mapDialog.isShowing()
+                                                    ||!selection.complete()||selection.preview()!=captured)return;
+                                            var c=report.sample().get(i);
+                                            if(canvas.outlineRomCell(c.x(),c.y())){
+                                                detail.setText(etiquetas[i]+" · Bytes compartidos.\n"+alcance);
+                                                area.smoothScrollTo(0,0);
+                                            }
+                                        }).setNeutralButton("Alcance",(d,i)->new AlertDialog.Builder(this)
+                                            .setMessage(alcance).setPositiveButton("Volver",null).show()).show();
+                                }
+                            });
+                        });
+                    };
                     areaIncoming.setOnClickListener(v->{
                         if(closed||busy||base!=original||!mapDialog.isShowing())return;
                         var captured=selection.preview();
@@ -2077,8 +2117,11 @@ public final class EditorActivity extends Activity {
                         if(captured==null||rows.isEmpty())return;
                         String[] labels=new String[rows.size()];
                         for(int i=0;i<labels.length;i++)labels[i]=rows.get(i).label();
-                        new AlertDialog.Builder(this).setTitle("Terreno del área · Solo lectura")
-                            .setItems(labels,(picker,i)->{
+                        var terrainReport=new AlertDialog.Builder(this).setTitle("Terreno del área · Solo lectura");
+                        if(selection.complete()&&(long)captured.rows()*captured.columns()
+                                <=FireRedMapCatalog.MAX_INSPECTED_TERRAIN_WORDS)
+                            terrainReport.setNeutralButton("Comprobar uso de bytes",(d,i)->inspectOwnership.accept(captured));
+                        terrainReport.setItems(labels,(picker,i)->{
                                 if(closed||busy||base!=original||!mapDialog.isShowing()
                                         ||selection.preview()!=captured)return;
                                 var tile=rows.get(i);
@@ -2156,7 +2199,7 @@ public final class EditorActivity extends Activity {
                                     common.setText("Terreno compartido del área ("+aliases+")");
                                 }
                             }else{
-                                common.setText("Terreno compartido ("+sharedTerrain.size()+")");
+                                    common.setText("Terreno compartido ("+sharedTerrain.size()+")");
                             }
                             return;
                         }

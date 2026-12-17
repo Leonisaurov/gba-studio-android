@@ -343,18 +343,65 @@ public final class FireRedMapCatalog {
     static void requireUnaliasedTerrainWordsSchema(RandomAccessFile file,long groupRoot,long layoutRoot,
             int[] counts,int layoutLimit,int group,int map,List<Long> addresses)throws IOException{
         if(counts==null||!validId(group,map,counts)||addresses==null||addresses.isEmpty()
-                ||addresses.size()>1024)throw invalid("consulta de propiedad de terreno");
+                ||addresses.size()>MAX_INSPECTED_TERRAIN_WORDS)throw invalid("consulta de propiedad de terreno");
         var maps=indexSchema(file,groupRoot,layoutRoot,counts,layoutLimit);
         var selected=maps.stream().filter(row->row.group==group&&row.map==map).findFirst().orElseThrow();
-        var owners=structuralOwners(file,maps,groupRoot,layoutRoot,counts,selected);
-        for(var row:maps)addOwner(owners,row.scriptRoot,1);
+        var owners=terrainOwners(file,maps,groupRoot,layoutRoot,counts,selected);
         var seen=new java.util.HashSet<Long>();
         for(Long address:addresses){
             if(address==null||address<selected.gridStart||address>selected.gridEnd-2
                     ||(address&1)!=0||!seen.add(address))throw invalid("palabra de terreno fuera de selección");
-            for(var owner:owners)
-                if(owner.overlaps(address,address+2))throw invalid("palabra de terreno compartida");
+            if(terrainOverlaps(owners,address))throw invalid("palabra de terreno compartida");
         }
+    }
+
+    public static final int MAX_INSPECTED_TERRAIN_WORDS=1024;
+    public record TerrainOverlapCell(int x,int y) {}
+    public record TerrainAreaOwnership(int inspected,int overlapping,List<TerrainOverlapCell> sample) {
+        public TerrainAreaOwnership { sample=List.copyOf(sample); }
+    }
+
+    /** Read-only coordinates only. A clear result does not certify editability. */
+    public static TerrainAreaOwnership inspectTerrainAreaOwnership(File rom,int group,int map,
+            TileRectangle area)throws IOException{
+        try(var file=openExact(rom)){
+            return inspectTerrainAreaOwnershipSchema(file,GROUP_ROOT,LAYOUT_ROOT,COUNTS,512,group,map,area);
+        }
+    }
+
+    static TerrainAreaOwnership inspectTerrainAreaOwnershipSchema(RandomAccessFile file,long groupRoot,
+            long layoutRoot,int[] counts,int layoutLimit,int group,int map,TileRectangle area)throws IOException{
+        if(counts==null||!validId(group,map,counts)||area==null)
+            throw invalid("selección de terreno");
+        var maps=indexSchema(file,groupRoot,layoutRoot,counts,layoutLimit);
+        var selected=maps.stream().filter(row->row.group==group&&row.map==map).findFirst().orElseThrow();
+        if(area.left<0||area.top<0||area.right<area.left||area.bottom<area.top
+                ||area.right>=selected.width||area.bottom>=selected.height
+                ||(long)area.rows()*area.columns()>MAX_INSPECTED_TERRAIN_WORDS)
+            throw invalid("selección de terreno");
+        var owners=terrainOwners(file,maps,groupRoot,layoutRoot,counts,selected);
+        var sample=new ArrayList<TerrainOverlapCell>();
+        int overlap=0;
+        for(int y=area.top;y<=area.bottom;y++)for(int x=area.left;x<=area.right;x++){
+            long address=selected.gridStart+2L*(y*selected.width+x);
+            if(terrainOverlaps(owners,address)){
+                overlap++;
+                if(sample.size()<12)sample.add(new TerrainOverlapCell(x,y));
+            }
+        }
+        return new TerrainAreaOwnership(area.rows()*area.columns(),overlap,sample);
+    }
+
+    private static List<FireRedMapScripts.Span> terrainOwners(RandomAccessFile file,List<Entry> maps,
+            long groupRoot,long layoutRoot,int[] counts,Entry selected)throws IOException{
+        var owners=structuralOwners(file,maps,groupRoot,layoutRoot,counts,selected);
+        for(var row:maps)addOwner(owners,row.scriptRoot,1);
+        return owners;
+    }
+
+    private static boolean terrainOverlaps(List<FireRedMapScripts.Span> owners,long address){
+        for(var owner:owners)if(owner.overlaps(address,address+2))return true;
+        return false;
     }
 
     private static List<FireRedMapScripts.Span> scriptOwners(RandomAccessFile file,List<Entry> maps,
