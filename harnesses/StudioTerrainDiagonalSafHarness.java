@@ -26,7 +26,17 @@ public final class StudioTerrainDiagonalSafHarness {
             var terrain=StudioRomTerrain.open(base.toFile());
             var map=terrain.scenes().get(0);
             var draft=terrain.newDraft();
-            draft.addTransform(map,TileRectangle.inside(30,20,4,5,6,7),StudioRomTerrain.Transform.MAIN_DIAGONAL);
+            var area=TileRectangle.inside(30,20,4,5,6,7);
+            try{
+                draft.preview(map,area,0);
+                throw new AssertionError("default empty tile must not change the authored friction");
+            }catch(java.io.IOException expected){
+                if(!"El reemplazo cambiaría la colisión, fricción o rebote.".equals(expected.getMessage()))
+                    throw expected;
+            }
+            if(draft.count()!=0||draft.previewTransform(map,area,StudioRomTerrain.Transform.MAIN_DIAGONAL)!=2)
+                throw new AssertionError("diagonal preview must not mutate the empty draft");
+            draft.addTransform(map,area,StudioRomTerrain.Transform.MAIN_DIAGONAL);
             draft.prepare().export(dir.resolve("oracle.bps").toFile());
             verify(base,dir.resolve("oracle.bps"),dir.resolve("oracle-replay.gba"));
         }else{

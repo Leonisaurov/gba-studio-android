@@ -178,8 +178,8 @@ public final class DialogueLabRunner extends Instrumentation {
         await("Primera esquina: 4, 5 · Tile 2. Toca la segunda.",true);
         diagonalStage("touch production terrain canvas at second cell (6,7)");
         touchTerrainCell(6,7);
-        diagonalStage("verify the second tap produced a preview");
-        awaitContains("Vista previa:");
+        diagonalStage("verify the second corner through the default replacement safety rule");
+        await("El reemplazo cambiaría la colisión, fricción o rebote.",true);
         step="diagonal: choose top-left to bottom-right reflection";
         click(awaitNode(n->n.isVisibleToUser()
             &&"Operación sobre la zona".contentEquals(value(n.getContentDescription())),true),"terrain operation");
