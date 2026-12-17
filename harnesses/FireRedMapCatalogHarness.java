@@ -69,6 +69,36 @@ public final class FireRedMapCatalogHarness {
         read(path,fixture());
         check(maps.get(0).provenance().equals(first),"captured provenance is stable after file replacement");
     }
+    private static void mapDirectoryAliases(File path)throws IOException{
+        var bytes=fixture().putInt(ROOT+4,pointer(0x110)).putInt(0x114,pointer(ZERO));
+        var maps=read(path,bytes);
+        var nav=RomMapNavigation.start(maps,maps.get(0));
+        var rows=nav.mapDirectoryAliases();
+        check(rows.size()==2&&rows.get(0).map==maps.get(1)&&rows.get(1).map==maps.get(2)
+                &&!rows.get(0).sharesPointerBytes()&&rows.get(1).sharesPointerBytes(),
+                "same header can be reached via separate references or shared pointer bytes");
+        check(rows.get(0).sourceSlot==BASE+0x110&&rows.get(0).peerSlot==BASE+0x114
+                &&rows.get(0).header==BASE+ZERO
+                &&rows.get(0).label().contains("Entradas distintas: 0x08000110 y 0x08000114")
+                &&rows.get(1).label().contains("Misma entrada física: 0x08000110"),"exact address provenance");
+        check(maps.get(2).provenance().containsAll(List.of("Entrada del grupo en el directorio: 0x08000104 · 4 bytes",
+                "Entrada del mapa en su grupo: 0x08000110 · 4 bytes",
+                "Entrada de disposición en el directorio: 0x08000120 · 4 bytes")),"all three directory slots");
+        var peer=nav.inspectMapDirectoryAlias(rows.get(0));
+        check(peer.current==maps.get(1)&&peer.back().current==maps.get(0)
+                &&peer.mapDirectoryAliases().get(0).peerSlot==BASE+0x110,"back and reverse");
+        try{peer.inspectMapDirectoryAlias(rows.get(0));throw new AssertionError("stale alias");}
+        catch(IllegalArgumentException expected){}
+        var foreign=read(path,bytes);
+        check(RomMapNavigation.start(List.of(maps.get(0),foreign.get(2)),maps.get(0))
+                .mapDirectoryAliases().isEmpty(),"different snapshot is not shared storage");
+        check(java.util.Arrays.equals(bytes.array(),Files.readAllBytes(path.toPath())),"read only");
+        var ordinary=read(path,fixture());
+        check(RomMapNavigation.start(ordinary,ordinary.get(0)).mapDirectoryAliases().isEmpty(),
+                "same layout does not mean same map header");
+        System.out.println("STUDIO_MAP_DIRECTORY_POINTER_PROVENANCE_AND_ALIAS_OK");
+    }
+
     private static FireRedMapScripts scripts(File file, ByteBuffer b, int map) throws IOException {
         var maps = read(file, b);
         try(var rom = new RandomAccessFile(file, "r")) {
@@ -1948,6 +1978,7 @@ public final class FireRedMapCatalogHarness {
             catch(IOException expected){}
             directMapLookup(p);
             provenance(p);
+            mapDirectoryAliases(p);
             terrainWordOwnership(p);
             terrainAreaOwnership(p);
             mapScriptDirectories(p);

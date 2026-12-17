@@ -821,6 +821,42 @@ public final class RomMapNavigation {
         return row.map == current ? this : moveTo(row.map, null);
     }
 
+    /** Two catalog IDs resolve to the same map header, with exact directory storage provenance. */
+    public static final class MapDirectoryAlias {
+        public final FireRedMapCatalog.Entry map;
+        public final long sourceSlot, peerSlot, header;
+        private final Object origin;
+
+        private MapDirectoryAlias(FireRedMapCatalog.Entry source, FireRedMapCatalog.Entry map, Object origin) {
+            this.map = map; this.origin = origin;
+            sourceSlot = source.mapPointer; peerSlot = map.mapPointer; header = source.mapHeaderAddress();
+        }
+
+        public boolean sharesPointerBytes() { return sourceSlot == peerSlot; }
+
+        public String label() {
+            String pointers = sharesPointerBytes()
+                ? String.format(java.util.Locale.ROOT, "Misma entrada física: 0x%08X", sourceSlot)
+                : String.format(java.util.Locale.ROOT, "Entradas distintas: 0x%08X y 0x%08X", sourceSlot, peerSlot);
+            return map.label() + "\n" + pointers
+                + String.format(java.util.Locale.ROOT, " · Misma cabecera: 0x%08X", header);
+        }
+    }
+
+    public List<MapDirectoryAlias> mapDirectoryAliases() {
+        return catalog.values().stream()
+            .filter(row -> row != current && row.catalogIdentity == current.catalogIdentity
+                && row.mapHeaderAddress() == current.mapHeaderAddress())
+            .sorted(java.util.Comparator.comparingInt(row -> id(row.group, row.map)))
+            .map(row -> new MapDirectoryAlias(current, row, stamp)).toList();
+    }
+
+    public RomMapNavigation inspectMapDirectoryAlias(MapDirectoryAlias row) {
+        if (row == null || row.origin != stamp || catalog.get(id(row.map.group, row.map.map)) != row.map)
+            throw new IllegalArgumentException("La entrada no pertenece a este mapa abierto");
+        return moveTo(row.map, null);
+    }
+
     /** Header slots only: equality does not resolve downstream calls, bytes, or execution. */
     public enum HeaderSlot {
         EVENTS("Descriptor de eventos"), SCRIPTS("Inicio de scripts de mapa"),

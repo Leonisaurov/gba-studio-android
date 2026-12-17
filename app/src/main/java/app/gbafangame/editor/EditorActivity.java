@@ -601,6 +601,7 @@ public final class EditorActivity extends Activity {
         detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(detail);
         Button clear=new Button(this);clear.setText("Nueva selección");body.addView(clear);
         Button choose=new Button(this);choose.setText("Tile de destino");body.addView(choose);
+        Button sampleTile=new Button(this);sampleTile.setText("Tomar tile del mapa");body.addView(sampleTile);
         Button backdrop=new Button(this);backdrop.setText("Color de fondo");body.addView(backdrop);
         Button recolor=new Button(this);recolor.setText("Recolorear tile de destino");recolor.setEnabled(false);body.addView(recolor);
         Button paint=new Button(this);paint.setText("Dibujar tile de destino");paint.setEnabled(false);body.addView(paint);
@@ -643,7 +644,9 @@ public final class EditorActivity extends Activity {
                 .setNegativeButton("Mapas",(d,i)->{if(terrainCurrent(terrain))chooseStudioTerrain();}).create();
         final int[] corner={-1,-1},tile={0};
         final TileRectangle[] area={null};
+        final boolean[] samplingTile={false};
         var renderToken=new java.util.concurrent.atomic.AtomicInteger();
+        final int[] drawnRasterToken={-1};
         java.util.function.Consumer<StudioRomTerrain.RasterPlan> updateBackground=plan->{
             if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
             int token=renderToken.incrementAndGet();
@@ -654,8 +657,11 @@ public final class EditorActivity extends Activity {
                 var bitmap=android.graphics.Bitmap.createBitmap(pixels,plan.width(),plan.height(),
                         android.graphics.Bitmap.Config.ARGB_8888);
                 runOnUiThread(()->{
-                    if(!closed&&terrain==studioTerrain&&panel.isShowing()&&draft==terrainDraft&&renderToken.get()==token)
+                    if(!closed&&terrain==studioTerrain&&panel.isShowing()&&draft==terrainDraft&&renderToken.get()==token){
                         canvas.replaceRomBackground(bitmap);
+                        drawnRasterToken[0]=token;
+                        if(samplingTile[0])detail.setText("Toca una casilla para tomar su tile. La selección no cambia.");
+                    }
                 });
             });
         };
@@ -668,14 +674,23 @@ public final class EditorActivity extends Activity {
         Runnable refresh=()->{
             locate.setText(area[0]==null?"Portales de la escena":"Portales de la zona");
             save.setEnabled(false);
-            recolor.setEnabled(draft.canRecolorTileNow(tile[0]));
-            paint.setEnabled(terrain.canPaintTile(tile[0]));
+            recolor.setEnabled(!samplingTile[0]&&draft.canRecolorTileNow(tile[0]));
+            paint.setEnabled(!samplingTile[0]&&terrain.canPaintTile(tile[0]));
             choose.setText(tile[0]==0?"Tile: vacío":"Tile: "+tile[0]);
-            canvas.setRomAreaPreview(area[0]);
+            choose.setEnabled(!samplingTile[0]);
+            clear.setEnabled(!samplingTile[0]);
+            sampleTile.setText(samplingTile[0]?"Cancelar toma de tile":"Tomar tile del mapa");
+            canvas.setRomAreaPreview(area[0]!=null?area[0]:corner[0]<0?null:
+                    TileRectangle.inside(map.width,map.height,corner[0],corner[1],corner[0],corner[1]));
             int mode=operation.getSelectedItemPosition();
             matching.setVisibility(mode==0?View.VISIBLE:View.GONE);
             contiguous.setVisibility(mode==0&&matching.isChecked()?View.VISIBLE:View.GONE);
-            if(area[0]==null){updateBackground.accept(draft.raster(scene));return;}
+            if(samplingTile[0]||area[0]==null){
+                updateBackground.accept(draft.raster(scene));
+                detail.setText(samplingTile[0]?"Mostrando los tiles del borrador…"
+                        :corner[0]<0?"Toca la primera esquina.":"Toca la segunda esquina.");
+                return;
+            }
             try{
                 Integer filter=source.get();
                 boolean connected=matching.isChecked()&&contiguous.isChecked();
@@ -711,7 +726,16 @@ public final class EditorActivity extends Activity {
             if(terrainCurrent(terrain)&&panel.isShowing()&&area[0]!=null)refresh.run();
         });
         canvas.setRomMap(map,null,cell->{
-            if(!terrainCurrent(terrain)||!panel.isShowing()||area[0]!=null)return;
+            if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
+            if(samplingTile[0]){
+                if(drawnRasterToken[0]!=renderToken.get())return;
+                // Sample actual draft contents, not the uncommitted operation preview.
+                tile[0]=draft.tile(scene,cell.x,cell.y);
+                samplingTile[0]=false;
+                refresh.run();
+                return;
+            }
+            if(area[0]!=null)return;
             if(corner[0]<0){
                 corner[0]=cell.x;corner[1]=cell.y;
                 canvas.setRomAreaPreview(TileRectangle.inside(map.width,map.height,cell.x,cell.y,cell.x,cell.y));
@@ -720,6 +744,11 @@ public final class EditorActivity extends Activity {
                 area[0]=TileRectangle.inside(map.width,map.height,corner[0],corner[1],cell.x,cell.y);
                 refresh.run();
             }
+        });
+        sampleTile.setOnClickListener(v->{
+            if(!terrainCurrent(terrain)||!panel.isShowing()||terrainDraft!=draft)return;
+            samplingTile[0]=!samplingTile[0];
+            refresh.run();
         });
         clear.setOnClickListener(v->{
             if(!terrainCurrent(terrain)||!panel.isShowing())return;
@@ -951,7 +980,7 @@ public final class EditorActivity extends Activity {
             });
         });
         save.setOnClickListener(v->{
-            if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||area[0]==null)return;
+            if(!terrainCurrent(terrain)||draft!=terrainDraft||!panel.isShowing()||samplingTile[0]||area[0]==null)return;
             try{
                 var axis=regionTransform.get();
                 if(axis!=null)draft.addTransform(scene,area[0],axis);
@@ -1663,6 +1692,7 @@ public final class EditorActivity extends Activity {
                 var navigation=cloneArrival==null?sourceNavigation:cloneArrival.navigation;
                 var cloneLinks=navigation.cloneLinks(view);
                 var headerPeers=navigation.sharedHeaderTargets();
+                var mapDirectoryAliases=navigation.mapDirectoryAliases();
                 var connectionListPeers=navigation.sharedConnectionLists();
                 var connectionGrids=navigation.connectionGridOverlaps();
                 var mapMetadata=navigation.mapMetadataOverlaps();
@@ -1717,6 +1747,20 @@ public final class EditorActivity extends Activity {
                         body.addView(scripts);
                     }
 
+                    if(!mapDirectoryAliases.isEmpty()){
+                        Button aliases=new Button(this);
+                        aliases.setText("Otros mapas con la misma cabecera ("+mapDirectoryAliases.size()+")");
+                        aliases.setOnClickListener(v->{
+                            if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                            var labels=mapDirectoryAliases.stream().map(row->row.label()).toArray(String[]::new);
+                            new AlertDialog.Builder(this).setTitle("Entradas del directorio · Solo lectura")
+                                .setItems(labels,(picker,i)->{
+                                    if(closed||busy||base!=original||!mapDialog.isShowing())return;
+                                    showMapStructure(base,navigation.inspectMapDirectoryAlias(mapDirectoryAliases.get(i)),mapDialog);
+                                }).setNegativeButton("Volver al mapa",null).show();
+                        });
+                        body.addView(aliases);
+                    }
                     Button resources=new Button(this);
                     resources.setText("Recursos gráficos compartidos");
                     resources.setOnClickListener(v->showMapTilesetUses(base,navigation,mapDialog));

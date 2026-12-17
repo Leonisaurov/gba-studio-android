@@ -86,6 +86,7 @@ public final class FireRedMapCatalog {
         public final BorderPattern border;
         public final List<Link> links;
         private final long anchor;
+        final long groupPointer, mapPointer, layoutPointer;
         final long layoutRecord, gridStart, gridEnd, primaryTileset, secondaryTileset;
         final long eventRoot, scriptRoot, connectionRoot, connectionRows;
         final Object catalogIdentity;
@@ -94,6 +95,7 @@ public final class FireRedMapCatalog {
         final List<EventSpan> eventSpans;
         private Entry(int group, int map, int width, int height, int layoutId, int[] counts,
                       long eventRoot, long scriptRoot, long connectionRoot, long connectionRows, List<Link> links, BorderPattern border,
+                      long groupPointer, long mapPointer, long layoutPointer,
                       long anchor, long layoutRecord, long gridStart,
                       long primaryTileset, long secondaryTileset,
                       Object catalogIdentity, List<StaticWarp> staticWarps,
@@ -106,6 +108,7 @@ public final class FireRedMapCatalog {
             this.connectionRows = connectionRows;
             this.mapScripts = scriptRoot != 0; this.links = Collections.unmodifiableList(links);
             this.anchor = anchor; this.border = border;
+            this.groupPointer = groupPointer; this.mapPointer = mapPointer; this.layoutPointer = layoutPointer;
             this.layoutRecord = layoutRecord;
             this.gridStart = gridStart;
             this.gridEnd = gridStart + 2L * width * height;
@@ -119,6 +122,9 @@ public final class FireRedMapCatalog {
         /** The map's declared ranges, not an inventory of executable behavior or edit permissions. */
         public List<String> provenance() {
             var rows = new ArrayList<String>();
+            rows.add(span("Entrada del grupo en el directorio", groupPointer, 4));
+            rows.add(span("Entrada del mapa en su grupo", mapPointer, 4));
+            rows.add(span("Entrada de disposición en el directorio", layoutPointer, 4));
             rows.add(span("Cabecera de mapa", anchor, 28));
             rows.add(span("Registro de disposición", layoutRecord, 28));
             rows.add(span("Cuadrícula", gridStart, gridEnd - gridStart));
@@ -194,7 +200,8 @@ public final class FireRedMapCatalog {
         try (RandomAccessFile file = openExact(rom)) {
             long table = u32(read(file, GROUP_ROOT, COUNTS.length * 4, 4), group * 4);
             long anchor = u32(read(file, table, COUNTS[group] * 4, 4), map * 4);
-            Entry entry = decodeEntry(file, group, map, anchor, LAYOUT_ROOT, COUNTS, 512, new Object());
+            Entry entry = decodeEntry(file, group, map, GROUP_ROOT + 4L * group, table + 4L * map,
+                    anchor, LAYOUT_ROOT, COUNTS, 512, new Object());
             return new MapView(entry, FireRedMapReader.decode(file, anchor, entry.label()));
         }
     }
@@ -509,14 +516,17 @@ public final class FireRedMapCatalog {
         for (int g = 0; g < limits.length; g++) {
             if (limits[g] < 1 || limits[g] > 256 || entries.size() + limits[g] > 4096)
                 throw invalid("cantidad de mapas");
-            byte[] maps = read(file, u32(groups, g * 4), limits[g] * 4, 4);
+            long mapsStart = u32(groups, g * 4);
+            byte[] maps = read(file, mapsStart, limits[g] * 4, 4);
             for (int m = 0; m < limits[g]; m++)
-                entries.add(decodeEntry(file, g, m, u32(maps, m * 4), layoutRoot, limits, layoutLimit, catalogIdentity));
+                entries.add(decodeEntry(file, g, m, groupRoot + 4L * g, mapsStart + 4L * m,
+                        u32(maps, m * 4), layoutRoot, limits, layoutLimit, catalogIdentity));
         }
         return Collections.unmodifiableList(entries);
     }
 
-    private static Entry decodeEntry(RandomAccessFile file, int group, int map, long anchor,
+    private static Entry decodeEntry(RandomAccessFile file, int group, int map, long groupPointer,
+                                     long mapPointer, long anchor,
                                      long layoutRoot, int[] limits, int layoutLimit, Object catalogIdentity) throws IOException {
         byte[] header = read(file, anchor, 28, 4);
         long layout = u32(header, 0);
@@ -590,7 +600,8 @@ public final class FireRedMapCatalog {
             }
         }
         return new Entry(group, map, (int)w, (int)h, layoutId, eventCounts, events, scripts, connection, connectionRows,
-                links, border, anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, warpCells, eventSpans);
+                links, border, groupPointer, mapPointer, layoutRoot + 4L * (layoutId - 1),
+                anchor, layout, grid, primaryTileset, secondaryTileset, catalogIdentity, staticWarps, warpCells, eventSpans);
     }
 
     private static boolean validId(int group, int map, int[] limits) {

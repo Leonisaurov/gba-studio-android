@@ -206,6 +206,26 @@ public final class StudioRomTerrainHarness {
         require(selective.preview(scene,mixed,1,2)==3,"matching uses current draft, not original");
         require(selective.undo()&&selective.count()==0&&selective.tile(scene,31,38)==1,"selective fill undoes at once");
         System.out.println("STUDIO_SELECTIVE_TERRAIN_FILL_PREVIEW_EXACT_BPS_AND_UNDO_OK");
+        var eyedropper=terrain.newDraft();
+        var pickedCell=TileRectangle.inside(65,41,31,37,31,37);
+        var destination=TileRectangle.inside(65,41,32,37,32,37);
+        eyedropper.add(scene,pickedCell,2,null);
+        int[] pendingRaster=eyedropper.rasterSelection(scene,pickedCell,1,null).render();
+        require(pendingRaster[roadPixel]==0xffff0000 && eyedropper.raster(scene).render()[roadPixel]==0xff00ff00,
+                "preview color differs from actual draft at sampled cell");
+        int sampledTile=eyedropper.tile(scene,31,37);
+        require(sampledTile==2&&eyedropper.count()==1,"sample reads applied draft tile without editing it");
+        eyedropper.add(scene,destination,sampledTile,null);
+        Path eyedropperPatch=root.resolve("sample-tile.bps"),eyedropperReplay=root.resolve("sample-tile.gba");
+        eyedropper.prepare().export(eyedropperPatch.toFile());
+        BpsPatch.apply(base.toFile(),eyedropperPatch.toFile(),eyedropperReplay.toFile());
+        byte[] expectedSample=raw.clone();
+        expectedSample[map+37*65+31]=expectedSample[map+37*65+32]=2;
+        require(Arrays.equals(expectedSample,Files.readAllBytes(eyedropperReplay))
+                &&Arrays.equals(raw,Files.readAllBytes(base)),"sample/paint modifies only two map bytes in BPS");
+        require(eyedropper.undo()&&eyedropper.count()==1&&eyedropper.tile(scene,31,37)==2
+                &&eyedropper.tile(scene,32,37)==1,"undo reverts paint but keeps sampled prior edit");
+        System.out.println("STUDIO_TERRAIN_SAMPLE_APPLIED_DRAFT_IGNORES_PENDING_PREVIEW_EXACT_BPS_OK");
         var connected=terrain.newDraft();
         var region=TileRectangle.inside(65,41,11,10,8,8);
         require(connected.preview(scene,region,2,1)==5&&connected.previewConnected(scene,region,2,8,8)==3,
