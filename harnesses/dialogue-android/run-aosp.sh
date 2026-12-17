@@ -2,13 +2,19 @@
 set -euo pipefail
 : "${ANDROID_HOME:?}"
 : "${RUNNER_TEMP:?}"
-[[ "${GITHUB_ACTIONS:-}" = true && "${GITHUB_REF:-}" = refs/heads/studio-dialogue-ui-aosp ]]
+[[ "${GITHUB_ACTIONS:-}" = true ]]
 case "${1:-dialogue}" in
     dialogue) marker=STUDIO_DIALOGUE_DASHBOARD_BATCH_UNDO_REAL_PICKER_CANCEL_OK; mode=dialogue ;;
     --portal) marker=STUDIO_PORTAL_UI_ATOMIC_UNDO_REAL_SAF_OK; mode=portal ;;
-    *) echo "Usage: $0 [--portal]" >&2; exit 2 ;;
+    --rom-canvas) marker=STUDIO_ROM_CANVAS_READONLY_TAP_AND_CLEAR_OK; mode=rom-canvas ;;
+    *) echo "Usage: $0 [--portal|--rom-canvas]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]]
+if [[ "$mode" = rom-canvas ]]; then
+    [[ "${GITHUB_REF:-}" = refs/heads/studio-rom-canvas-qa ]]
+else
+    [[ "${GITHUB_REF:-}" = refs/heads/studio-dialogue-ui-aosp ]]
+fi
 sdkmanager emulator 'system-images;android-35;default;x86_64'
 work=$(mktemp -d "$RUNNER_TEMP/studio-dialogue-aosp.XXXXXXXX")
 export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/user"
@@ -55,6 +61,10 @@ elif timeout 15 "$emulator" -accel-check >"$work/accel.log" 2>&1 &&
 else
     echo 'KVM device: readable/writable; emulator did not confirm usability'
     tail -10 "$work/accel.log" || :
+fi
+if [[ "$mode" = rom-canvas && "$accel" != on ]]; then
+    echo 'ROM canvas needs a KVM-backed disposable Android guest.' >&2
+    exit 22
 fi
 if [[ "$accel" = off ]]; then export ANDROID_I_WANT_MY_TCG=yes; fi
 printf 'Isolated AVD acceleration: %s (SwiftShader GPU, attach %ss, boot %ss)\n' \
