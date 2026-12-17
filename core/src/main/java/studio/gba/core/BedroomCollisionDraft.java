@@ -46,6 +46,19 @@ public final class BedroomCollisionDraft {
         if(canBlock())stage(Collections.singletonList(selected));
     }
 
+    public Feedback areaImpact(RomMapView.Cell first,RomMapView.Cell last) {
+        if(policy==null)return Feedback.readOnly();
+        List<RomMapView.Cell> area=policy.canonicalArea(first,last);
+        return area.isEmpty()?Feedback.invalidArea():batchImpact(area);
+    }
+
+    /** Adds the whole rectangle as one undoable change or leaves the draft alone. */
+    public Feedback blockArea(RomMapView.Cell first,RomMapView.Cell last) {
+        if(policy==null)return Feedback.readOnly();
+        List<RomMapView.Cell> area=policy.canonicalArea(first,last);
+        return area.isEmpty()?Feedback.invalidArea():blockBatch(area);
+    }
+
     Feedback batchImpact(List<RomMapView.Cell> cells) {
         if(policy==null)return Feedback.readOnly();
         if(cells==null||cells.isEmpty())return Feedback.noSelection();
@@ -122,6 +135,7 @@ public final class BedroomCollisionDraft {
 
         static Feedback noSelection(){return plain(Kind.NO_SELECTION,"Selecciona una casilla.");}
         static Feedback readOnly(){return plain(Kind.READ_ONLY,"Este mapa es de solo lectura.");}
+        static Feedback invalidArea(){return plain(Kind.INVALID_SELECTION,"Marca dos esquinas del mapa actual.");}
         static Feedback staged(){return plain(Kind.ALREADY_STAGED,"Esta casilla ya está bloqueada en el borrador.");}
 
         static Feedback from(MapCollisionPolicy.Impact impact) {

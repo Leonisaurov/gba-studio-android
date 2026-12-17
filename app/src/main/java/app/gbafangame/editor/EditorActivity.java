@@ -2744,7 +2744,7 @@ public final class EditorActivity extends Activity {
                         preview.backgroundArgb,decoded.width*decoded.cellPixelSize,
                         decoded.height*decoded.cellPixelSize,Bitmap.Config.ARGB_8888);
                 runOnUiThread(()->{
-                    if(closed)return;
+                    if(closed||original!=base)return;
                     controls(false);
                     if(!result.supported){
                         status.setText(result.reason);
@@ -2764,10 +2764,20 @@ public final class EditorActivity extends Activity {
                     Button undo=new Button(this); undo.setText("Deshacer último");
                     final AlertDialog[] dialogRef={null};
                     BedroomCollisionDraft draft=new BedroomCollisionDraft(preview);
+                    android.widget.CheckBox areaMode=new android.widget.CheckBox(this);
+                    areaMode.setText("Seleccionar región");
+                    RomMapView.Cell[] corners=new RomMapView.Cell[2];
+                    java.util.function.BooleanSupplier current=()->!closed&&!busy&&original==base
+                        &&dialogRef[0]!=null&&dialogRef[0].isShowing();
                     Runnable refresh=()->{
                         RomMapView.Cell cell=draft.selected();
-                        boolean allowed=draft.canBlock();
-                        block.setText("Bloquear paso");
+                        boolean choosingArea=areaMode.isChecked();
+                        BedroomCollisionDraft.Feedback areaImpact=choosingArea&&corners[1]!=null
+                            ?draft.areaImpact(corners[0],corners[1]):null;
+                        boolean allowed=choosingArea
+                            ?areaImpact!=null&&areaImpact.kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED
+                            :draft.canBlock();
+                        block.setText(choosingArea?"Bloquear región":"Bloquear paso");
                         block.setEnabled(allowed);
                         undo.setEnabled(draft.hasEdits());
                         if(dialogRef[0]!=null)
@@ -2775,6 +2785,17 @@ public final class EditorActivity extends Activity {
                         List<RomMapView.Cell> pending=draft.pending();
                         view.setRomCollisionPreview(pending);
                         String summary="Bloqueos en borrador: "+pending.size()+".";
+                        if(choosingArea){
+                            RomMapView.Cell first=corners[0],last=corners[1]==null?first:corners[1];
+                            TileRectangle area=first==null?null:TileRectangle.inside(map.width,map.height,
+                                first.x,first.y,last.x,last.y);
+                            view.setRomAreaPreview(area);
+                            String message=area==null?"Toca la primera esquina.":areaImpact==null
+                                ?"Toca la segunda esquina.":area.columns()+" × "+area.rows()+" · "+areaImpact.message;
+                            detail.setText(message+" "+summary);
+                            return;
+                        }
+                        view.setRomAreaPreview(null);
                         if(cell==null){
                             detail.setText(draft.editingAvailable()
                                 ?"■ Escalera   ● Evento · Toca el suelo para editar el paso. "+summary
@@ -2786,8 +2807,20 @@ public final class EditorActivity extends Activity {
                             (draft.isBlockedInDraft()?"Paso bloqueado en el borrador. ":
                                 allowed?"Puedes bloquear esta celda. ":"No se puede bloquear con este borrador. ")+summary);
                     };
-                    view.setRomMap(map,background,cell->{draft.select(cell);refresh.run();});
+                    view.setRomMap(map,background,cell->{
+                        if(!current.getAsBoolean())return;
+                        if(!areaMode.isChecked())draft.select(cell);
+                        else if(corners[0]==null||corners[1]!=null){corners[0]=cell;corners[1]=null;}
+                        else corners[1]=cell;
+                        refresh.run();
+                    });
+                    areaMode.setOnCheckedChangeListener((button,checked)->{
+                        corners[0]=corners[1]=null;
+                        draft.select(null);
+                        refresh.run();
+                    });
                     body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+                    if(draft.editingAvailable())body.addView(areaMode);
                     body.addView(detail);
                     LinearLayout actions=new LinearLayout(this);
                     actions.addView(block,new LinearLayout.LayoutParams(0,-2,1));
@@ -2797,15 +2830,22 @@ public final class EditorActivity extends Activity {
                     AlertDialog dialog=new AlertDialog.Builder(this).setTitle(map.label)
                         .setView(mapScroll).setNegativeButton("Cerrar",null)
                         .setPositiveButton("Exportar BPS",null).create();
-                    block.setOnClickListener(v->{draft.block();refresh.run();});
-                    undo.setOnClickListener(v->{draft.undo();refresh.run();});
+                    block.setOnClickListener(v->{
+                        if(!current.getAsBoolean())return;
+                        if(!areaMode.isChecked())draft.block();
+                        else if(draft.blockArea(corners[0],corners[1]).kind==
+                                BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED)
+                            corners[0]=corners[1]=null;
+                        refresh.run();
+                    });
+                    undo.setOnClickListener(v->{if(current.getAsBoolean()){draft.undo();refresh.run();}});
                     dialog.setOnShowListener(unused->{
                         Button exportButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
                         dialogRef[0]=dialog;
                         refresh.run();
                         exportButton.setOnClickListener(v->{
                             List<RomMapView.Cell> edits=draft.pending();
-                            if(edits.isEmpty()||busy||original!=base)return;
+                            if(edits.isEmpty()||!current.getAsBoolean())return;
                             dialog.dismiss();
                             stagePatch("colision-habitacion.bps",
                                 target->FangameEditor.exportBedroomCollisions(base,edits,target));
@@ -2816,7 +2856,7 @@ public final class EditorActivity extends Activity {
                 });
             }catch(IOException failure){
                 String message=error("No se leyó el mapa",failure);
-                runOnUiThread(()->{if(!closed){controls(false);status.setText(message);}});
+                runOnUiThread(()->{if(!closed&&original==base){controls(false);status.setText(message);}});
             }
         });
     }

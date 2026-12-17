@@ -116,6 +116,35 @@ public final class MapCollisionPolicyHarness {
         draft.block();
         check(draft.pending().equals(List.of(bottom)),"undo restores earlier valid topology");
 
+        // The production area API must never accept an equivalent cell from another map.
+        BedroomCollisionDraft area=new BedroomCollisionDraft(routes);
+        RomMapView.Cell left=routeMap.cell(3,3),right=routeMap.cell(4,3);
+        check(area.areaImpact(left,null).kind==BedroomCollisionDraft.Feedback.Kind.INVALID_SELECTION
+            &&area.blockArea(left,null).kind==BedroomCollisionDraft.Feedback.Kind.INVALID_SELECTION
+            &&!area.canUndo(),"incomplete region changes nothing");
+        RomMapView otherMap=map(List.of(),
+            "#########","#.......#","#...#...#","#.......#","#########");
+        check(otherMap.cell(3,3).raw==left.raw
+            &&area.blockArea(otherMap.cell(3,3),right).kind==BedroomCollisionDraft.Feedback.Kind.INVALID_SELECTION
+            &&!area.hasEdits(),"reject same preimage from another preview");
+        check(area.areaImpact(right,left).kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED
+            &&area.blockArea(right,left).kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED
+            &&area.pending().equals(List.of(left,right)),"reverse corner order yields canonical row-major cells");
+        check(area.blockArea(left,right).kind==BedroomCollisionDraft.Feedback.Kind.ALREADY_STAGED
+            &&area.pending().equals(List.of(left,right)),"duplicate rectangle leaves pending intact");
+        check(area.blockArea(routeMap.cell(2,2),left).kind==BedroomCollisionDraft.Feedback.Kind.PROTECTED
+            &&area.pending().equals(List.of(left,right)),"protected cell rejects entire rectangle");
+        area.undo();
+        check(!area.hasEdits()&&!area.canUndo(),"one undo clears both cells and no rejected undo exists");
+        area.select(top);
+        area.block();
+        var regionCut=area.blockArea(left,right);
+        check(regionCut.kind==BedroomCollisionDraft.Feedback.Kind.DISCONNECTED&&regionCut.lostCount==9
+            &&area.pending().equals(List.of(top)),"rectangle checks accumulated changes atomically");
+        area.undo();
+        check(!area.hasEdits()&&!area.canUndo(),"rejection leaves the prior single-cell undo intact");
+        System.out.println("STUDIO_IMPORTED_COLLISION_RECTANGLE_CANONICAL_ATOMIC_UNDO_OK");
+
         BedroomCollisionDraft readOnly=new BedroomCollisionDraft((MapCollisionPolicy)null);
         readOnly.select(top);
         check(readOnly.selectionImpact().kind==BedroomCollisionDraft.Feedback.Kind.READ_ONLY

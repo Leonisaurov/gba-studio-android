@@ -50,6 +50,19 @@ final class MapCollisionPolicy {
             if(Math.abs(dx)+Math.abs(dy)<=1&&inBounds(x+dx,y+dy))guarded[index(x+dx,y+dy)]=true;
     }
 
+    List<RomMapView.Cell> canonicalArea(RomMapView.Cell first,RomMapView.Cell last) {
+        if(first==null||last==null)return Collections.emptyList();
+        TileRectangle area=TileRectangle.inside(map.width,map.height,first.x,first.y,last.x,last.y);
+        // Endpoints must come from the map owned by this preview, not merely
+        // look equivalent or have the same old word as an earlier preview.
+        if(area==null||map.cell(first.x,first.y)!=first||map.cell(last.x,last.y)!=last)
+            return Collections.emptyList();
+        List<RomMapView.Cell> cells=new ArrayList<>(area.columns()*area.rows());
+        for(int y=area.top;y<=area.bottom;y++)
+            for(int x=area.left;x<=area.right;x++)cells.add(map.cell(x,y));
+        return cells;
+    }
+
     boolean canBlock(int x,int y) {
         return inBounds(x,y)&&canBlockAll(java.util.Collections.singletonList(map.cell(x,y)));
     }

@@ -83,7 +83,10 @@ final class TerrainImpactSample {
         return acceptBlock(List.of(map.cell(4,1),map.cell(4,3)));
     }
     BedroomCollisionDraft.Feedback simulateLowerStrip(){
-        return acceptBlock(List.of(map.cell(3,3),map.cell(4,3)));
+        // Same rectangle operation as the imported map dialog, including reverse taps.
+        var result=draft.blockArea(map.cell(4,3),map.cell(3,3));
+        if(result.kind==BedroomCollisionDraft.Feedback.Kind.STRUCTURE_PRESERVED)actions.push(draft::undo);
+        return result;
     }
     void chooseGround(Ground value){ground=java.util.Objects.requireNonNull(value);}
     private Ground selectedGround(){return ground==Ground.ORIGINAL?null:ground;}
