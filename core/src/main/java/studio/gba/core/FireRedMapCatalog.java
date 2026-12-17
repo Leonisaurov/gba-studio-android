@@ -232,11 +232,17 @@ public final class FireRedMapCatalog {
     }
     /** The same stored pointer can be declared by multiple maps or trigger contexts. */
     public record ScriptPointerUse(Entry map,String kind,int row,long recordAddress) {}
-    public record ScriptPointerField(long address,List<ScriptPointerUse> uses) {
-        public ScriptPointerField { uses=List.copyOf(uses); }
+    public record ScriptPointerField(long address,List<ScriptPointerUse> uses,List<ScriptPointerUse> selectedMapUses) {
+        public ScriptPointerField { uses=List.copyOf(uses); selectedMapUses=List.copyOf(selectedMapUses); }
     }
-    public record MapScriptCallers(List<MapScriptCaller> maps,List<EventScriptCaller> eventMaps,int unreadableDirectories) {
-        public MapScriptCallers { maps = List.copyOf(maps); eventMaps = List.copyOf(eventMaps); }
+    public record MapScriptCallers(List<MapScriptCaller> maps,List<EventScriptCaller> eventMaps,int unreadableDirectories,
+            java.util.Map<Long,List<ScriptPointerUse>> selectedFields) {
+        public MapScriptCallers {
+            maps = List.copyOf(maps); eventMaps = List.copyOf(eventMaps);
+            var copy=new java.util.HashMap<Long,List<ScriptPointerUse>>();
+            selectedFields.forEach((address,uses)->copy.put(address,List.copyOf(uses)));
+            selectedFields=java.util.Map.copyOf(copy);
+        }
 
         /** Exact field addresses only. No claim about any script being executed. */
         public List<ScriptPointerField> pointerFields(){
@@ -249,7 +255,7 @@ public final class FireRedMapCatalog {
                 fields.computeIfAbsent(ref.pointerAddress,key->new ArrayList<>())
                     .add(new ScriptPointerUse(caller.map,ref.kind,ref.row,ref.recordAddress));
             }
-            return fields.entrySet().stream().map(row->new ScriptPointerField(row.getKey(),row.getValue())).toList();
+            return fields.entrySet().stream().map(row->new ScriptPointerField(row.getKey(),row.getValue(),selectedFields.getOrDefault(row.getKey(),List.of()))).toList();
         }
     }
 
@@ -320,7 +326,26 @@ public final class FireRedMapCatalog {
             for(var destination:other.destinations())
                 if(destination.address()==address)callers.add(new MapScriptCaller(map,destination));
         }
-        return new MapScriptCallers(callers,eventCallers,refused.size());
+        // Document which peer fields are literally the same four bytes as a reference
+        // in the selected map, rather than merely pointing to the same destination.
+        var selectedFields=new java.util.HashMap<Long,List<ScriptPointerUse>>();
+        var selectedDirectory=known.get(selected.scriptRoot);
+        if(selectedDirectory==null&&selected.scriptRoot!=0&&!refused.contains(selected.scriptRoot)){
+            try{selectedDirectory=readDirectory(file,selected,maps,owners);}
+            catch(IOException malformed){/* The positively identified event remains useful. */}
+        }
+        if(selectedDirectory!=null)for(var destination:selectedDirectory.destinations()){
+            if(destination.address()!=address)continue;
+            for(var ref:destination.references()){
+                selectedFields.computeIfAbsent(ref.pointerAddress(),key->new ArrayList<>())
+                    .add(new ScriptPointerUse(selected,ref.trigger().label,-1,ref.recordAddress()));
+            }
+        }
+        for(var event:selected.eventSpans)for(var ref:eventScriptReferences(file,event,address)){
+            selectedFields.computeIfAbsent(ref.pointerAddress,key->new ArrayList<>())
+                .add(new ScriptPointerUse(selected,ref.kind,ref.row,ref.recordAddress));
+        }
+        return new MapScriptCallers(callers,eventCallers,refused.size(),selectedFields);
     }
 
     private record EventSpanKey(int kind,long start,long end) {}

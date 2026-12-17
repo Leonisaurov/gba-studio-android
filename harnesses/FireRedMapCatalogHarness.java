@@ -187,6 +187,14 @@ public final class FireRedMapCatalogHarness {
                     &&sharedCondition.uses().get(1).kind().equals("Al llegar por un acceso"),
                     "shared condition pointer has two triggers but one physical field");
 
+            check(reverse.pointerFields().stream()
+                    .filter(field->field.address()==pointer(0x490)).findFirst().orElseThrow()
+                    .selectedMapUses().get(0).map()==maps.get(2)
+                    &&sharedCondition.selectedMapUses().isEmpty(),
+                    "reports a physically shared selected event pointer, not other fields with equal value");
+            check(reverse.pointerFields().stream().noneMatch(field->field.address()==pointer(0x4c8)),
+                    "numeric hidden item field stays outside pointer aliases");
+
             for(long rejected:new long[]{pointer(0x706),BASE-1,pointer(b.capacity())}){
                 try{FireRedMapCatalog.inspectScriptCallersSchema(rom,maps.get(2),maps,BASE+ROOT,BASE+LAYOUTS,
                         new int[]{2,1},rejected,true);throw new AssertionError("unconfirmed event destination");}

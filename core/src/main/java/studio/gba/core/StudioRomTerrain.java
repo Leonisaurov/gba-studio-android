@@ -532,22 +532,32 @@ public final class StudioRomTerrain {
         public int previewConnected(Scene scene,TileRectangle area,int tile,int x,int y)throws IOException{
             return connectedSelection(scene,area,tile,x,y).size();
         }
-        private Map<Integer,Byte> outlineSelection(Scene scene,TileRectangle area,int tile)throws IOException{
+        private Map<Integer,Byte> rimSelection(Scene scene,TileRectangle area,int tile,boolean interior)throws IOException{
             requireArea(scene,area,tile);
             int columns=area.columns(),rows=area.rows();
+            if(interior&&(columns<3||rows<3))throw new IOException("La zona necesita al menos 3 × 3 casillas para tener interior.");
             var selected=new boolean[columns*rows];
             for(int y=0;y<rows;y++)for(int x=0;x<columns;x++)
-                selected[y*columns+x]=x==0||x==columns-1||y==0||y==rows-1;
+                selected[y*columns+x]=interior==(x>0&&x<columns-1&&y>0&&y<rows-1);
             return selection(scene,area,tile,null,selected);
         }
         public int previewOutline(Scene scene,TileRectangle area,int tile)throws IOException{
-            return outlineSelection(scene,area,tile).size();
+            return rimSelection(scene,area,tile,false).size();
         }
         public RasterPlan rasterOutline(Scene scene,TileRectangle area,int tile)throws IOException{
-            return rasterWith(scene,outlineSelection(scene,area,tile));
+            return rasterWith(scene,rimSelection(scene,area,tile,false));
         }
         public void addOutline(Scene scene,TileRectangle area,int tile)throws IOException{
-            applySelection(outlineSelection(scene,area,tile));
+            applySelection(rimSelection(scene,area,tile,false));
+        }
+        public int previewInterior(Scene scene,TileRectangle area,int tile)throws IOException{
+            return rimSelection(scene,area,tile,true).size();
+        }
+        public RasterPlan rasterInterior(Scene scene,TileRectangle area,int tile)throws IOException{
+            return rasterWith(scene,rimSelection(scene,area,tile,true));
+        }
+        public void addInterior(Scene scene,TileRectangle area,int tile)throws IOException{
+            applySelection(rimSelection(scene,area,tile,true));
         }
         private Map<Integer,Byte> connectedSelection(Scene scene,TileRectangle area,int target,int x,int y)throws IOException{
             requireArea(scene,area,target);

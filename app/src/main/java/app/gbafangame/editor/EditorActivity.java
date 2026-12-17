@@ -617,7 +617,7 @@ public final class EditorActivity extends Activity {
                            "Desplazar izquierda (cíclico)","Desplazar derecha (cíclico)",
                            "Desplazar arriba (cíclico)","Desplazar abajo (cíclico)",
                            "Repetir fila inferior","Repetir columna derecha",
-                           "Reflejar diagonal ↘","Reflejar diagonal ↙"});
+                           "Reflejar diagonal ↘","Reflejar diagonal ↙","Pintar interior sin tocar el borde"});
         regionOperations.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         operation.setAdapter(regionOperations);body.addView(operation);
         java.util.function.Supplier<StudioRomTerrain.Transform> regionTransform=()->switch(operation.getSelectedItemPosition()){
@@ -699,11 +699,13 @@ public final class EditorActivity extends Activity {
                 int edits=axis!=null?draft.previewTransform(scene,area[0],axis)
                         :mode==1?draft.previewSwap(scene,area[0],sampled,tile[0])
                         :mode==4?draft.previewOutline(scene,area[0],tile[0])
+                        :mode==18?draft.previewInterior(scene,area[0],tile[0])
                         :connected?draft.previewConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.preview(scene,area[0],tile[0],filter);
                 updateBackground.accept(axis!=null?draft.rasterTransform(scene,area[0],axis)
                         :mode==1?draft.rasterSwap(scene,area[0],sampled,tile[0])
                         :mode==4?draft.rasterOutline(scene,area[0],tile[0])
+                        :mode==18?draft.rasterInterior(scene,area[0],tile[0])
                         :connected?draft.rasterConnected(scene,area[0],tile[0],corner[0],corner[1])
                         :draft.rasterSelection(scene,area[0],tile[0],filter));
                 detail.setText("Vista previa: "+edits+" casillas · "+draft.count()+" cambios ya añadidos.");
@@ -987,6 +989,7 @@ public final class EditorActivity extends Activity {
                 else if(operation.getSelectedItemPosition()==1)
                     draft.addSwap(scene,area[0],draft.tile(scene,corner[0],corner[1]),tile[0]);
                 else if(operation.getSelectedItemPosition()==4)draft.addOutline(scene,area[0],tile[0]);
+                else if(operation.getSelectedItemPosition()==18)draft.addInterior(scene,area[0],tile[0]);
                 else if(matching.isChecked()&&contiguous.isChecked())
                     draft.addConnected(scene,area[0],tile[0],corner[0],corner[1]);
                 else draft.add(scene,area[0],tile[0],source.get());
@@ -2838,7 +2841,8 @@ public final class EditorActivity extends Activity {
                     if(closed||base!=original||!origin.isShowing())return;
                     var labels=new ArrayList<String>();
                     for(var field:fields)labels.add(String.format(Locale.ROOT,
-                        "0x%08X · %d contextos",field.address(),field.uses().size()));
+                        "0x%08X · %d contextos%s",field.address(),field.uses().size(),
+                        field.selectedMapUses().isEmpty()?"":" · mismo campo en este mapa"));
                     new AlertDialog.Builder(this).setTitle("Campos de puntero · Solo lectura")
                         .setPositiveButton("Volver al mapa",null)
                         .setItems(labels.toArray(new String[0]),(picker,index)->{
@@ -2846,6 +2850,14 @@ public final class EditorActivity extends Activity {
                             var field=fields.get(index);
                             var detail=new StringBuilder(String.format(Locale.ROOT,
                                 "Puntero guardado en 0x%08X%nDestino: 0x%08X%n",field.address(),address));
+                            if(!field.selectedMapUses().isEmpty())
+                                detail.append("\nEl mapa actual también referencia estos mismos cuatro bytes: ");
+                            for(var use:field.selectedMapUses()){
+                                detail.append(String.format(Locale.ROOT,"%n%s · %s · Registro 0x%08X",
+                                    use.map().label(),use.kind(),use.recordAddress()));
+                                if(use.row()>=0)detail.append(" · Fila ").append(use.row());
+                                detail.append('\n');
+                            }
                             for(var use:field.uses()){
                                 detail.append(String.format(Locale.ROOT,"%n%s · %s",use.map().label(),use.kind()));
                                 if(use.row()>=0)detail.append(" · Fila ").append(use.row());

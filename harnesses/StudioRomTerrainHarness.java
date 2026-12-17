@@ -45,6 +45,8 @@ public final class StudioRomTerrainHarness {
             for(int y=35;y<=37;y++)for(int x=28;x<=30;x++)b.setTileAt(x,y,1);
             b.setTileAt(29,36,3); // unchanged solid center
             b.setTileAt(31,35,3); // expanding border would reach solid terrain
+            for(int y=29;y<=33;y++)for(int x=20;x<=24;x++)
+                b.setTileAt(x,y,x==20||x==24||y==29||y==33?3:1);
         }
         for(int[] xy:new int[][]{{8,8},{9,8},{9,9},{10,10},{11,10},{8,7},{10,9}})
             b.setTileAt(xy[0],xy[1],xy[0]==10&&xy[1]==9?2:1);
@@ -89,6 +91,7 @@ public final class StudioRomTerrainHarness {
         }
         if(outlineOnly){
             verifyOutline(root,base,raw,terrain,scene);
+            verifyInterior(root,base,raw,terrain,scene);
             return;
         }
         Files.write(patch,new byte[]{5,6,7});
@@ -804,6 +807,41 @@ public final class StudioRomTerrainHarness {
         require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
                 "exact rim map bytes only; all other bytes, including the source, unchanged");
         System.out.println("STUDIO_TERRAIN_OUTLINE_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
+    }
+
+    private static void verifyInterior(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
+                                       StudioRomTerrain.Scene scene)throws Exception{
+        var rectangle=TileRectangle.inside(65,41,24,33,20,29);
+        var shortRectangle=TileRectangle.inside(65,41,20,29,21,33);
+        var expanded=TileRectangle.inside(65,41,19,29,24,33);
+        var draft=terrain.newDraft();
+        reject(()->draft.addInterior(scene,shortRectangle,2),"a two-column region has no interior");
+        reject(()->draft.addInterior(scene,expanded,2),"a wall inside the region rejects the entire edit");
+        require(draft.count()==0&&!draft.canUndo(),"rejection leaves history empty");
+        require(draft.previewInterior(scene,rectangle,2)==9,"exact inner 3 × 3 of a 5 × 5 region");
+        var plan=draft.rasterInterior(scene,rectangle,2);
+        int[] shown=plan.render(),before=draft.raster(scene).render();
+        for(int y=29;y<=33;y++)for(int x=20;x<=24;x++){
+            int pixel=(y*8+1)*plan.width()+x*8+1;
+            require(shown[pixel]==(x>20&&x<24&&y>29&&y<33?0xff00ff00:before[pixel]),
+                    "interior preview preserves wall border");
+        }
+        require(draft.count()==0,"preview does not commit");
+        draft.addInterior(scene,rectangle,2);
+        require(draft.count()==9&&draft.tile(scene,20,30)==3,"whole interior is one step");
+        var frozen=draft.prepare();
+        require(draft.undo()&&draft.count()==0&&!draft.canUndo(),"one undo for nine cells");
+        Path patch=root.resolve("interior.bps"), replay=root.resolve("interior.gba");
+        frozen.export(patch.toFile());
+        BpsPatch.apply(base.toFile(),patch.toFile(),replay.toFile());
+        int head=DATA+GbaRomExporter.SCENES_OFFSET+GbaRomExporter.SCENE_STRIDE;
+        int map=DATA+ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(head+GbaRomExporter.MAP_DATA_OFFSET_FIELD);
+        byte[] expected=raw.clone();
+        for(int y=30;y<=32;y++)for(int x=21;x<=23;x++)expected[map+y*65+x]=2;
+        require(Arrays.equals(expected,Files.readAllBytes(replay))&&Arrays.equals(raw,Files.readAllBytes(base)),
+                "exact nine map bytes only and original untouched");
+        System.out.println("STUDIO_TERRAIN_INTERIOR_PREVIEW_ATOMIC_UNDO_EXACT_BPS_OK");
     }
 
     private static void verifySwap(Path root,Path base,byte[] raw,StudioRomTerrain terrain,
